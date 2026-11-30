@@ -1,9 +1,8 @@
-import {
-  type ClaudeAcquisitionAttempt,
-  type ClaudeAcquisitionRegistry,
-  type ClaudeSession,
-  type ClaudeSessionExit,
-  cancelClaudeAcquisitionAttempt
+import type {
+  ClaudeAcquisitionAttempt,
+  ClaudeAcquisitionRegistry,
+  ClaudeSession,
+  ClaudeSessionExit
 } from '../claude-structured-session-state'
 import type { ClaudeStructuredSessionEvent } from './claude-structured-session-event'
 import {
@@ -16,12 +15,30 @@ import type { ClaudeStreamJsonConnection } from '../../claude-stream-json-connec
 import type { ClaudeJournalTranslator } from '../journal/claude-journal-translator-contract'
 import type { ClaudePromptRegistry } from '../permissions/claude-prompt-registry'
 import { closeProcessRegistry } from '@orca/process-host/close-process-registry'
+import { cancelProcessAcquisition } from '@orca/process-host/cancel-process-acquisition'
 import { retireClaudeDispatchWaiters } from '../dispatch/claude-structured-dispatch'
 import { claudeHeldSends } from '../turns/claude-command-lifecycle'
 import { settledClaudeTurnEndLeaf } from '../turns/claude-structured-resume-point'
 import { settleClaudeTurnEndWaiters } from '../turns/claude-request-end-wait'
 import type { StructuredAgentSessionLogger } from '../../../native-chat/agent-session-wire/host/structured-agent-session-logger'
 import type { ProviderProcessCloseOptions } from '../../../provider-process/provider-process-close'
+
+export async function cancelClaudeAcquisitionAttempt(
+  attempt: ClaudeAcquisitionAttempt | undefined
+): Promise<boolean> {
+  if (!attempt) {
+    return true
+  }
+  return cancelProcessAcquisition({
+    cancel: () => {
+      attempt.cancelled = true
+      attempt.delivery.dispose()
+    },
+    connection: () => attempt.connection,
+    exitProven: () => attempt.exitProven,
+    finished: attempt.finished
+  })
+}
 
 /** Root exit releases the lease even with unverified descendants; a failed spawn proves no exit. */
 export function claudeRootExitObserved(

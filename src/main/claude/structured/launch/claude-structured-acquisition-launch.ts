@@ -16,16 +16,16 @@ import {
   claudeStructuredSpawnOptions,
   type ClaudeStructuredSpawnOptions
 } from './claude-structured-spawn-options'
-import {
-  cancelClaudeAcquisitionAttempt,
-  type ClaudeAcquisitionAttempt,
-  type ClaudeAcquisitionRegistry,
-  type ClaudeAcquireCallbacks,
-  type ClaudeSession,
-  type ClaudeSessionExit,
-  type ClaudeStructuredSessionAdapterDeps
+import type {
+  ClaudeAcquisitionAttempt,
+  ClaudeAcquisitionRegistry,
+  ClaudeAcquireCallbacks,
+  ClaudeSession,
+  ClaudeSessionExit,
+  ClaudeStructuredSessionAdapterDeps
 } from '../claude-structured-session-state'
 import {
+  cancelClaudeAcquisitionAttempt,
   claudeCloseReport,
   closeClaudePublishedSessionForDeps
 } from '../lifecycle/claude-structured-session-close'
