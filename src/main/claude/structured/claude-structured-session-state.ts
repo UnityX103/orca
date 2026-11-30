@@ -19,7 +19,6 @@ import type { StructuredLaunchRequest } from '../../runtime/agent-session/launch
 import type { ClaudeJournalTranslator } from './journal/claude-journal-translator-contract'
 import type { ClaudePromptRegistry } from './permissions/claude-prompt-registry'
 import { ClaudeJournalBoundDelivery } from './journal/claude-journal-bound-delivery'
-import { cancelProcessAcquisition } from '@orca/process-host/cancel-process-acquisition'
 import type { AgentSessionFastModeState } from '../../../shared/agent-session/agent-session-wire'
 import type { AgentChildWorkEvidence } from '../../../shared/agent-status/child-work/agent-status-child-work-evidence'
 import type { ClaudeBackgroundTaskTracker } from '../background-tasks/claude-background-task-tracker'
@@ -353,23 +352,6 @@ export class ClaudeAcquisitionRegistry {
   close(): void {
     this.closing = true
   }
-}
-
-export async function cancelClaudeAcquisitionAttempt(
-  attempt: ClaudeAcquisitionAttempt | undefined
-): Promise<boolean> {
-  if (!attempt) {
-    return true
-  }
-  return cancelProcessAcquisition({
-    cancel: () => {
-      attempt.cancelled = true
-      attempt.delivery.dispose()
-    },
-    connection: () => attempt.connection,
-    exitProven: () => attempt.exitProven,
-    finished: attempt.finished
-  })
 }
 
 export type ClaudeAcquireCallbacks = {
