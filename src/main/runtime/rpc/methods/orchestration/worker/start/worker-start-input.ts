@@ -12,6 +12,7 @@ import type { OrchestrationPartyIdentity as OrchestrationCallerIdentity } from '
 import type { AgentLaunchModeReceipt as WorkerStartModeReceipt } from '../../../../../../../shared/agent-launch/contracts/agent-launch-intent'
 import type { WorkerStartMutation } from './worker-start-mutation'
 import type { WorkerFollowUp } from '../follow-up/worker-follow-up-placement'
+import type { CoordinatorChatPermission } from './worker-chat-permission'
 
 export type WorkerStartInput = z.infer<typeof WorkerStartParams> & {
   /** Set internally when `model`/`effort` were defaulted from `--retry-of`, never supplied by callers. */
@@ -32,6 +33,7 @@ export type LocalWorkerStartArgs = {
   orchestrationMutation?: WorkerStartMutation
   /** Settings-driven; the executing host still gets to refuse below. */
   mode: WorkerStartModeReceipt
+  parentPermission?: CoordinatorChatPermission
   /** Stamped on the Dispatch so the workers this one starts start as chats too. */
   chatLineage?: boolean
   /** Set when a worker starts its own helper; the helper reports to this Dispatch. */

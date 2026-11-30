@@ -75,9 +75,7 @@ function cliChatProgram(agent: 'claude' | 'codex' | 'bobot'): StructuredAgentCha
       const pathEnv = env.PATH ?? env.Path ?? null
       const options = { pathEnv, ...(homePath ? { homePath } : {}) }
       return {
-        ...resolveStructuredAgentCommand(agent, commandSettings, options, {
-          managedCopy: agent !== 'bobot'
-        }),
+        ...resolveStructuredAgentCommand(agent, commandSettings, options),
         env
       }
     },

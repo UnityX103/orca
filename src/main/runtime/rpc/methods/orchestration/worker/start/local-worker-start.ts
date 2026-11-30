@@ -172,6 +172,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
       orchestrationRunId: run.id,
       resolvedWorktree,
       mode,
+      parentPermission: args.parentPermission,
       agent,
       launch,
       effects,
