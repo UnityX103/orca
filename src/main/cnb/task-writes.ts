@@ -21,14 +21,20 @@ export async function mergeCnbPull(
   title?: string,
   message?: string
 ): Promise<CnbWriteResult> {
-  const commitMessage = [title?.trim(), message?.trim()].filter(Boolean).join('\n\n')
+  const commitTitle = title?.trim()
+  if (style === 'squash' && !commitTitle) {
+    return { ok: false, reason: 'A commit title is required to squash this CNB pull request.' }
+  }
+  const description = message?.trim()
+  const commitMessage =
+    style === 'squash' ? description : [commitTitle, description].filter(Boolean).join('\n\n')
   const span = startSpan('cnb.mergePull', { attributes: { 'cnb.merge_style': style } })
   try {
     const response = await cnbRequest(`${path}/merge`, token, undefined, {
       method: 'PUT',
       body: {
         merge_style: style,
-        // CNB's merge form sends the entire commit text in commit_message.
+        ...(style === 'squash' ? { commit_title: commitTitle } : {}),
         ...(style !== 'rebase' && commitMessage ? { commit_message: commitMessage } : {})
       },
       timeoutMs: 25_000
