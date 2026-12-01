@@ -1,5 +1,5 @@
 import { app, type Event } from 'electron'
-import { disposeDesktopBrowserBridge } from '../../ipc/browser/desktop-browser-bridge-wiring'
+import { disposeDesktopBrowserBridgeControl } from '../../ipc/browser/desktop-browser-bridge-reconcile'
 import { browserManager } from '../../browser/guest-lifecycle/manager/browser-manager'
 import {
   finishQuitTeardown,
@@ -9,6 +9,7 @@ import {
 } from './quit-teardown-deadline'
 import { quitTeardownStartGate } from './quit-teardown-start-gate'
 import { destroySystemTray } from '../../tray/system-tray'
+import { waitForMacMenuBarRetirement } from '../../tray/mac-menu-bar-tray'
 import { applyTeamPolicyBeforeQuit, isQuittingForUpdate } from '../../updater/updater-service-slot'
 import { applyStagedSOrcaUpdateOnQuit } from '../../updater/local-package/sorca-local-update'
 import { recordUpdaterLifecycle } from '../../updater/updater-lifecycle-diagnostics'
@@ -121,7 +122,7 @@ function installWillQuitHandler(): void {
             retireBrowsers,
             stopUsageBackend: () => state.backend?.stop(),
             retireBrowserClientHosts: () => {
-              disposeDesktopBrowserBridge()
+              disposeDesktopBrowserBridgeControl()
               return [
                 {
                   name: 'browser-client-hosts',
@@ -146,6 +147,8 @@ function installWillQuitHandler(): void {
         const { teardownsFulfilled } = await finishQuitTeardown({
           teardowns: [
             ...coreTeardowns,
+            // Set by afterPushStopped above; quit observes the helper's exit.
+            { name: 'menu-bar-helper', promise: waitForMacMenuBarRetirement() },
             {
               name: 'install-park',
               promise: import('../../updater/lifecycle/serve-supervisor-install-park').then(
@@ -183,17 +186,15 @@ function installWillQuitHandler(): void {
             await shutdownObservability()
           }
         })
-        // Last: nothing can reach the orchestration database again. Renames only, capped. Desktop quits
-        // whose teardowns all fulfilled; not Windows updates, whose exit watchdog leaves no room for it.
-        if (
-          teardownsFulfilled &&
-          !state.isServeMode &&
-          !isDevParentShutdownRequested() &&
-          !(updateQuitInProgress && process.platform === 'win32')
-        ) {
-          const { swapCompactedOrchestrationDbAtQuit } =
-            await import('../../runtime/orchestration/db/maintenance/orchestration-db-compaction-quit')
-          await swapCompactedOrchestrationDbAtQuit(state.core.runtime)
+        // Last: nothing reads the orchestration database again. Returns free pages (about 0.1 s), and on a
+        // desktop quit converts a small legacy file (2.5 s at most, 3 tries per file); not on Windows updates, whose exit
+        // watchdog leaves no room for it. Only after teardowns all fulfilled.
+        if (teardownsFulfilled && !isDevParentShutdownRequested()) {
+          const { maintainOrchestrationDbAtQuit } =
+            await import('../../runtime/orchestration/db/maintenance/orchestration-db-incremental-conversion')
+          await maintainOrchestrationDbAtQuit(state.core.runtime, {
+            convert: !state.isServeMode && !(updateQuitInProgress && process.platform === 'win32')
+          })
         }
         await applyStagedSOrcaUpdateOnQuit().catch((error: unknown) => {
           console.error('[sorca-update] Could not install the staged package', error)

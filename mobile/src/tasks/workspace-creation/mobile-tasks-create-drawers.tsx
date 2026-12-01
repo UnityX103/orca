@@ -214,6 +214,7 @@ export function renderMobileTasksLinearConnectDrawer(model: ConnectionPresentati
   const {
     connectLinearAccount,
     groupFieldStyles,
+    linearAccountBindingRef,
     linearApiKeyDraft,
     linearConnectError,
     linearConnectState,
@@ -228,6 +229,10 @@ export function renderMobileTasksLinearConnectDrawer(model: ConnectionPresentati
   const connecting = linearConnectState === 'connecting'
   const close = () => {
     if (!connecting) {
+      linearAccountBindingRef.current = null
+      setLinearApiKeyDraft('')
+      setLinearConnectState('idle')
+      setLinearConnectError('')
       setShowLinearConnect(false)
     }
   }

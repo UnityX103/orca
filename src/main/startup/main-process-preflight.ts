@@ -1,8 +1,6 @@
-/* eslint-disable max-lines -- Why: preflight is one ordered startup sequence (args, userData, single-instance lock, profile setup, Chromium/GPU init); splitting it would scatter the load-bearing ordering guards across files. */
 import { installElectronNativeServices } from '../host/electron-native-services'
 import { captureBackendBootstrap } from '../backend-desktop/backend-supervisor'
 import { app } from 'electron'
-import os from 'node:os'
 import { join } from 'node:path'
 import { maybeRedirectCliLaunch } from './cli-launch/cli-launch-redirect'
 import { runProfileStateRecoveryPreflight } from './profile-startup/profile-state-recovery-preflight'
@@ -37,6 +35,7 @@ import {
   isStartupDiagnosticsEnabled,
   logStartupDiagnostic
 } from './diagnostics/startup-diagnostics'
+import { preLockStartupDiagnosticDetails } from './diagnostics/preflight-startup-diagnostic-details'
 import { startEventLoopDelayProbe } from '../diagnostics/event-loop-delay-probe'
 import {
   isMainThreadDiagnosticsEnabled,
@@ -222,14 +221,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
     }
     state.startupDiagnosticsEnabled = isStartupDiagnosticsEnabled()
     if (state.startupDiagnosticsEnabled) {
-      logStartupDiagnostic('before-single-instance-lock', {
-        version: app.getVersion(),
-        packaged: app.isPackaged,
-        platform: process.platform,
-        osRelease: os.release(),
-        userData: app.getPath('userData'),
-        e2eUserData: Boolean(process.env.ORCA_E2E_USER_DATA_DIR)
-      })
+      logStartupDiagnostic('before-single-instance-lock', preLockStartupDiagnosticDetails())
       void import('./diagnostics/event-loop-stall-probe').then(({ startEventLoopStallProbe }) =>
         startEventLoopStallProbe()
       )
