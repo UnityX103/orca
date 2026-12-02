@@ -17,6 +17,9 @@ export type StructuredAgentDefinition = AgentSessionStoredAgent & {
   instructionsEachStart: boolean
   /** Its stream can only classify early frames with a snapshot of the saved journal. */
   needsJournalBeforeAcquisition?: boolean
+  /** Whether the agent starts its own turn on background exit: `guaranteed` skips Orca wakes;
+   *  `fallback` lets the agent wake itself first and wakes via Orca only if no turn starts. */
+  wakesOnBackgroundExit?: 'guaranteed' | 'fallback'
   /** Absent means Orca never supplies this agent’s managed runtime. */
   managedRuntime?: () => boolean
   /** Whether a chat pinned to `home` runs a program the host has rather than the managed runtime. */
