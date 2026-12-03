@@ -6,7 +6,10 @@ import type {
   StructuredAgentSessionAdapter,
   StructuredAgentSessionLifecycleEvent
 } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
-import type { StructuredAgentCommandSettings } from '../../../native-chat/agent-launch/structured-agent-command-resolution'
+import type {
+  StructuredAgentCommand,
+  StructuredAgentCommandSettings
+} from '../../../native-chat/agent-launch/structured-agent-command-resolution'
 import type { AcpHostBackendSettings } from '../../../acp/launch/acp-launch-contract'
 import type { StructuredAgentDefinition } from '../../../native-chat/agent-session-wire/providers/structured-agent-definition'
 import type { StructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-host'
@@ -97,17 +100,14 @@ export type StructuredAgentModelCatalogContext = {
   environment: StructuredAgentAdapterContext['environment']
 }
 
+type ResolvedChatProgram = StructuredAgentCommand & { env: Record<string, string> }
+
 export type StructuredAgentLaunchCheck = {
   /** The binary and env a launch from `env` runs; throws the launch's own pre-spawn refusal. */
   resolveLaunch: (
     env: Record<string, string>,
     commandSettings: StructuredAgentCommandSettings
-  ) => {
-    command: string
-    prefixArgs: string[]
-    configuredProgram?: string
-    env: Record<string, string>
-  }
+  ) => ResolvedChatProgram | Promise<ResolvedChatProgram>
   /** The ascending releases that binary's `--version` must reach; see `agentCliMinimumVersion`. */
   minimumVersions: readonly string[]
   /** Arguments before `--version`. */

@@ -1,9 +1,24 @@
 import type { AgentType } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import type { NativeChatAttachmentOwner } from '../attachments/uploads/native-chat-attachment-owner'
+import type { NativeChatComposerProps } from '../composer/native-chat-composer-types'
 import type {
   NativeChatPendingAttachmentChips,
   NativeChatReservedAttachment
 } from '../attachments/intake/native-chat-session-attachment-drop'
+
+export function nativeChatPasteTargetKey(
+  paneKey: string,
+  ptyId: string | null,
+  transport: NativeChatComposerProps['structuredTransport']
+): string {
+  return JSON.stringify([
+    paneKey,
+    ptyId,
+    transport?.sessionId,
+    transport?.worktreeId,
+    transport?.runtimeEnvironmentId
+  ])
+}
 
 export type UseNativeChatComposerPasteArgs = {
   targetKey?: string

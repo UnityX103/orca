@@ -133,7 +133,6 @@ export class BotItemUsageLimitWaits {
   private again = false
   /** Retry a failed or stale pass on the next trigger, even with no stop left. */
   private retry = false
-
   private unwatch: (() => void) | null = null
 
   constructor(private readonly deps: BotItemUsageLimitDeps) {}

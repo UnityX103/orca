@@ -148,7 +148,7 @@ async function createReplacementFile(target: string): Promise<ReplacementFile> {
       }
     }
   } catch (error) {
-    await rm(path, { force: true })
+    await rm(path, { force: true }).catch(() => {})
     throw error
   }
   return { target, path }
@@ -217,7 +217,6 @@ async function updateClaudeGlobalConfigNow(args: {
       if (typeof current === 'string') {
         return current
       }
-      // A retargeted symlink invalidates the prepared permissions.
       if (current.path !== replacement.target) {
         return 'unreadable'
       }
@@ -234,7 +233,7 @@ async function updateClaudeGlobalConfigNow(args: {
       await release().catch(() => {})
     }
   } finally {
-    await rm(replacement.path, { force: true })
+    await rm(replacement.path, { force: true }).catch(() => {})
   }
 }
 

@@ -129,7 +129,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
       if (this.quitAndInstallInProgress && !this.quittingForUpdate) {
         this.quitAndInstallInProgress = false
         this.sendToMainWindow('updater:quitAndInstallAborted')
-        if (this.stagedRelease?.automatic && this.getAutomaticUpdates?.() !== true) {
+        if (this.stagedRelease?.automatic && !this.isAutomaticDownloadAndInstallEnabled()) {
           this.applyAutomaticUpdatesSetting()
         }
       }
@@ -164,7 +164,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
   ): Promise<void> {
     const canInstall = (restartRequested: boolean): boolean =>
       !managesUpdates(this.getTeamUpdatePolicy?.()) &&
-      (restartRequested || !automatic || this.getAutomaticUpdates?.() === true)
+      (restartRequested || !automatic || this.isAutomaticDownloadAndInstallEnabled())
     const update = { offer, automatic, canInstall }
     const downloadStatus: Extract<UpdateStatus, { state: 'downloading' }> = {
       state: 'downloading',

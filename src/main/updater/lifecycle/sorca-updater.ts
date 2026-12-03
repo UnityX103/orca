@@ -24,7 +24,7 @@ import { clearCompletedSOrcaWindowsUpdates } from '../local-package/sorca-window
 
 export class SOrcaUpdater extends SOrcaReleaseUpdater {
   private forkInitialized = false
-  private checkingFork = false
+  private forkCheck?: { userInitiated: boolean }
   private offeredInstaller: SOrcaReleaseBuild | undefined
 
   private get usesFork(): boolean {
@@ -36,7 +36,9 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
       return super.setupAutoUpdater(mainWindow, opts)
     }
     this.getMainWindow = opts?.getMainWindow ?? (() => mainWindow)
+    this.getAutomaticUpdateMode = opts?.getAutomaticUpdateMode ?? null
     this.getAutomaticUpdates = opts?.getAutomaticUpdates ?? null
+    this.persistLastUpdateCheckAt = opts?.setLastUpdateCheckAt ?? null
     this.getUpdateDelayDays = opts?.getUpdateDelayDays ?? null
     this.getTeamUpdatePolicy = opts?.getTeamUpdatePolicy ?? null
     this.onBeforeQuitCleanup = opts?.onBeforeQuit ?? null
@@ -119,19 +121,29 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
 
   override applyAutomaticUpdatesSetting(): void {
     if (!this.usesFork) {
-      if (this.getAutomaticUpdates?.() === true) {
-        super.applyAutomaticUpdatesSetting()
+      return super.applyAutomaticUpdatesSetting()
+    }
+    if (!this.forkInitialized) {
+      return
+    }
+    if (
+      !this.isAutomaticDownloadAndInstallEnabled() &&
+      this.stagedRelease?.automatic &&
+      !this.quitAndInstallInProgress
+    ) {
+      this.cancelStagedRelease()
+      this.sendForkOffer(this.offeredInstaller)
+    }
+    if (!this.areBackgroundUpdateChecksEnabled()) {
+      this.clearAutomaticUpdateTimers()
+      if (this.forkCheck && !this.forkCheck.userInitiated) {
+        this.forkCheck = undefined
+        this.sendStatus({ state: 'idle' })
       }
       return
     }
-    if (!this.supportsStagedReleases) {
-      return
-    }
-    if (this.getAutomaticUpdates?.() === true) {
-      this.runBackgroundUpdateCheck()
-    } else if (this.stagedRelease?.automatic && !this.quitAndInstallInProgress) {
-      this.cancelStagedRelease()
-      this.sendForkOffer(this.offeredInstaller)
+    if (!this.runBackgroundUpdateCheck()) {
+      this.scheduleForkCheck(AUTO_UPDATE_CHECK_INTERVAL_MS)
     }
   }
 
@@ -193,8 +205,10 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
   private checkFork(userInitiated: boolean, options?: UpdateCheckOptions): boolean {
     const tag = options?.targetTag
     if (
-      (!userInitiated && SORCA_DEVELOPMENT_VERSION.test(app.getVersion())) ||
-      this.checkingFork ||
+      (!userInitiated &&
+        (!this.areBackgroundUpdateChecksEnabled() ||
+          SORCA_DEVELOPMENT_VERSION.test(app.getVersion()))) ||
+      (this.forkCheck && (!userInitiated || this.forkCheck.userInitiated)) ||
       this.stagedRelease ||
       this.quitAndInstallInProgress
     ) {
@@ -203,14 +217,15 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     if (this.holdForkUpdateForTeam(userInitiated)) {
       return false
     }
-    this.checkingFork = true
+    const check = { userInitiated }
+    this.forkCheck = check
     this.offeredInstaller = undefined
     this.delayedUpdate = null
     this.sendStatus({ state: 'checking', userInitiated })
     let delay = AUTO_UPDATE_CHECK_INTERVAL_MS
     void listSOrcaReleaseBuilds()
       .then((builds) => {
-        if (this.holdForkUpdateForTeam(userInitiated)) {
+        if (this.forkCheck !== check || this.holdForkUpdateForTeam(userInitiated)) {
           return
         }
         const candidate = tag
@@ -224,19 +239,22 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
           !userInitiated &&
           available &&
           this.hasStagedReleaseAsset(available) &&
-          this.getAutomaticUpdates?.() === true
+          this.isAutomaticDownloadAndInstallEnabled()
         ) {
           this.downloadUpdate(true)
         }
       })
       .catch((error: unknown) => {
         delay = AUTO_UPDATE_RETRY_INTERVAL_MS
-        if (!this.holdForkUpdateForTeam(userInitiated)) {
+        if (this.forkCheck === check && !this.holdForkUpdateForTeam(userInitiated)) {
           this.sendStatus({ state: 'error', ...updaterErrorMessage(error), userInitiated })
         }
       })
       .finally(() => {
-        this.checkingFork = false
+        if (this.forkCheck !== check) {
+          return
+        }
+        this.forkCheck = undefined
         const delayed = this.delayedUpdate
         const wake = delayed && getDelayedUpdateWakeDelayMs(delayed, Date.now())
         this.scheduleForkCheck(wake === null ? delay : Math.min(delay, wake))

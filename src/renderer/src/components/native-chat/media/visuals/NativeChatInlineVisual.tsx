@@ -19,7 +19,8 @@ import {
 import { NATIVE_CHAT_VISUAL_RESERVED_HEIGHT, NativeChatVisualFrame } from './NativeChatVisualFrame'
 import { observeTranscriptVisibility } from '../images/native-chat-image-visibility'
 import { NativeChatForwardedGestureContext } from '../../viewport/scroll/native-chat-reader-scroll-input'
-import { readNativeChatVisual } from './native-chat-visual-read-client'
+import { useNativeChatPaneVisible } from '../../pane/ownership/native-chat-pane-lifetime'
+import { peekCachedNativeChatVisual, readNativeChatVisual } from './native-chat-visual-read-client'
 import { useNativeChatVisualDocument } from './use-native-chat-visual-document'
 import type { AgentSessionVisualReadError } from '../../../../../../shared/rpc-contract/structured-agent-session/agent-session-visual-params'
 import type { ArtifactWriteRequest } from '../../../../../../shared/artifacts/artifacts'
@@ -158,15 +159,24 @@ export function NativeChatInlineVisual({
 }): React.JSX.Element {
   const t = useTranslate()
   const boxRef = useRef<HTMLDivElement | null>(null)
-  const [near, setNear] = useState(false)
+  const [near, setNear] = useState(
+    () =>
+      peekCachedNativeChatVisual({
+        target: owner.target,
+        sessionId: owner.sessionId,
+        file,
+        path
+      }) !== null
+  )
   const [retired, setRetired] = useState(false)
   // Share's popover is portalled, so hover and focus-within can't keep the toolbar shown.
   const [shareOpen, setShareOpen] = useState(false)
+  const isVisible = useNativeChatPaneVisible()
   const forwardGesture = useContext(NativeChatForwardedGestureContext)
   const identity = { file, path }
   const state = useNativeChatVisualDocument(
     { target: owner.target, sessionId: owner.sessionId, file, path },
-    near
+    near && isVisible
   )
   // The last document we rendered, so a retired frame can still be saved even after it goes blank.
   const [lastDocument, setLastDocument] = useState<{ html: string; path: string } | null>(null)
@@ -236,7 +246,7 @@ export function NativeChatInlineVisual({
 
   return (
     <div ref={boxRef} className="group/visual my-3 last:mb-0" style={style}>
-      {state.status === 'ready' && near ? (
+      {state.status === 'ready' && near && isVisible ? (
         <>
           {/* Above the frame, not over it: the page owns every pixel of its box. */}
           <div
