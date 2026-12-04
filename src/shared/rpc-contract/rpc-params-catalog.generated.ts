@@ -72,6 +72,7 @@ import { DelegatedPhoneServerOfferParamsSchema } from '../remote-runtime/pairing
 import { RegisterDeviceKeyParamsSchema } from '../remote-runtime/pairing/device-key-registration-contract'
 import { DeclareOrcaAccountParamsSchema } from '../remote-runtime/pairing/paired-desktop-account-contract'
 import { PairingCreateOfferParamsSchema } from '../remote-runtime/pairing/pairing-create-offer-contract'
+import { PairingRevokeDeviceParamsSchema } from '../remote-runtime/pairing/pairing-device-admin-contract'
 import { PairingGetDirectEndpointsParamsSchema } from '../remote-runtime/pairing/pairing-direct-endpoints-contract'
 import { ExchangePairingTicketParamsSchema } from '../remote-runtime/pairing/ticket-exchange-contract'
 import {
@@ -116,6 +117,10 @@ import {
   UsageCredentialApiKeyParams,
   UsageCredentialSessionCookieParams
 } from './accounts/usage-credentials-params'
+import {
+  AgentActivityMarkParams,
+  AgentActivityMarksParams
+} from './agent-activity/agent-activity-marks-params'
 import {
   AgentActivityClearParams,
   AgentActivityOrchestrationParams,
@@ -202,6 +207,7 @@ import {
   BotItemsList,
   BotItemsOwnerComment,
   BotItemsOwnerList,
+  BotItemsOwnerMark,
   BotItemsOwnerOpened,
   BotItemsOwnerShow,
   BotItemsOwnerSnooze,
@@ -288,6 +294,7 @@ import {
   GrabAwait,
   GrabCancel,
   GrabCaptureSelection,
+  GrabNavigate,
   GrabPickedPresent,
   GrabSetMode,
   GrabViewportBridge
@@ -517,10 +524,11 @@ import {
   UpdatePrTitle
 } from './github/github-pull-request-update-params'
 import {
+  GitHubRepoIssueSource,
   RepoIssueCommandRead,
   RepoSelector,
-  RepoShow,
   RepoWithGitHubAccountExpectation,
+  RepoWithHost,
   SlugRepo
 } from './github/github-repo-target-params'
 import {
@@ -816,6 +824,7 @@ import {
 } from './plugins/plugins-params'
 import {
   PreflightAgentDetection,
+  PreflightAgentModels,
   PreflightAgentRefresh,
   PreflightCheck,
   PreflightDetectRemoteAgents,
@@ -840,6 +849,8 @@ import {
   ProjectGroupUpdate,
   ProjectGroupUpdateMany,
   RepoClone,
+  RepoCloneCancel,
+  RepoCloneCancellable,
   RepoCreate,
   RepoHooksCheck,
   RepoHooksRead,
@@ -999,6 +1010,7 @@ import {
   AvailabilityParams,
   BackgroundCommandParams,
   ConversationCommandParams,
+  FindParams,
   HandoffStatusParams,
   HistoryParams,
   HoldParams,
@@ -1011,6 +1023,7 @@ import {
   RewindParams,
   SleepWorkspaceParams,
   SubscribeTurnCompletionsParams,
+  SwitchProviderParams,
   ThreadGoalParams,
   ToolCallerParams,
   UnsubscribeParams
@@ -1078,7 +1091,7 @@ import {
   TerminalUnsubscribe,
   TerminalUpdateViewport
 } from './terminal/terminal-viewport-schemas-params'
-import { UpdaterCheckParams } from './updater/updater-params'
+import { UpdaterCheckParams, UpdaterInstallParams } from './updater/updater-params'
 import {
   WebhookCallShow,
   WebhookCalls,
@@ -1231,6 +1244,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'agent.show': AgentShowParams,
   'agent.wait': AgentWaitParams,
   'agentActivity.clear': AgentActivityClearParams,
+  'agentActivity.mark': AgentActivityMarkParams,
+  'agentActivity.marks': AgentActivityMarksParams,
   'agentActivity.orchestration': AgentActivityOrchestrationParams,
   'agentActivity.setRead': AgentActivitySetReadParams,
   'agentCliUpdate.check': AgentCliUpdateCheckParams,
@@ -1256,6 +1271,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'agentSession.delete': OptionsParams,
   'agentSession.earlierOperations': EarlierOperationsParams,
   'agentSession.ensure': AttachParams,
+  'agentSession.find': FindParams,
   'agentSession.handoffStatus': HandoffStatusParams,
   'agentSession.history': HistoryParams,
   'agentSession.hold': HoldParams,
@@ -1292,6 +1308,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'agentSession.subscribeAvailability': AvailabilityParams,
   'agentSession.subscribeStatus': null,
   'agentSession.subscribeTurnCompletions': SubscribeTurnCompletionsParams,
+  'agentSession.switchProvider': SwitchProviderParams,
   'agentSession.threadGoal': ThreadGoalParams,
   'agentSession.toolCaller': ToolCallerParams,
   'agentSession.unsubscribe': UnsubscribeParams,
@@ -1407,6 +1424,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.items.list': BotItemsList,
   'bots.items.owner.comment': BotItemsOwnerComment,
   'bots.items.owner.list': BotItemsOwnerList,
+  'bots.items.owner.mark': BotItemsOwnerMark,
   'bots.items.owner.opened': BotItemsOwnerOpened,
   'bots.items.owner.show': BotItemsOwnerShow,
   'bots.items.owner.snooze': BotItemsOwnerSnooze,
@@ -1524,6 +1542,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'browser.grab.cancel': GrabCancel,
   'browser.grab.captureSelection': GrabCaptureSelection,
   'browser.grab.extractHover': BrowserTarget,
+  'browser.grab.navigate': GrabNavigate,
   'browser.grab.pickedPresent': GrabPickedPresent,
   'browser.grab.setMode': GrabSetMode,
   'browser.grab.viewportBridge': GrabViewportBridge,
@@ -1802,6 +1821,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'github.project.workItemDetailsBySlug': ProjectWorkItemDetailsBySlug,
   'github.rateLimit': RateLimit,
   'github.removePRReviewers': RemovePrReviewers,
+  'github.repoIssueSource': GitHubRepoIssueSource,
   'github.repoSlug': RepoSelector,
   'github.repoUpstream': RepoSelector,
   'github.requestPRReviewers': RequestPrReviewers,
@@ -2126,8 +2146,10 @@ export const RPC_PARAMS_BY_METHOD = {
   'pairing.exchangeTicket': ExchangePairingTicketParamsSchema,
   'pairing.getDirectEndpoints': PairingGetDirectEndpointsParamsSchema,
   'pairing.getEndpoints': PairingGetEndpointsParamsSchema,
+  'pairing.listDevices': null,
   'pairing.provisionRelay': PairingProvisionRelayParamsSchema,
   'pairing.registerDeviceKey': RegisterDeviceKeyParamsSchema,
+  'pairing.revokeDevice': PairingRevokeDeviceParamsSchema,
   'plugins.catalogAdd': PluginCatalogAddParams,
   'plugins.catalogList': null,
   'plugins.catalogRemove': PluginCatalogRemoveParams,
@@ -2155,6 +2177,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'plugins.shotReplay': PluginShotReplayParams,
   'plugins.uninstall': PluginUninstallParams,
   'plugins.update': PluginUpdateParams,
+  'preflight.agentModels': PreflightAgentModels,
   'preflight.check': PreflightCheck,
   'preflight.detectAgents': PreflightProjectAgentDetection,
   'preflight.detectRemoteAgents': PreflightDetectRemoteAgents,
@@ -2186,6 +2209,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'repo.baseRefDefault': RepoSelector,
   'repo.checkCloneTarget': RepoClone,
   'repo.clone': RepoClone,
+  'repo.cloneCancel': RepoCloneCancel,
+  'repo.cloneCancellable': RepoCloneCancellable,
   'repo.create': RepoCreate,
   'repo.defaultCreateParent': null,
   'repo.gitAvailable': null,
@@ -2202,7 +2227,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'repo.setBaseRef': RepoSetBaseRef,
   'repo.setHidden': RepoSetHidden,
   'repo.setupScriptImports': RepoSelector,
-  'repo.show': RepoShow,
+  'repo.show': RepoWithHost,
   'repo.sparsePresets': RepoSelector,
   'repo.update': RepoUpdate,
   'runtime.automaticWork.resume': null,
@@ -2350,7 +2375,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'updater.check': UpdaterCheckParams,
   'updater.download': null,
   'updater.getStatus': null,
-  'updater.install': null,
+  'updater.install': UpdaterInstallParams,
   'updater.restartImpact': null,
   'usage.call': UsageCallParams,
   'webhooks.call': WebhookCallShow,

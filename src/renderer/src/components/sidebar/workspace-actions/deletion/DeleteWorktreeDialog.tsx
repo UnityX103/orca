@@ -5,12 +5,10 @@ import { useAppStore } from '@/store'
 import { useAllWorktrees } from '@/store/slices/worktrees/listing/use-worktree-catalog'
 import './delete-worktree-flow'
 import { runWorktreeDeletesInParallel } from './worktree-delete-execution'
-import { getWorktreeDeleteErrorToShow } from './worktree-delete-error-display'
+import { resolveWorktreeDeleteDialogError } from './worktree-delete-error-display'
 import { getWorkspaceDeleteLineage } from './workspace-delete-lineage'
-import {
-  DeleteWorktreeKeepChildren,
-  DeleteWorktreeLineageReview
-} from './DeleteWorktreeLineageReview'
+import { DeleteWorktreeKeepChildren } from './DeleteWorktreeKeepChildren'
+import { DeleteWorktreeLineageReview } from './DeleteWorktreeLineageReview'
 import { DeleteWorktreeDialogFooter } from './DeleteWorktreeDialogFooter'
 import { DeleteWorktreeDialogHeading } from './DeleteWorktreeDialogDescription'
 import { DeleteWorktreeTargetPreview } from './DeleteWorktreeTargetPreview'
@@ -181,14 +179,25 @@ const DeleteWorktreeDialog = React.memo(function DeleteWorktreeDialog() {
     [deleteTargets]
   )
   const unsavedFiles = useRemovalUnsavedFiles(unsavedTargets, isOpen)
-  const deleteError = !isBatchDelete ? getWorktreeDeleteErrorToShow(worktree, deleteState, t) : null
   const canForceDelete = !isBatchDelete && (deleteState?.canForceDelete ?? false)
+  const dialogError = resolveWorktreeDeleteDialogError({
+    isMainWorktree,
+    isBatchDelete,
+    detachError,
+    worktree,
+    deleteState,
+    t
+  })
   const gitStatusByWorktreeIdentity = useDeleteWorktreeStatusHydration({
     isOpen,
     deleteTargets,
     visibleTargets: worktrees,
     repoMap
   })
+  const directChildIdentities = useMemo(
+    () => new Set(lineageDelete.directChildren.map(getWorktreeHostIdentity)),
+    [lineageDelete.directChildren]
+  )
   const atRiskLocalFilesByIdentity = useDeleteWorktreeAtRiskLocalFiles({
     isOpen,
     deleteTargets,
@@ -304,15 +313,12 @@ const DeleteWorktreeDialog = React.memo(function DeleteWorktreeDialog() {
     },
     t
   )
-  const errorToShow = isMainWorktree ? null : (detachError ?? deleteError)
-  const error = errorToShow ? (
-    <DeleteWorktreeError message={errorToShow} canForceDelete={canForceDelete && !detachError} />
-  ) : null
+  const error = dialogError ? <DeleteWorktreeError {...dialogError} /> : null
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        size={hasLineageReview ? 'review' : isBatchDelete ? 'list' : 'confirm'}
+        size={hasLineageReview ? 'form' : isBatchDelete ? 'list' : 'confirm'}
         surface="security"
         scrollable
         busy={isDeleting || isSavingForcePreference || isDetachingChildren}
@@ -333,6 +339,7 @@ const DeleteWorktreeDialog = React.memo(function DeleteWorktreeDialog() {
             key={getWorktreeHostIdentity(worktree)}
             parent={worktree}
             descendants={lineageDelete.descendants}
+            directChildIdentities={directChildIdentities}
             repoMap={repoMap}
             dirtyChanges={dirtyChanges}
             atRiskLocalFilesByIdentity={atRiskLocalFilesByIdentity}
@@ -369,13 +376,7 @@ const DeleteWorktreeDialog = React.memo(function DeleteWorktreeDialog() {
           executionHostId={isBatchDelete ? undefined : (worktree?.hostId ?? undefined)}
         />
 
-        {hasLineageReview && error ? (
-          <div className="scrollbar-sleek max-h-1/4 shrink-0 space-y-2 overflow-y-auto">
-            {error}
-          </div>
-        ) : (
-          error
-        )}
+        {error}
 
         <DeleteWorktreeDialogFooter
           start={

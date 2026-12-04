@@ -12,6 +12,8 @@ export type GitExecOptions = {
   cwd: string
   encoding?: BufferEncoding | 'buffer'
   maxBuffer?: number
+  /** Retain the output tail and accept exit-0 commands whose stdout/stderr exceeds maxBuffer. */
+  allowTruncatedOutput?: boolean
   timeout?: number
   /** Overrides only the default read deadline in tests; explicit timeout still wins. */
   timeoutMsForTest?: number
@@ -31,6 +33,8 @@ export type GitExecOptions = {
   useConfiguredSshCommandForNetwork?: boolean
   terminationBarrier?: boolean | 'wait-for-posix-group'
   observeChildTermination?: (terminated: Promise<void>, writes: boolean) => void
+  /** Resolves only when the full process tree is proven exited (never on Windows root-only fallback). */
+  observeTreeTermination?: (verified: Promise<void>) => void
   /** Observes the Git runtime selected for each capture attempt, including retries. */
   observeGitRuntime?: (runsIn: string) => void
   /** Scheduler priority for this child; status is the safe default. */
