@@ -96,6 +96,7 @@ import {
   handleMainProcessPreflightFailure
 } from './main-process-preflight-failure'
 import { ensureWindowsAppDataPath } from './windows-startup/windows-app-data-path'
+import { warnIfLayoutOwnerFlagMoved } from '../layout-owner/desktop-layout-owner-flag'
 
 export type MainProcessPreflightOptions = {
   focusExistingWindow: (request: { background?: boolean }) => void
@@ -147,10 +148,9 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
   if (state.isServeMode) {
     reserveServeStdoutForReadiness()
   }
-  state.devInstanceIdentity = getDevInstanceIdentity(isDev)
-  state.devAgentHookEndpointNamespace = state.devInstanceIdentity.isDev
-    ? state.devInstanceIdentity.appUserModelId
-    : undefined
+  const devIdentity = getDevInstanceIdentity(isDev)
+  state.devInstanceIdentity = devIdentity
+  state.devAgentHookEndpointNamespace = devIdentity.isDev ? devIdentity.appUserModelId : undefined
   state.desktopActivationGate = createServeDesktopActivationGate({
     // Hold activation until the startup window exists; early second-instance activation otherwise opens a duplicate and aborts launch.
     initialState: 'initializing',
@@ -206,6 +206,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
     setAppEnvironment(new ElectronAppEnvironment())
     // Capture after overrides, before ready-time app naming can change userData on case-sensitive filesystems.
     initDataPath()
+    void warnIfLayoutOwnerFlagMoved(getCanonicalUserDataPath())
     startEventLoopDelayProbe('main', getCanonicalUserDataPath())
     if (process.platform === 'win32') {
       void Promise.all([

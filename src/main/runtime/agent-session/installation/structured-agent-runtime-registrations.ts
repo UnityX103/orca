@@ -129,10 +129,10 @@ function createClaudeAdapter(
   context: StructuredAgentAdapterContext
 ): StructuredAgentRuntimeAdapter {
   const { deps, store, followUps, host } = context
-  const overlay = claudeLaunchEnvOverlay(deps).resolveEnv
   const resolveAccountHome = deps.resolveAgentAccountHome
   return createStructuredClaudeRuntimeAdapter({
     store,
+    ...(deps.bindClaudeRateLimits ? { bindAccountRateLimits: deps.bindClaudeRateLimits } : {}),
     namingInputs: claudeNamingInvocation(
       structuredAgentLaunchSources(context),
       () => deps.resolveLaunchArgs('claude'),
@@ -156,7 +156,7 @@ function createClaudeAdapter(
     ),
     ...(deps.resolveClaudeCommand ? { resolveClaudeCommand: deps.resolveClaudeCommand } : {}),
     ...(deps.claudeCliFlags ? { claudeCliFlags: deps.claudeCliFlags } : {}),
-    ...(overlay ? { resolveClaudeLaunchEnv: overlay } : {}),
+    resolveClaudeLaunchEnv: claudeLaunchEnvOverlay(deps).resolveEnv,
     resolveClaudeInheritedEnv: context.environment.resolveBaseEnvironment,
     atRestCommandProbe: createClaudeCommandCatalogProbe(claudeListingDeps(context)),
     atRestDiscovery: claudeAtRestDiscovery(deps),

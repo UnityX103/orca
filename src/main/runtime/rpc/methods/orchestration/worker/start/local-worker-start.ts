@@ -5,8 +5,7 @@ import {
   refuseUnmatchedWorkerSelector,
   workerStartTargetLabel
 } from './worker-start-selector-refusal'
-import { preflightWorkerAgentOnHost } from './launch/worker-agent-host-preflight'
-import { lineageModeForResolvedAgent } from './worker-chat-lineage'
+import { preflightWorkerLaunchMode } from './launch/worker-agent-host-preflight'
 import { EXISTING_WORKTREE_SETUP, placeWorkerAgent } from './placement/worker-start-agent-placement'
 import { resolveExistingWorkerWorkspace } from './placement/folder-worktree-placement'
 import { resolveWorkerWorktreeCreationTarget } from './placement/worker-worktree-creation'
@@ -21,7 +20,7 @@ import {
   explicitWorkerWorkspace
 } from './placement/explicit-worker-terminal-validation'
 import { resolveDispatchAssigneeParty } from '../../../../../orchestration/addressing/orchestration-party'
-import { chatAssigneeOf, chatWorkerMode } from '../../chat-assignee-admission'
+import { chatAssigneeOf } from '../../chat-assignee-admission'
 import { recordCreatedWorkerTerminalCustody } from './placement/created-worker-terminal-custody'
 import {
   closeFailedSetupOnceRetryReady,
@@ -64,11 +63,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
   const existingWorktree =
     requestedWorktree === 'current' ? `id:${coordinatorWorktreeId}` : requestedWorktree
   const targetLabel = workerStartTargetLabel({ ...args.params, createsWorktree, requestedWorktree })
-  const {
-    agent,
-    launch,
-    warning: retryLaunchWarning
-  } = await resolveLocalWorkerStartLaunch({
+  const resolvedLaunch = await resolveLocalWorkerStartLaunch({
     params,
     createsWorktree,
     existingWorktree,
@@ -79,7 +74,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
         ? { repo: (await creationTargetFor(coordinatorWorktreeId)).repoSelector }
         : { worktree: existingWorktree }
   })
-
+  const { agent } = resolvedLaunch
   const creationTarget = createsWorktree
     ? await creationTargetFor(coordinatorWorktreeId)
     : undefined
@@ -96,20 +91,18 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
     coordinator,
     resolvedWorktreeId: resolvedWorktree?.id
   })
-  const decided = lineageModeForResolvedAgent(runtime, args.mode, { ...args, params, agent })
-  let mode = chatWorkerMode(
-    await preflightWorkerAgentOnHost({
-      runtime,
-      agent,
-      resolvedWorktree,
-      creationTarget,
-      terminal: params.terminal,
-      mode: decided
-    }),
+  const preflight = await preflightWorkerLaunchMode({
+    ...args,
+    params,
+    agent,
+    resolvedWorktree,
+    creationTarget,
     chat,
-    Boolean(personWorktree)
-  )
-
+    requireChat: Boolean(personWorktree),
+    resolvedLaunch
+  })
+  let { mode } = preflight
+  const { launch, warning: retryLaunchWarning } = preflight
   const followUp = args.followUp
   if (followUp?.retainedChat) {
     await runtime.ensureStructuredAgentSessionHost()
@@ -129,9 +122,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
   let terminalHandle = params.terminal
   let placed: Awaited<ReturnType<typeof placeWorkerAgent>> | undefined
   let failedStage = 'terminal_create'
-  const onStage = (stage: string) => {
-    failedStage = stage
-  }
+  const onStage = (stage: string) => void (failedStage = stage)
   let result: unknown
   const failStart = (error: unknown, stage = failedStage): Promise<unknown> =>
     failWorkerStartWithReceipt({
