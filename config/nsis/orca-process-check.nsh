@@ -13,6 +13,9 @@
 !ifndef ORCA_UPDATE_EXIT_GRACE_MS
   !define ORCA_UPDATE_EXIT_GRACE_MS 22000
 !endif
+!ifndef ORCA_MAX_ORPHAN_CLEANUPS
+  !define ORCA_MAX_ORPHAN_CLEANUPS 16
+!endif
 !define ORCA_ERROR_INVALID_PARAMETER 87
 !define ORCA_ERROR_NO_MORE_FILES 18
 
@@ -23,13 +26,43 @@
 
 !include "${__FILEDIR__}\orca-orphan-crashpad.nsh"
 
+!macro ORCA_DEFERRED_UPDATE_MODE OUT
+  Push $R0
+  Push $R1
+  StrCpy ${OUT} ""
+  !ifdef BUILD_UNINSTALLER
+    ${If} ${Silent}
+    ${AndIf} ${isUpdated}
+      ReadEnvStr $R0 ORCA_SORCA_DEFERRED_UNINSTALL_DIRECTORY
+      ${If} $R0 != ""
+      ${AndIf} $R0 == "$INSTDIR"
+        StrCpy ${OUT} "uninstall"
+      ${EndIf}
+    ${EndIf}
+  !else
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "--orca-deferred-update" $R1
+    ${IfNot} ${Errors}
+      StrCpy ${OUT} "install"
+    ${EndIf}
+  !endif
+  ClearErrors
+  Pop $R1
+  Pop $R0
+!macroend
+
+!macro ORCA_BEGIN_DEFERRED_UNINSTALL OUT
+  System::Call 'kernel32::SetEnvironmentVariableW(w "ORCA_SORCA_DEFERRED_UNINSTALL_DIRECTORY", w "$INSTDIR") i .${OUT}'
+!macroend
+
 !macro ORCA_WRITE_DEFERRED_UPDATE_RESULT OUTCOME
   Push $R0
   Push $R1
-  ${GetParameters} $R0
-  ClearErrors
-  ${GetOptions} $R0 "--orca-deferred-update" $R1
-  ${IfNot} ${Errors}
+  Push $R2
+  !insertmacro ORCA_DEFERRED_UPDATE_MODE $R2
+  ; A child may be retried. Only the installer owns the final receipt.
+  ${If} $R2 == "install"
     FileOpen $R1 "$EXEDIR\sorca-update-result.txt" w
     ${IfNot} ${Errors}
       FileWrite $R1 "${OUTCOME}"
@@ -37,8 +70,34 @@
     ${EndIf}
   ${EndIf}
   ClearErrors
+  Pop $R2
   Pop $R1
   Pop $R0
+!macroend
+
+!macro customUnInstallCheck
+  ; Preserve electron-builder's manual failure behavior. Deferred installs stop before extraction.
+  StrCpy $R1 0
+  ${If} ${Errors}
+    StrCpy $R1 1
+  ${EndIf}
+  !insertmacro ORCA_DEFERRED_UPDATE_MODE $R2
+  ${If} $R2 == "install"
+    ${If} $R1 == 1
+    ${OrIf} $R0 != 0
+      !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "previous-uninstall-failed"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+  ${ElseIf} $R1 == 1
+    DetailPrint "Uninstall was not successful. Not able to launch uninstaller!"
+    SetErrors
+  ${ElseIf} $R0 != 0
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0"
+    DetailPrint "Uninstall was not successful. Uninstaller error code: $R0."
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
 !macroend
 
 !macro customCheckAppRunning
@@ -50,6 +109,7 @@
   Push $5
   Push $6
   Push $7
+  Push $8
   Push $R0
   Push $R1
   Push $R2
@@ -64,14 +124,13 @@
   ; $R8 is the tick count after which the installer may intervene.
   System::Call "kernel32::GetTickCount() i .R8"
   IntOp $R8 $R8 + ${ORCA_UPDATE_EXIT_GRACE_MS}
-  StrCpy $5 ""
-  ${GetParameters} $R0
-  ClearErrors
-  ${GetOptions} $R0 "--orca-deferred-update" $R1
-  ${IfNot} ${Errors}
-    StrCpy $5 "1"
+  !insertmacro ORCA_DEFERRED_UPDATE_MODE $5
+  StrCpy $8 ${ORCA_MAX_ORPHAN_CLEANUPS}
+  ${If} $5 == "uninstall"
+    ; The installer already waited and swept. A process appearing now should abort this pass.
+    System::Call "kernel32::GetTickCount() i .R8"
+    StrCpy $8 0
   ${EndIf}
-  ClearErrors
   StrCpy $0 ""
   ; $2 is the tick count of the first pass that terminated something.
   StrCpy $2 ""
@@ -117,7 +176,7 @@
               StrCpy $R6 $R5 $4
               ${If} $R6 == "$INSTDIR\"
                 IntOp $R7 $R7 + 1
-                ${If} $5 == "1"
+                ${If} $5 != ""
                   ${If} $1 >= 0
                   ${AndIf} $0 != ""
                     StrCpy $4 0
@@ -152,7 +211,7 @@
             ${EndIf}
             System::Call "kernel32::CloseHandle(p R4)"
           ${EndIf}
-          ${If} $5 == "1"
+          ${If} $5 != ""
           ${AndIf} $R6 == 0
           ${AndIf} $4 != ${ORCA_ERROR_INVALID_PARAMETER}
             ; An unreadable Orca image might be this installation. Leave it alone and defer.
@@ -167,7 +226,7 @@
         Pop $4
       ${Loop}
       System::Call "kernel32::CloseHandle(p R0)"
-      ${If} $5 == "1"
+      ${If} $5 != ""
       ${AndIf} $4 != ${ORCA_ERROR_NO_MORE_FILES}
         ${If} $6 != 0
           System::Call "kernel32::CloseHandle(p r6)"
@@ -185,17 +244,22 @@
       ${ExitDo}
     ${EndIf}
 
-    ${If} $5 == "1"
+    ${If} $5 != ""
     ${AndIf} $1 >= 0
     ${AndIf} $0 != ""
     ${AndIf} $R0 <> -1
       ${If} $7 == 0
       ${AndIf} $6 != 0
-        ; Re-scan after the orphan exits; a real instance always takes precedence.
-        System::Call "kernel32::TerminateProcess(p r6, i 0)"
-        System::Call "kernel32::WaitForSingleObject(p r6, i 2000) i .r4"
-        ${If} $4 != 0
+        ${If} $8 == 0
           StrCpy $7 1
+        ${Else}
+          IntOp $8 $8 - 1
+          ; Re-scan after the orphan exits; a real instance always takes precedence.
+          System::Call "kernel32::TerminateProcess(p r6, i 0)"
+          System::Call "kernel32::WaitForSingleObject(p r6, i 2000) i .r4"
+          ${If} $4 != 0
+            StrCpy $7 1
+          ${EndIf}
         ${EndIf}
       ${EndIf}
       ${If} $6 != 0
@@ -230,7 +294,7 @@
     ${ElseIf} $R0 = -1
     ${AndIf} $1 >= 2000
       ; The process list cannot be read at all.
-      ${If} $5 == "1"
+      ${If} $5 != ""
         !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "process-list-unavailable"
         SetErrorLevel 2
         Quit
@@ -253,6 +317,7 @@
   Pop $R2
   Pop $R1
   Pop $R0
+  Pop $8
   Pop $7
   Pop $6
   Pop $5

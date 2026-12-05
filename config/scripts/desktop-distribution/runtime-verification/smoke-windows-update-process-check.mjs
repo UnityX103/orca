@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +12,8 @@ import { runProcess, spawnProcess } from '@orca/process-host'
 
 const script = import.meta.filename
 const crashpad = '--type=crashpad-handler'
+const installedVersion = '1.4.290+build.1.1'
+const offeredVersion = '1.4.290+build.2.1'
 
 if (process.argv[2] === '--spawn-orphan') {
   const child = spawnProcess({
@@ -47,6 +49,7 @@ async function verifyProcessCheck(compiler) {
   const targetDir = join(root, 'Programs', 'orca')
   const siblingDir = join(root, 'Programs', 'orca-other')
   const installer = join(root, 'installer.exe')
+  const uninstaller = join(root, 'old-uninstaller.exe')
   const desktop = join(targetDir, 'Orca.exe')
   const other = join(siblingDir, 'Orca.exe')
   const stopFile = join(root, 'stop-fixtures')
@@ -79,16 +82,22 @@ async function verifyProcessCheck(compiler) {
       env
     })
     await copyFile(desktop, other)
-    await runProcess({
-      program: compiler.path,
-      args: [
-        '/WX',
-        `/DORCA_PROBE_EXE=${installer}`,
-        `/DORCA_PROBE_PROCESS_CHECK=${check}`,
-        installerFixture
-      ],
-      env: { ...env, ...compiler.env }
-    })
+    for (const [output, definitions] of [
+      [installer, []],
+      [uninstaller, ['/DBUILD_UNINSTALLER']]
+    ]) {
+      await runProcess({
+        program: compiler.path,
+        args: [
+          '/WX',
+          `/DORCA_PROBE_EXE=${output}`,
+          `/DORCA_PROBE_PROCESS_CHECK=${check}`,
+          ...definitions,
+          installerFixture
+        ],
+        env: { ...env, ...compiler.env }
+      })
+    }
     const bytes = await readFile(installer)
     const expected = {
       size: bytes.length,
@@ -108,20 +117,25 @@ async function verifyProcessCheck(compiler) {
       return pid
     }
 
-    async function attempt(exitCode, outcome) {
-      const staged = await stageSOrcaWindowsPackage({
+    function stage(version = offeredVersion) {
+      return stageSOrcaWindowsPackage({
         source: { open: async () => createReadStream(installer), onProgress: () => {} },
         executable: desktop,
         userDataPath: root,
-        version: '1.4.290+build.2.1',
+        version,
         expected,
         signal: AbortSignal.timeout(10_000)
       })
+    }
+
+    const consume = () => clearCompletedSOrcaWindowsUpdates(root, installedVersion)
+    async function attempt(exitCode, outcome) {
+      const staged = await stage()
       try {
         const child = await applySOrcaWindowsPackage(
           staged,
           desktop,
-          '1.4.290+build.1.1',
+          installedVersion,
           false,
           () => true
         )
@@ -130,10 +144,10 @@ async function verifyProcessCheck(compiler) {
         child.ref()
         const [code] = await once(child, 'exit', { signal: AbortSignal.timeout(10_000) })
         assert.deepEqual(
-          { code, outcome: await clearCompletedSOrcaWindowsUpdates(root) },
-          { code: exitCode, outcome }
+          { code, receipt: await consume() },
+          { code: exitCode, receipt: { outcome, version: offeredVersion } }
         )
-        assert.equal(await clearCompletedSOrcaWindowsUpdates(root), undefined)
+        assert.equal(await consume(), undefined)
       } finally {
         await discardSOrcaWindowsPackage(staged.root).catch(console.warn)
       }
@@ -156,6 +170,7 @@ async function verifyProcessCheck(compiler) {
     await once(liveParent, 'spawn')
     await attempt(2, 'another-instance-running')
     assert.ok(isAlive(liveParent.pid), 'A crashpad-shaped process with a live parent must survive')
+    assert.ok(isAlive(orphan), 'The live parent must prevent orphan cleanup')
     const liveParentExited = once(liveParent, 'exit')
     liveParent.kill()
     await liveParentExited
@@ -164,12 +179,87 @@ async function verifyProcessCheck(compiler) {
     const overridden = await spawnOrphan(desktop, [crashpad, '/type='], overrideStopFile)
     await attempt(2, 'another-instance-running')
     assert.ok(isAlive(overridden), 'An overridden process type cannot prove crashpad identity')
+    assert.ok(isAlive(orphan), 'An uncertain process type must prevent orphan cleanup')
     await writeFile(overrideStopFile, '')
     await waitForExit(overridden)
 
+    const second = await spawnOrphan(desktop, [crashpad])
+    const third = await spawnOrphan(desktop, [crashpad])
+    await attempt(2, 'another-instance-running')
+    assert.equal([orphan, second, third].filter(isAlive).length, 1, 'Cleanup budget is two')
     await attempt(0, 'installed')
-    assert.ok(!isAlive(orphan), 'Only the matching orphan should have exited')
+    assert.equal(
+      [orphan, second, third].filter(isAlive).length,
+      0,
+      'Retry removes the remaining orphan'
+    )
     assert.ok(isAlive(sibling), 'A matching orphan in a different directory must survive')
+
+    const lateReady = join(root, 'late-process-ready')
+    const lateStop = join(root, 'late-process-stop')
+    process.env.ORCA_PROBE_READY_FILE = lateReady
+    process.env.ORCA_PROBE_UNINSTALLER = uninstaller
+    process.env.ORCA_PROBE_STOP_FILE = lateStop
+    try {
+      await attempt(2, 'previous-uninstall-failed')
+      const latePid = Number(await readFile(lateReady, 'utf8'))
+      orphans.push(latePid)
+      assert.ok(isAlive(latePid), 'Uninstaller must preserve the late desktop')
+      await writeFile(lateStop, '')
+      await waitForExit(latePid)
+    } finally {
+      delete process.env.ORCA_PROBE_READY_FILE
+      delete process.env.ORCA_PROBE_UNINSTALLER
+      delete process.env.ORCA_PROBE_STOP_FILE
+      await writeFile(lateStop, '')
+    }
+    await attempt(0, 'installed')
+
+    async function writeReceipt(version, outcome) {
+      const staged = await stage(version)
+      const path = join(staged.root, 'sorca-update-result.txt')
+      await writeFile(path, outcome)
+      return { ...staged, path }
+    }
+
+    const legacy = await writeReceipt(offeredVersion, 'another-instance-running')
+    await rm(join(legacy.root, 'sorca-update-version.txt'))
+    assert.deepEqual(await consume(), { outcome: 'another-instance-running', version: undefined })
+    const stale = await writeReceipt(installedVersion, 'another-instance-running')
+    assert.equal(await consume(), undefined)
+    await assert.rejects(stat(stale.root), { code: 'ENOENT' })
+
+    const older = await writeReceipt(offeredVersion, 'another-instance-running')
+    const locked = await writeReceipt(offeredVersion, 'previous-uninstall-failed')
+    const yesterday = new Date(Date.now() - 60_000)
+    await utimes(older.path, yesterday, yesterday)
+    const lockReady = join(root, 'lock-ready')
+    const lockStop = join(root, 'lock-stop')
+    const locker = spawnProcess({
+      program: other,
+      args: [],
+      env: {
+        ...env,
+        ORCA_PROBE_LOCK_FILE: locked.installer,
+        ORCA_PROBE_READY_FILE: lockReady,
+        ORCA_PROBE_STOP_FILE: lockStop
+      },
+      stdio: 'ignore'
+    })
+    children.push(locker)
+    await waitForFile(lockReady)
+    assert.deepEqual(await consume(), {
+      outcome: 'previous-uninstall-failed',
+      version: offeredVersion
+    })
+    await stat(locked.installer)
+    await stat(join(locked.root, 'sorca-update-consumed.txt'))
+    assert.equal(await consume(), undefined, 'A locked installer cannot duplicate a receipt')
+    const lockExited = once(locker, 'exit')
+    await writeFile(lockStop, '')
+    await lockExited
+    assert.equal(await consume(), undefined)
+    await assert.rejects(stat(locked.root), { code: 'ENOENT' })
     console.log('Windows deferred-update process check passed')
   } finally {
     if (localAppData === undefined) {
@@ -189,6 +279,16 @@ async function verifyProcessCheck(compiler) {
     await Promise.all(orphans.map(waitForExit))
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }
+}
+
+async function waitForFile(path) {
+  for (let i = 0; i < 50; i++) {
+    if (await stat(path).catch(() => null)) {
+      return
+    }
+    await setTimeout(100)
+  }
+  assert.fail(`Fixture did not write ${path}`)
 }
 
 async function waitForExit(pid) {
