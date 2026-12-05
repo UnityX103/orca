@@ -22,6 +22,7 @@ import { FileExplorerRowContextMenu } from './file-explorer-row-context-menu'
 
 export type FileExplorerRowProps = {
   node: TreeNode
+  workspaceRoot?: string
   displayDepthOffset?: number
   isExpanded: boolean
   isLoading: boolean
@@ -71,6 +72,7 @@ export type FileExplorerRowProps = {
 /** Offsets visual indentation for a scoped tree without changing the node paths passed to file actions. */
 export function FileExplorerRow({
   node,
+  workspaceRoot,
   displayDepthOffset = 0,
   isExpanded,
   isLoading,
@@ -268,6 +270,8 @@ export function FileExplorerRow({
       </ContextMenuTrigger>
       <FileExplorerRowContextMenu
         node={node}
+        workspaceRoot={workspaceRoot}
+        sourceWorkspaceId={sourceWorkspaceId}
         isExpanded={isExpanded}
         deleteShortcutLabel={deleteShortcutLabel}
         connectionId={connectionId}

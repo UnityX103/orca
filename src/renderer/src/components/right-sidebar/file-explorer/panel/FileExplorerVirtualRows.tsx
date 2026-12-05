@@ -17,6 +17,7 @@ import { getFileExplorerOperationExecutionHostId } from '../navigation/file-expl
 import type { WorkspaceFileDragSource } from '@/lib/files/drop/workspace-file-drag'
 
 type FileExplorerVirtualRowsProps = {
+  workspaceRoot?: string
   virtualizer: Virtualizer<HTMLDivElement, Element>
   inlineInputIndex: number
   rowProjection: FileExplorerRowProjection
@@ -105,6 +106,7 @@ function resolveDragSourceOwner(
 
 export function FileExplorerVirtualRows(props: FileExplorerVirtualRowsProps): React.JSX.Element {
   const {
+    workspaceRoot,
     virtualizer,
     inlineInputIndex,
     rowProjection,
@@ -222,6 +224,7 @@ export function FileExplorerVirtualRows(props: FileExplorerVirtualRowsProps): Re
             style={{ transform: `translateY(${vItem.start}px)` }}
           >
             <FileExplorerRow
+              workspaceRoot={workspaceRoot}
               displayDepthOffset={displayDepthOffset}
               node={n}
               isExpanded={expanded.has(n.path)}

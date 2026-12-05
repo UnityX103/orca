@@ -1,4 +1,5 @@
 import type { RuntimeNavigationTarget } from '../remote-runtime/session-graph/runtime-navigation'
+import { isPositiveSafeInteger } from '../validation/positive-safe-integer'
 
 export type RuntimeFileOpenResult = {
   worktree: string
@@ -10,6 +11,16 @@ export type RuntimeFileOpenResult = {
 export type RuntimeFileOpenPosition = {
   line: number
   column?: number
+}
+
+export function isRuntimeFileOpenPosition(value: unknown): value is RuntimeFileOpenPosition {
+  if (!value || typeof value !== 'object' || !('line' in value)) {
+    return false
+  }
+  const column = 'column' in value ? value.column : undefined
+  return (
+    isPositiveSafeInteger(value.line) && (column === undefined || isPositiveSafeInteger(column))
+  )
 }
 
 /** A file main opened itself, which a window shows: layout-owner builds, local window only. */

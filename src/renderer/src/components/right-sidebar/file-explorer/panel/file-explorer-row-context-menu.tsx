@@ -48,12 +48,16 @@ import {
 } from './file-explorer-row-action-visibility'
 import { copyFileToOsClipboard, downloadRemoteFile } from './file-explorer-row-file-transfer'
 import { fileExplorerNodeTabRelativePath } from '../tree/file-explorer-directory-listing'
+import { getFileExplorerOperationExecutionHostId } from '../navigation/file-explorer-operation-owner'
+import { isFloatingWorkspaceId } from '../../../../../../shared/workspace/identity/floating-workspace-worktree'
 
 const isMac = navigator.userAgent.includes('Mac')
 
 type FileExplorerRowContextMenuProps = Pick<
   FileExplorerRowProps,
   | 'node'
+  | 'workspaceRoot'
+  | 'sourceWorkspaceId'
   | 'isExpanded'
   | 'deleteShortcutLabel'
   | 'connectionId'
@@ -78,6 +82,8 @@ type FileExplorerRowContextMenuProps = Pick<
 
 export function FileExplorerRowContextMenu({
   node,
+  workspaceRoot,
+  sourceWorkspaceId,
   isExpanded,
   deleteShortcutLabel,
   connectionId,
@@ -118,6 +124,13 @@ export function FileExplorerRowContextMenu({
     })
   )
   const revealBlocked = isRevealOrEditorOpenBlocked(revealOwner)
+  const canOpenInWorkspace =
+    !node.isDirectory &&
+    !node.outsideProject &&
+    sourceWorkspaceId &&
+    sourceWorkspaceId === activeWorktreeId &&
+    !isFloatingWorkspaceId(sourceWorkspaceId) &&
+    getFileExplorerOperationExecutionHostId(node.operationOwner) === revealOwner
   // Why: only opened files save outside projects; main refuses tree edits under an outside folder link.
   const writesBlocked = node.outsideProject === true
   const handleOpenInOrcaBrowser = useCallback(() => {
@@ -254,7 +267,12 @@ export function FileExplorerRowContextMenu({
           ) : null}
         </ContextMenuItem>
       )}
-      <OpenInContextSubmenu path={node.path} workspaceId={activeWorktreeId} owner={revealOwner} />
+      <OpenInContextSubmenu
+        path={node.path}
+        workspaceId={activeWorktreeId}
+        workspaceRoot={canOpenInWorkspace ? workspaceRoot : undefined}
+        owner={revealOwner}
+      />
       <ContextMenuItem
         disabled={revealBlocked}
         onSelect={() => void revealInFileManager(node.path, revealOwner)}

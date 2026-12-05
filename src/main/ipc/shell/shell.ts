@@ -24,6 +24,7 @@ import {
 import { resolveRemoteSshEditorLaunchSpec } from '../../external-editors/remote-ssh-editor-launch'
 import { resolveOpenInEditorCommand } from '../../external-editors/open-in-editor-command'
 import { openPathInDefaultApp } from '../../external-editors/default-app-location-open'
+import { withLocalVsCodeFileContext } from '../../external-editors/vscode-file-launch'
 import { registerForwardedUrlOpenHandler } from './forwarded-url-open-handler'
 import { toSshExecutionHostId } from '../../../shared/execution-host/execution-host'
 import {
@@ -107,8 +108,8 @@ async function openInExternalEditor(
     return target
   }
   try {
-    // VS Code and Cursor derive --remote wsl+<distro> from UNC paths.
-    await launchExternalEditor(resolveExternalEditorLaunchSpec(command, target.path))
+    const launchSpec = resolveExternalEditorLaunchSpec(command, target.path)
+    await launchExternalEditor(await withLocalVsCodeFileContext(launchSpec, target.path, request))
     return { ok: true }
   } catch {
     return { ok: false, reason: 'launch-failed' }

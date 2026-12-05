@@ -1,5 +1,6 @@
 import { resolve, relative, isAbsolute, sep, dirname } from 'node:path'
-import { statSync } from 'node:fs'
+import { statSync, type BigIntStats, type Stats } from 'node:fs'
+import { statBigIntWithoutArchiveLock } from '../asar-transparent-fs'
 import { realpathAcrossWslDriveMount } from '../../wsl/filesystem/wsl-unc-drive-fs-path'
 import { isDefinitiveAbsence } from '../../../shared/errors/definitive-filesystem-absence'
 
@@ -10,6 +11,29 @@ export function isDescendantOrEqual(resolvedTarget: string, resolvedBase: string
   }
   const ancestor = foldedContainmentAncestor(resolvedTarget, resolvedBase)
   return ancestor !== null && isSameFilesystemObject(ancestor, resolvedBase)
+}
+
+export async function isDescendantOrEqualAsync(
+  resolvedTarget: string,
+  resolvedBase: string
+): Promise<boolean> {
+  if (isDescendantOrEqualExact(resolvedTarget, resolvedBase)) {
+    return true
+  }
+  const ancestor = foldedContainmentAncestor(resolvedTarget, resolvedBase)
+  if (ancestor === null) {
+    return false
+  }
+  try {
+    // NTFS file IDs can lose precision when represented as numbers.
+    const [ancestorStat, baseStat] = await Promise.all([
+      statBigIntWithoutArchiveLock(ancestor),
+      statBigIntWithoutArchiveLock(resolvedBase)
+    ])
+    return hasSameFilesystemIdentity(ancestorStat, baseStat)
+  } catch {
+    return false
+  }
 }
 
 /** Containment as spelled, with no filesystem I/O. */
@@ -50,15 +74,20 @@ function foldedContainmentAncestor(resolvedTarget: string, resolvedBase: string)
   return ancestor
 }
 
-/** Fail closed unless both spellings have a nonzero inode and match filesystem identity; folded names alone can be distinct on ext4. */
 function isSameFilesystemObject(pathA: string, pathB: string): boolean {
   try {
-    const statA = statSync(pathA)
-    const statB = statSync(pathB)
-    return statA.ino !== 0 && statA.dev === statB.dev && statA.ino === statB.ino
+    return hasSameFilesystemIdentity(statSync(pathA), statSync(pathB))
   } catch {
     return false
   }
+}
+
+/** Unicode-equivalent names can refer to different filesystem objects. */
+function hasSameFilesystemIdentity(
+  statA: Stats | BigIntStats,
+  statB: Stats | BigIntStats
+): boolean {
+  return Boolean(statA.ino) && statA.dev === statB.dev && statA.ino === statB.ino
 }
 
 // Match the full Node phrase so unrelated ENOENT mentions cannot imply absence.

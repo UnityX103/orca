@@ -3,8 +3,10 @@ import { app, shell } from 'electron'
 import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { formatFileLinkLocation } from '../../shared/file-links/file-link-location'
-import { isPositiveSafeInteger } from '../../shared/validation/positive-safe-integer'
-import type { RuntimeFileOpenPosition } from '../../shared/file-access/runtime-editor-file-open'
+import {
+  isRuntimeFileOpenPosition,
+  type RuntimeFileOpenPosition
+} from '../../shared/file-access/runtime-editor-file-open'
 
 // Bundles whose app accepts `--goto path:line:column` on its command line.
 const GOTO_CAPABLE_MAC_APPS = new Set([
@@ -12,16 +14,6 @@ const GOTO_CAPABLE_MAC_APPS = new Set([
   'Visual Studio Code.app',
   'Visual Studio Code - Insiders.app'
 ])
-
-// Why: the location arrives over IPC, so check its shape rather than trust the type.
-function isFileLocation(
-  location: RuntimeFileOpenPosition | undefined
-): location is RuntimeFileOpenPosition {
-  return (
-    isPositiveSafeInteger(location?.line) &&
-    (location?.column === undefined || isPositiveSafeInteger(location.column))
-  )
-}
 
 async function openInMacDefaultAppAtLocation(
   filePath: string,
@@ -62,7 +54,7 @@ export async function openPathInDefaultApp(
 ): Promise<string> {
   if (
     process.platform === 'darwin' &&
-    isFileLocation(location) &&
+    isRuntimeFileOpenPosition(location) &&
     (await openInMacDefaultAppAtLocation(filePath, location))
   ) {
     return ''

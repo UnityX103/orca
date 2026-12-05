@@ -14,6 +14,7 @@ import { OpenInApplicationIcon } from '@/lib/files/os-open/open-in-app-catalog'
 import { getWorkspaceEditorSshHost } from '@/components/file-actions/workspace-editor-ssh-target'
 import { NO_OPEN_IN_APPLICATIONS } from '@/lib/files/os-open/open-in-application-selection'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
+import type { RuntimeFileOpenPosition } from '../../../../shared/file-access/runtime-editor-file-open'
 import type { OpenInApplication } from '../../../../shared/ui-chrome/ui-chrome-types'
 import { useTranslate } from '@/i18n/use-translate'
 import {
@@ -24,12 +25,16 @@ import {
 
 type OpenInContextSubmenuProps = {
   path?: string
+  workspaceRoot?: string
+  position?: RuntimeFileOpenPosition
   workspaceId: string | null
   owner: ExecutionHostId | 'unresolved'
 }
 
 export function OpenInContextSubmenu({
   path,
+  workspaceRoot,
+  position,
   workspaceId,
   owner
 }: OpenInContextSubmenuProps): React.JSX.Element {
@@ -55,10 +60,12 @@ export function OpenInContextSubmenu({
         workspace,
         openInApplicationId: application.id,
         command: application.command,
+        workspaceRoot,
+        position,
         subject: 'path'
       })
     },
-    [openInRoute, path, workspace]
+    [openInRoute, path, position, workspace, workspaceRoot]
   )
 
   return (

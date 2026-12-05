@@ -31,6 +31,7 @@ import {
 
 type SourceControlEntryContextMenuProps = {
   currentWorktreeId: string
+  worktreePath: string
   absolutePath?: string
   relativePath?: string
   /** False for a deleted entry: there is no file for the OS file manager to show. */
@@ -46,6 +47,7 @@ type SourceControlEntryContextMenuProps = {
 
 export function SourceControlEntryContextMenu({
   currentWorktreeId,
+  worktreePath,
   absolutePath,
   relativePath,
   hasWorkingTreeFile,
@@ -170,6 +172,7 @@ export function SourceControlEntryContextMenu({
           // A deleted entry has no file for another app to open.
           path={hasWorkingTreeFile ? absolutePath : undefined}
           workspaceId={currentWorktreeId}
+          workspaceRoot={hasWorkingTreeFile ? worktreePath : undefined}
           owner={revealOwner}
         />
         <ContextMenuItem

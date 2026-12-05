@@ -67,6 +67,8 @@ function pathProbeFs(): PathProbeFs {
 
 export const statWithoutArchiveLock = (path: string): Promise<nodeFs.Stats> =>
   pathProbeFs().stat(path)
+export const statBigIntWithoutArchiveLock = (path: string): Promise<nodeFs.BigIntStats> =>
+  nativeFs().promises.stat(path, { bigint: true })
 export const lstatWithoutArchiveLock = (path: string): Promise<nodeFs.Stats> =>
   pathProbeFs().lstat(path)
 export const realpathWithoutArchiveLock = (path: string): Promise<string> =>
