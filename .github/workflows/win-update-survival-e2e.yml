@@ -1,16 +1,25 @@
 name: Windows Update-Survival E2E (branch build)
 run-name: '#89 Windows x64 candidate verification'
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      next_hop:
+        description: Test the reviewed build's own uninstaller and automatic restart
+        type: boolean
+        default: false
 permissions:
+  actions: read
   contents: read
 jobs:
   build:
     if: github.repository == 'UnityX103/orca' && github.ref == 'refs/heads/verify/89-windows-update'
     runs-on: windows-2022
     timeout-minutes: 90
+    outputs:
+      package-ready: ${{ steps.package-upload.outcome }}
     env:
       ORCA_BUILD_COMMIT: 33c85de5c5daca0947509ae4691ff3a5653081ef
-      ORCA_LOCAL_BUILD_VERSION: '1.4.290+build.47468141935.101'
+      ORCA_LOCAL_BUILD_VERSION: ${{ inputs.next_hop && '1.4.290+build.47468141935.102' || '1.4.290+build.47468141935.101' }}
       ORCA_BACKGROUND_LAUNCH: '1'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       NODE_OPTIONS: --max-old-space-size=4096
@@ -51,6 +60,7 @@ jobs:
             sha256 = $digests
           } | ConvertTo-Json | Tee-Object -FilePath dist/identity.json
       - uses: actions/upload-artifact@v7
+        id: package-upload
         with:
           name: orca-89-windows-package
           path: |
@@ -60,6 +70,7 @@ jobs:
           compression-level: 0
           retention-days: 7
       - name: Verify packaged CLI and process boundary
+        if: ${{ !inputs.next_hop }}
         shell: pwsh
         run: |
           node config/scripts/desktop-distribution/runtime-verification/smoke-packaged-cli.mjs --app-dir=dist/win-unpacked
@@ -68,6 +79,7 @@ jobs:
 
   upgrade:
     needs: build
+    if: ${{ !cancelled() && !inputs.next_hop && needs.build.outputs.package-ready == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 25
     strategy:
@@ -112,6 +124,46 @@ jobs:
         if: always()
         with:
           name: orca-89-upgrade-${{ matrix.baseline.version }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+  next-hop:
+    needs: build
+    if: ${{ inputs.next_hop && needs.build.outputs.package-ready == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: orca-89-windows-package
+          run-id: 47496043276
+          github-token: ${{ github.token }}
+          path: baseline
+      - uses: actions/download-artifact@v8
+        with:
+          name: orca-89-windows-package
+          path: candidate
+      - uses: ./.github/actions/setup-pnpm
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Verify the real previous uninstaller and force-run retry
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          ./tests/tools/win-update-e2e/verify-sorca-next-hop-89.ps1 *>&1 | Tee-Object -FilePath evidence/next-hop.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: orca-89-next-hop
           path: evidence/
           if-no-files-found: warn
           retention-days: 7
