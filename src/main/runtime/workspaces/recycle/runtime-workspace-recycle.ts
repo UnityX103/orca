@@ -70,14 +70,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     const options = getLocalProjectWorktreeGitOptions(store, repo)
     const directory = store.getProfileStorageDirectory?.()
     const hostGate = directory ? nativeRecycleHostGate(repo, options) : 'unsupported'
-    return {
-      repo,
-      options,
-      store,
-      directory,
-      hostGate,
-      available: hostGate === 'enabled'
-    }
+    return { repo, options, store, directory, hostGate, available: hostGate === 'enabled' }
   }
 
   getWorktreeRecycleAvailability(repoId: string) {
@@ -106,13 +99,15 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     return { ...pool, available, preview }
   }
 
-  setWorktreeRecycleSettings(repoId: string, updates: WorktreeRecycleSettings) {
+  async setWorktreeRecycleSettings(repoId: string, updates: WorktreeRecycleSettings) {
     const { repo, store, available } = this.recycleProject(repoId)
     if (!available) {
       throw new Error('This execution host does not offer workspace recycling.')
     }
     validateRecycleSettings(updates)
     store.updateRepo(repo, { worktreeRecycle: worktreeRecycleSettings(updates) })
+    await store.flushPendingOrThrowAsync?.({ drainToStableGeneration: false })
+    this.notifyReposChanged()
     return this.getWorktreeRecyclePool(repoId)
   }
 

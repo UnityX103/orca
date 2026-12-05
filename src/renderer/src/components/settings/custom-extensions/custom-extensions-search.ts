@@ -15,25 +15,27 @@ export function getCustomExtensionsCopy(t: Translate) {
   }
 }
 
-export function getCustomExtensionsEntries(t: Translate) {
+export function getCustomExtensionsEntries(t: Translate, includeCnb: boolean) {
   const translateSearchKeyword = searchKeywordTranslator(t)
   return {
     recycle: {
       ...getRepositoryRecycleSearchEntry(t),
       targetSectionId: 'custom-extensions-recycle'
     },
-    cnb: {
-      title: t('settings.customExtensions.cnb.title', 'CNB tasks and pull requests'),
-      description: t(
-        'settings.customExtensions.cnb.description',
-        'Connect CNB to browse issues, manage pull requests, and see build status.'
-      ),
-      keywords: [
-        ...translateSearchKeyword('cnb.integration.keyword', 'CNB'),
-        ...translateSearchKeyword('cnb.integration.hostname', 'cnb.cool')
-      ],
-      targetSectionId: 'custom-extensions-cnb'
-    },
+    cnb: includeCnb
+      ? {
+          title: t('settings.customExtensions.cnb.title', 'CNB tasks and pull requests'),
+          description: t(
+            'settings.customExtensions.cnb.description',
+            'Connect CNB to browse issues, manage pull requests, and see build status.'
+          ),
+          keywords: [
+            ...translateSearchKeyword('cnb.integration.keyword', 'CNB'),
+            ...translateSearchKeyword('cnb.integration.hostname', 'cnb.cool')
+          ],
+          targetSectionId: 'custom-extensions-cnb'
+        }
+      : undefined,
     stash: {
       title: t('settings.customExtensions.stash.title', 'Chat draft stash'),
       description: t(
@@ -50,5 +52,5 @@ export function getCustomExtensionsEntries(t: Translate) {
       ],
       targetSectionId: 'custom-extensions-stash'
     }
-  } satisfies Record<string, SettingsSearchEntry>
+  } satisfies Record<string, SettingsSearchEntry | undefined>
 }

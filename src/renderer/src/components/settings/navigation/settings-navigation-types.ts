@@ -20,6 +20,7 @@ export type SettingsNavInstallStatus =
 const SETTINGS_NAV_TARGETS = [
   'general',
   'workspace-cleanup',
+  'custom-extensions',
   'integrations',
   'accounts',
   'browser',

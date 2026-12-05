@@ -5,7 +5,8 @@ import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   getRepoExecutionHostId,
-  LOCAL_EXECUTION_HOST_ID
+  LOCAL_EXECUTION_HOST_ID,
+  parseRoutableExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
 import { isFolderRepo } from '../../../../../shared/repository/repo-kind'
 import {
@@ -48,6 +49,7 @@ export function WorkspaceRecycleExtension({
     repos.find((row) => getRepositoryRecycleHost(row)) ??
     repos[0]
   const host = repo ? getRepositoryRecycleHost(repo) : null
+  const webClient = isWebClientLocation()
 
   return (
     <SettingsGroup id={entry.targetSectionId} title={entry.title} description={entry.description}>
@@ -77,18 +79,19 @@ export function WorkspaceRecycleExtension({
               </SelectTrigger>
               <SelectContent className="max-w-[min(28rem,90vw)]">
                 {repos.map((row) => {
-                  const rowHost = getRepositoryRecycleHost(row)
+                  const rowHostId = getRepoExecutionHostId(row)
+                  const rowHost = parseRoutableExecutionHostId(rowHostId)
                   const hostName =
                     rowHost?.kind === 'runtime'
                       ? (environments.find(({ id }) => id === rowHost.environmentId)?.name ??
                         rowHost.environmentId)
-                      : isWebClientLocation()
+                      : webClient
                         ? t('settings.customExtensions.recycle.connectedHost', 'Connected host')
                         : row.connectionId
                           ? t('settings.customExtensions.recycle.sshHost', 'SSH')
-                          : getRepoExecutionHostId(row) === LOCAL_EXECUTION_HOST_ID
+                          : rowHostId === LOCAL_EXECUTION_HOST_ID
                             ? t('settings.customExtensions.recycle.thisComputer', 'This computer')
-                            : getRepoExecutionHostId(row)
+                            : rowHostId
                   return (
                     <SelectItem key={projectKey(row)} value={projectKey(row)}>
                       {row.displayName} · {hostName} · {row.path}
@@ -123,7 +126,7 @@ function RecycleAvailabilityRows({ repo, host }: { repo: Repo; host: RepositoryR
   const t = useTranslate()
   const environmentId = host.kind === 'runtime' ? host.environmentId : undefined
   const [status, setStatus] = useState<WorktreeRecycleAvailability | null>()
-  const repoId = repo.id
+  const { id: repoId, worktreeRecycle } = repo
   useEffect(() => {
     let current = true
     void projectWorktreeRecycleActions(repoId, environmentId)
@@ -143,14 +146,14 @@ function RecycleAvailabilityRows({ repo, host }: { repo: Repo; host: RepositoryR
     return () => {
       current = false
     }
-  }, [repoId, environmentId])
+  }, [repoId, environmentId, worktreeRecycle?.enabled, worktreeRecycle?.idleLimit])
 
   const enabled = t('settings.customExtensions.recycle.enabled', 'Enabled')
   const disabled = t('settings.customExtensions.recycle.disabled', 'Off')
   const unknown =
-    status === null
-      ? t('settings.customExtensions.recycle.unknown', 'Status unavailable')
-      : t('settings.customExtensions.recycle.checking', 'Checking status…')
+    status === undefined
+      ? t('settings.customExtensions.recycle.checking', 'Checking status…')
+      : t('settings.customExtensions.recycle.unknown', 'Status unavailable')
   const hostStatus =
     status?.hostGate === 'enabled'
       ? enabled
@@ -198,14 +201,16 @@ function RecycleAvailabilityRows({ repo, host }: { repo: Repo; host: RepositoryR
                 'Set the idle limit, eviction order, and recycle rule.'
               )
         }
-        onClick={() =>
-          useAppStore.getState().openSettingsTarget({
+        onClick={() => {
+          const { setSettingsSearchQuery, openSettingsTarget } = useAppStore.getState()
+          setSettingsSearchQuery('')
+          openSettingsTarget({
             pane: 'repo',
             repoId,
             hostId: host.id,
             sectionId: getRepositoryRecycleSearchEntry(t).targetSectionId
           })
-        }
+        }}
       />
     </>
   )

@@ -3,7 +3,10 @@ import { getAccountsPaneSearchEntries } from '@/components/settings/accounts/acc
 import { getAgentsPaneSearchEntries } from '@/components/settings/agents/agents-search'
 import { getComputerUsePaneSearchEntries } from '@/components/settings/computer-use/computer-use-search'
 import { getGeneralPaneSearchEntries } from '@/components/settings/general/general-search'
-import { getIntegrationsPaneSearchEntries } from '@/components/settings/integrations/integrations-search'
+import {
+  canShowCnbSettings,
+  getIntegrationsPaneSearchEntries
+} from '@/components/settings/integrations/integrations-search'
 import { getLinearAgentSkillPaneSearchEntries } from '@/components/settings/skills/linear/linear-agent-skill-search'
 import { getMcpServersPaneSearchEntries } from '@/components/settings/mcp-servers/mcp-servers-search'
 import { getMobileSettingsPaneSearchEntries } from '@/components/settings/mobile/mobile-settings-search'
@@ -69,7 +72,9 @@ export function buildCapabilitySettingsSections(
       id: CUSTOM_EXTENSIONS_PANE,
       ...getCustomExtensionsCopy(t),
       icon: Puzzle,
-      searchEntries: Object.values(getCustomExtensionsEntries(t)),
+      searchEntries: Object.values(
+        getCustomExtensionsEntries(t, canShowCnbSettings(isWebClient))
+      ).filter((entry) => entry !== undefined),
       group: 'capabilities'
     },
     ...(mcpServersAvailable
@@ -236,7 +241,7 @@ export function buildSetupSettingsSections(
         'Connect GitHub, GitLab, Linear, and source-hosting services.'
       ),
       icon: Blocks,
-      searchEntries: getIntegrationsPaneSearchEntries(),
+      searchEntries: getIntegrationsPaneSearchEntries(canShowCnbSettings(isWebClient)),
       group: 'setup'
     },
     ...(showDesktopOnlySettings

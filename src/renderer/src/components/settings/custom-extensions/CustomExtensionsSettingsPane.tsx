@@ -2,7 +2,11 @@ import { useAppStore } from '@/store'
 import { useTranslate } from '@/i18n/use-translate'
 import type { Repo } from '../../../../../shared/repository/repo-types'
 import { SettingsNavigationRow } from '../form-controls/SettingsNavigationRow'
-import { INTEGRATION_SETTING_TARGET_IDS } from '../integrations/integrations-search'
+import {
+  canShowCnbSettings,
+  INTEGRATION_SETTING_TARGET_IDS
+} from '../integrations/integrations-search'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { matchesSettingsSearch } from '../search/settings-search'
 import { SettingsGroup } from '../section-layout/SettingsGroup'
 import { getCustomExtensionsEntries } from './custom-extensions-search'
@@ -17,26 +21,29 @@ export function CustomExtensionsSettingsPane({
   const query = useAppStore((state) => state.settingsSearchQuery)
   const openSettingsTarget = useAppStore((state) => state.openSettingsTarget)
   const setSettingsSearchQuery = useAppStore((state) => state.setSettingsSearchQuery)
-  const entries = getCustomExtensionsEntries(t)
-  const showAll = !Object.values(entries).some((entry) => matchesSettingsSearch(query, entry))
+  const entries = getCustomExtensionsEntries(t, canShowCnbSettings(isWebClientLocation()))
+  const showAll = !Object.values(entries).some(
+    (entry) => entry && matchesSettingsSearch(query, entry)
+  )
 
   return (
     <>
       {showAll || matchesSettingsSearch(query, entries.recycle) ? (
         <WorkspaceRecycleExtension repos={repos} entry={entries.recycle} />
       ) : null}
-      {window.api.cnb && (showAll || matchesSettingsSearch(query, entries.cnb)) ? (
+      {entries.cnb && (showAll || matchesSettingsSearch(query, entries.cnb)) ? (
         <SettingsGroup id={entries.cnb.targetSectionId}>
           <SettingsNavigationRow
             title={entries.cnb.title}
             description={entries.cnb.description}
-            onClick={() =>
+            onClick={() => {
+              setSettingsSearchQuery('')
               openSettingsTarget({
                 pane: 'integrations',
                 repoId: null,
                 sectionId: INTEGRATION_SETTING_TARGET_IDS.cnb
               })
-            }
+            }}
           />
         </SettingsGroup>
       ) : null}

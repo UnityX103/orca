@@ -3,7 +3,10 @@ import { useAppStore } from '@/store'
 import type { WorktreeApi } from '../../../../../../preload/api/workspaces/worktree-api'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { hostWorktreeTarget } from '../../../../../../shared/worktree/host-qualified-identity'
-import type { WorktreePoolSelection } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
+import type {
+  WorktreePoolSelection,
+  WorktreeRecycleSettings
+} from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 
 type RecycleActions = {
   readAvailability: () => ReturnType<WorktreeApi['recycleAvailability']>
@@ -25,6 +28,16 @@ export function purgeRecycledWorkspaceState(
   ) {
     state.purgeWorktreeTerminalState([hostWorktreeTarget({ id: target.worktreeId, hostId })])
   }
+}
+
+export async function saveProjectWorktreeRecycleSettings(
+  repoId: string,
+  settings: WorktreeRecycleSettings
+): Promise<void> {
+  await window.api.worktrees.recycleSettings(repoId, settings)
+  const { fetchRepos, awaitLocalRepoCatalogSettlement } = useAppStore.getState()
+  await fetchRepos({ runtimeEnvironmentId: null })
+  await awaitLocalRepoCatalogSettlement()
 }
 
 export function projectWorktreeRecycleActions(

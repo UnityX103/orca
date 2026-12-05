@@ -1,52 +1,62 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   WorktreePoolSelection,
-  WorktreePoolView
+  WorktreePoolView,
+  WorktreeRecycleSettings
 } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 import type { projectWorktreeRecycleActions } from './project-worktree-recycle-actions'
 
 export function useRepositoryRecyclePool(
   repoId: string,
-  actions: Pick<ReturnType<typeof projectWorktreeRecycleActions>, 'readPool'>
+  actions: Pick<ReturnType<typeof projectWorktreeRecycleActions>, 'readPool'>,
+  { enabled, idleLimit, cleanupOrder }: WorktreeRecycleSettings,
+  listenForLocalChanges: boolean
 ) {
   const [pool, setPool] = useState<WorktreePoolView>()
   const [readFailed, setReadFailed] = useState(false)
   const [selected, setSelected] = useState<WorktreePoolSelection[]>([])
-  const readPool = async (): Promise<void> => {
-    const view = await actions.readPool()
-    setPool(view)
-    setSelected(view.suggested)
-  }
+  const requestSequence = useRef(0)
+  const mounted = useRef(false)
+  const readPool = useCallback(async (): Promise<void> => {
+    if (!mounted.current) {
+      return
+    }
+    const request = ++requestSequence.current
+    try {
+      const view = await actions.readPool()
+      if (request === requestSequence.current) {
+        setPool(view)
+        setSelected(view.suggested)
+        setReadFailed(false)
+      }
+    } catch (error) {
+      if (request === requestSequence.current) {
+        setReadFailed(true)
+        throw error
+      }
+    }
+  }, [actions])
 
   useEffect(() => {
-    let subscribed = true
+    mounted.current = true
     const reload = () => {
-      void actions.readPool().then(
-        (view) => {
-          if (subscribed) {
-            setPool(view)
-            setSelected(view.suggested)
-            setReadFailed(false)
-          }
-        },
-        () => {
-          if (subscribed) {
-            setReadFailed(true)
-          }
-        }
-      )
+      void readPool().catch(() => {})
     }
     reload()
-    const unsubscribe = window.api.worktrees.onChanged((change) => {
-      if (change.repoId === repoId) {
-        reload()
-      }
-    })
+    const unsubscribe = listenForLocalChanges
+      ? window.api.worktrees.onChanged((change) => {
+          if (change.repoId === repoId) {
+            reload()
+          }
+        })
+      : undefined
     return () => {
-      subscribed = false
-      unsubscribe()
+      mounted.current = false
+      requestSequence.current += 1
+      unsubscribe?.()
     }
-  }, [repoId, actions])
+    // A catalog refresh from the owning host can change the pool limit or eviction order.
+  }, [repoId, readPool, listenForLocalChanges, enabled, idleLimit, cleanupOrder])
 
-  return { pool, setPool, selected, setSelected, readPool, readFailed }
+  return { pool, selected, setSelected, readPool, readFailed }
 }
