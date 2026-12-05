@@ -17,6 +17,24 @@ import {
 const RESULT_FILE = 'sorca-update-result.txt'
 const STAGING_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
+type WindowsUpdateOutcome =
+  | 'installed'
+  | 'another-instance-running'
+  | 'install-location-changed'
+  | 'process-list-unavailable'
+
+function readUpdateOutcome(value: string): WindowsUpdateOutcome | undefined {
+  switch (value) {
+    case 'installed':
+    case 'another-instance-running':
+    case 'install-location-changed':
+    case 'process-list-unavailable':
+      return value
+    default:
+      return undefined
+  }
+}
+
 function windowsUpdateCache(userDataPath: string): string {
   const profile = createHash('sha256')
     .update(paths.resolve(userDataPath).toLowerCase())
@@ -24,11 +42,14 @@ function windowsUpdateCache(userDataPath: string): string {
   return paths.join(tmpdir(), `sorca-updates-${profile.slice(0, 24)}`)
 }
 
-export async function clearCompletedSOrcaWindowsUpdates(userDataPath: string): Promise<void> {
+export async function clearCompletedSOrcaWindowsUpdates(
+  userDataPath: string
+): Promise<WindowsUpdateOutcome | undefined> {
   const cache = windowsUpdateCache(userDataPath)
   if (!(await lstat(cache).catch(() => null))?.isDirectory()) {
     return
   }
+  let newest: { outcome: WindowsUpdateOutcome; modifiedAt: number } | undefined
   for (const entry of await readdir(cache, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^attempt-[a-zA-Z0-9]{6}$/.test(entry.name)) {
       continue
@@ -38,9 +59,13 @@ export async function clearCompletedSOrcaWindowsUpdates(userDataPath: string): P
     const resultInfo = await lstat(resultFile).catch(() => null)
     const outcome =
       resultInfo?.isFile() && resultInfo.size <= 64
-        ? (await readFile(resultFile, 'utf8').catch(() => '')).trim()
-        : ''
-    const expired = Date.now() - (await lstat(root)).mtimeMs >= STAGING_MAX_AGE_MS
+        ? readUpdateOutcome((await readFile(resultFile, 'utf8').catch(() => '')).trim())
+        : undefined
+    const rootInfo = await lstat(root).catch(() => null)
+    const expired = rootInfo && Date.now() - rootInfo.mtimeMs >= STAGING_MAX_AGE_MS
+    if (outcome && resultInfo && (!newest || resultInfo.mtimeMs > newest.modifiedAt)) {
+      newest = { outcome, modifiedAt: resultInfo.mtimeMs }
+    }
     if (outcome || expired) {
       await discardSOrcaWindowsPackage(root)
         .then(() =>
@@ -52,6 +77,7 @@ export async function clearCompletedSOrcaWindowsUpdates(userDataPath: string): P
         .catch(console.warn)
     }
   }
+  return newest?.outcome
 }
 
 export type StagedSOrcaWindowsPackage = {

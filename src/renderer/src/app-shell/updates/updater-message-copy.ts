@@ -48,6 +48,16 @@ const COPY: Record<UpdaterFailureCode, (param: Param, count: CountParam) => stri
     ),
   sorcaMacRestartFailed: () =>
     translate('updates.failure.sorcaMacRestartFailed', UPDATER_FAILURE_COPY.sorcaMacRestartFailed),
+  sorcaWindowsRunningInstances: () =>
+    translate(
+      'updates.failure.sorcaWindowsRunningInstances',
+      UPDATER_FAILURE_COPY.sorcaWindowsRunningInstances
+    ),
+  sorcaWindowsInstallDeferred: () =>
+    translate(
+      'updates.failure.sorcaWindowsInstallDeferred',
+      UPDATER_FAILURE_COPY.sorcaWindowsInstallDeferred
+    ),
   sorcaLocalUpdatePending: () =>
     translate(
       'updates.failure.sorcaLocalUpdatePending',
