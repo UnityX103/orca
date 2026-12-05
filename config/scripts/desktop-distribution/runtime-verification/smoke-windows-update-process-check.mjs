@@ -82,9 +82,9 @@ async function verifyProcessCheck(compiler) {
       env
     })
     await copyFile(desktop, other)
-    for (const [output, definitions] of [
-      [installer, []],
-      [uninstaller, ['/DBUILD_UNINSTALLER']]
+    for (const { output, definitions } of [
+      { output: installer, definitions: [] },
+      { output: uninstaller, definitions: ['/DBUILD_UNINSTALLER'] }
     ]) {
       await runProcess({
         program: compiler.path,
