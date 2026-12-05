@@ -12,8 +12,9 @@ $asset = 'orca-windows-setup.exe'
 $baseline = Join-Path baseline $asset
 $candidate = Join-Path candidate $asset
 $identity = Get-Content -LiteralPath candidate/identity.json -Raw | ConvertFrom-Json -AsHashtable
-if ($identity.workflowSha -cne $env:GITHUB_SHA -or
-    $identity.productSha -cne '33c85de5c5daca0947509ae4691ff3a5653081ef') { throw 'Wrong candidate identity.' }
+if ($identity.workflowSha -cne 'd77ce181b91bc42d67a624bc47248aeeba308c2b' -or
+    $identity.productSha -cne '33c85de5c5daca0947509ae4691ff3a5653081ef' -or
+    $identity.version -cne '1.4.290+build.47468141935.101') { throw 'Wrong candidate identity.' }
 if ((Get-Sha256 $baseline) -cne $env:BASELINE_SHA256 -or
     (Get-Sha256 $candidate) -cne $identity.sha256[$asset]) { throw 'Installer digest mismatch.' }
 Write-Output "Baseline $env:BASELINE_VERSION SHA-256 $env:BASELINE_SHA256"
