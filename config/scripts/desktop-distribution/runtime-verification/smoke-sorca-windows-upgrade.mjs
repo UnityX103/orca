@@ -39,7 +39,10 @@ try {
   const [exitCode] = await once(installer, 'exit', { signal: AbortSignal.timeout(180_000) })
   assert.equal(exitCode, 0)
   assert.equal(await readFile(join(staged.root, 'sorca-update-result.txt'), 'utf8'), 'installed')
-  await clearCompletedSOrcaWindowsUpdates(dirname(executable))
+  assert.deepEqual(await clearCompletedSOrcaWindowsUpdates(dirname(executable), version), {
+    outcome: 'installed',
+    version
+  })
   await assert.rejects(stat(staged.root), { code: 'ENOENT' })
 } finally {
   await discardSOrcaWindowsPackage(staged.root).catch(console.warn)

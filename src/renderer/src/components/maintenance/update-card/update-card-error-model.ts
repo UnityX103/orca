@@ -199,16 +199,16 @@ export function buildUpdateCardErrorModel(
     detail: message,
     releaseUrl: getReleaseNotesUrlForVersion(cachedVersion),
     primaryAction:
-      cachedVersion && !needsFreshCheck && status.retryable !== false
-        ? {
-            label: t('auto.components.UpdateCard.48565a32bc', 'Retry Download'),
-            onClick: onRetryDownload
-          }
-        : !cachedVersion || needsFreshCheck
+      status.retryable === false
+        ? undefined
+        : cachedVersion && !needsFreshCheck
           ? {
+              label: t('auto.components.UpdateCard.48565a32bc', 'Retry Download'),
+              onClick: onRetryDownload
+            }
+          : {
               label: t('auto.components.UpdateCard.6b0085010d', 'Re-check'),
               onClick: onRecheck
             }
-          : undefined
   }
 }

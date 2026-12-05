@@ -65,19 +65,21 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
   }
 
   private async resumeWindowsUpdateChecks(): Promise<void> {
-    const outcome = await clearCompletedSOrcaWindowsUpdates(app.getPath('userData')).catch(
-      (error: unknown) => console.warn(error)
-    )
+    const receipt = await clearCompletedSOrcaWindowsUpdates(
+      app.getPath('userData'),
+      app.getVersion()
+    ).catch((error: unknown) => console.warn(error))
     if (this.currentStatus.state !== 'idle') {
       return
     }
-    if (outcome && outcome !== 'installed') {
+    if (receipt && receipt.outcome !== 'installed') {
       if (!this.holdForkUpdateForTeam()) {
         this.sendStatus({
           state: 'error',
+          version: receipt.version,
           failurePhase: 'install',
           ...updaterCodedMessage(
-            outcome === 'another-instance-running'
+            receipt.outcome === 'another-instance-running'
               ? 'sorcaWindowsRunningInstances'
               : 'sorcaWindowsInstallDeferred'
           )
