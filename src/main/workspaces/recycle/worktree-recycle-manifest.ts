@@ -1,5 +1,6 @@
-import { lstat, opendir, realpath, unlink } from 'node:fs/promises'
+import { lstat, realpath, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { openDirectory } from '../../../shared/open-directory'
 import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
 import { removeHostTree, toHostFilesystemPath } from '../../filesystem/host-tree-removal'
 import type { readRecycleGitPaths } from './worktree-recycle-git'
@@ -77,7 +78,7 @@ async function inspectCleanTree(
     return
   }
   const siblings = new Set<string>()
-  for await (const entry of await opendir(diskPath)) {
+  for await (const entry of await openDirectory(diskPath)) {
     spend(depth)
     const key = folded(entry.name)
     if (!safeSegments(entry.name) || entry.name.includes('*') || siblings.has(key)) {
@@ -126,7 +127,7 @@ export async function buildRecyclePlan(
   const spend = walkBudget()
   const walk = async (parent: string, depth: number): Promise<void> => {
     const siblings = new Set<string>()
-    for await (const entry of await opendir(toHostFilesystemPath(join(root, parent)))) {
+    for await (const entry of await openDirectory(toHostFilesystemPath(join(root, parent)))) {
       spend(depth)
       if (parent === '' && entry.name === '.git') {
         continue
