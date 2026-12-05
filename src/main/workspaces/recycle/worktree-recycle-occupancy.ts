@@ -2,6 +2,7 @@ import { runProcess } from '@orca/process-host'
 import { realpath } from 'node:fs/promises'
 import { containsPath, getPathOps } from '../removal/worktree-removal-home-guard'
 import { LSOF_NONBLOCKING_ARGS } from '../../../shared/process-observation/lsof-nonblocking-args'
+import { normalizeMacRecyclePath } from './worktree-recycle-path-comparison'
 
 export async function assertHostRecyclePathUnused(path: string): Promise<void> {
   if (process.platform === 'win32') {
@@ -22,7 +23,7 @@ export async function assertHostRecyclePathUnused(path: string): Promise<void> {
   }
   if (process.platform === 'darwin') {
     const physicalPath = await realpath(path)
-    const roots = [...new Set([path, physicalPath].map(normalizeMacPath))]
+    const roots = [...new Set([path, physicalPath].map(normalizeMacRecyclePath))]
     await Promise.all([assertMacPathUnused(path, roots), assertMacPathContainsNoMount(path, roots)])
   }
 }
@@ -44,7 +45,7 @@ async function assertMacPathUnused(path: string, roots: string[]): Promise<void>
     if (field.startsWith('p')) {
       pid = Number(field.slice(1))
     } else if (field.startsWith('n/') && pid !== process.pid) {
-      const name = normalizeMacPath(field.slice(1))
+      const name = normalizeMacRecyclePath(field.slice(1))
       if (roots.some((root) => containsPath(root, name, getPathOps(root)))) {
         throw new Error(`A host process still has an open file or working directory in ${path}.`)
       }
@@ -76,7 +77,7 @@ async function assertMacPathContainsNoMount(path: string, roots: string[]): Prom
     }
     if (
       candidates.some(({ index, 0: delimiter }) => {
-        const mount = normalizeMacPath(row.slice(index + delimiter.length, suffix))
+        const mount = normalizeMacRecyclePath(row.slice(index + delimiter.length, suffix))
         return (
           mount.startsWith('/') && roots.some((root) => containsPath(root, mount, getPathOps(root)))
         )
@@ -85,13 +86,6 @@ async function assertMacPathContainsNoMount(path: string, roots: string[]): Prom
       throw new Error(`A filesystem is mounted inside the workspace ${path}.`)
     }
   }
-}
-
-function normalizeMacPath(path: string): string {
-  return path
-    .replace(/^\/System\/Volumes\/Data(?=\/)/, '')
-    .replace(/^\/private(?=\/(?:var|tmp|etc)(?:\/|$))/, '')
-    .normalize('NFC')
 }
 
 function windowsCommandReferencesPath(command: string, path: string): boolean {

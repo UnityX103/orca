@@ -2,9 +2,9 @@ import type { Worktree } from '../../../shared/worktree/types'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host/execution-host'
 import { composeWorktreeId, worktreeIdentityKey } from '../../../shared/worktree/id'
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
-import { containsPath, getPathOps } from '../removal/worktree-removal-home-guard'
 import { assertRecycleInstance, recycleRequestInstance } from './worktree-recycle-host'
 import { readRecycleEntries } from './worktree-recycle-journal'
+import { pathInsideRecycleWorkspace } from './worktree-recycle-path-comparison'
 
 const inFlightWorkspaceActions = new Map<string, number>()
 const inFlightLocalFilePaths = new Map<string, number>()
@@ -31,10 +31,6 @@ async function holdActions<T>(
   }
 }
 
-function pathInsideWorkspace(root: string, path: string): boolean {
-  return containsPath(root.normalize('NFC'), path.normalize('NFC'), getPathOps(root, path))
-}
-
 export async function withRecycleScopedWorkspaceAction<T>(
   store: RuntimeStore,
   worktree: Pick<Worktree, 'id' | 'hostId' | 'identity'>,
@@ -57,7 +53,8 @@ export async function withRecycleScopedWorkspaceAction<T>(
 export function assertNoRecycleScopedWorkspaceAction(worktreeId: string, path?: string): void {
   if (
     inFlightWorkspaceActions.has(worktreeIdentityKey(worktreeId)) ||
-    (path && [...inFlightLocalFilePaths.keys()].some((file) => pathInsideWorkspace(path, file)))
+    (path &&
+      [...inFlightLocalFilePaths.keys()].some((file) => pathInsideRecycleWorkspace(path, file)))
   ) {
     throw new Error('A workspace operation is still running. Retry recycling when it finishes.')
   }
@@ -77,7 +74,7 @@ export async function withLocalRecycleFileAction<T>(
     const { checkout, scope } = entry
     if (
       [checkout.path, checkout.physicalPath].some((root) =>
-        paths.some((path) => pathInsideWorkspace(root, path))
+        paths.some((path) => pathInsideRecycleWorkspace(root, path))
       )
     ) {
       assertRecycleInstance(

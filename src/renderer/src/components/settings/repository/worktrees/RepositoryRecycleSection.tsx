@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
-import {
-  getRepoExecutionHostId,
-  LOCAL_EXECUTION_HOST_ID,
-  parseExecutionHostId
-} from '../../../../../../shared/execution-host/execution-host'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../../../shared/execution-host/execution-host'
 import {
   worktreeRecycleSettings,
   type WorktreePoolView,
@@ -38,13 +34,22 @@ import {
   projectWorktreeRecycleActions,
   purgeRecycledWorkspaceState
 } from './project-worktree-recycle-actions'
+import type { SettingsSearchEntry } from '../../search/settings-search'
+import type { RepositoryRecycleHost } from './repository-recycle-settings'
 
-export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.Element | null {
+export function RepositoryRecycleSection({
+  repo,
+  host,
+  searchEntry
+}: {
+  repo: Repo
+  host: RepositoryRecycleHost
+  searchEntry: SettingsSearchEntry
+}): React.JSX.Element | null {
   const t = useTranslate()
   const active = useActiveWorktree()
-  const hostId = getRepoExecutionHostId(repo)
-  const route = parseExecutionHostId(hostId)
-  const environmentId = route?.kind === 'runtime' ? route.environmentId : undefined
+  const hostId = host.id
+  const environmentId = host.kind === 'runtime' ? host.environmentId : undefined
   const actions = useMemo(
     () => projectWorktreeRecycleActions(repo.id, environmentId),
     [repo.id, environmentId]
@@ -116,11 +121,9 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
   const settingsReadOnly = Boolean(environmentId)
   return (
     <SettingsGroup
-      title={t('components.settings.repository.recycle.title', 'Workspace recycling')}
-      description={t(
-        'components.settings.repository.recycle.description',
-        'Keep selected caches in idle checkouts on this host. Reusing a checkout starts a new workspace and branch.'
-      )}
+      id={searchEntry.targetSectionId}
+      title={searchEntry.title}
+      description={searchEntry.description}
     >
       <div data-settings-row="" className="space-y-3 py-3">
         <div className="flex items-center justify-between gap-3">
