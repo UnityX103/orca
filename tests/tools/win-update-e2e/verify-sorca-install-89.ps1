@@ -55,11 +55,14 @@ $hashBefore = Get-Sha256 $desktop
 
 $env:ORCA_89_PROFILE = $profile
 $env:ORCA_89_PROJECT = Join-Path $env:RUNNER_TEMP 'orca-89-project'
+$env:ORCA_89_DESKTOP = $desktop
 $seed = "
 import { buildFreshProfile, createSeededRepo, seedFreshProfile } from './tests/tools/win-update-e2e/onboarding-profile.mjs'
 const repo = createSeededRepo(process.env.ORCA_89_PROJECT)
 const profile = buildFreshProfile({ repo })
 profile.settings.telemetry.optedIn = false
+profile.settings.automaticUpdateMode = 'notify'
+profile.settings.automaticUpdates = false
 seedFreshProfile(process.env.ORCA_89_PROFILE, profile)
 "
 $seed | node --input-type=module
@@ -70,10 +73,15 @@ Set-Content -LiteralPath $legacyMarker -Value 'existing legacy profile'
 $files = @((Join-Path $profile 'orca-data.json'), (Join-Path $env:ORCA_89_PROJECT 'README.md'), $legacyMarker)
 $before = $files | ForEach-Object { Get-Sha256 $_ }
 
-node --import tsx config/scripts/desktop-distribution/runtime-verification/smoke-sorca-windows-upgrade.mjs `
-  $candidate $desktop $env:BASELINE_VERSION $identity.version
-if ($LASTEXITCODE) { throw 'Deferred installer did not return and consume an installed receipt.' }
-Write-Output 'Installer exit 0 and installed receipt verified and consumed.'
+if ($env:ORCA_89_IN_APP -ceq 'true') {
+  node --import tsx tests/tools/win-update-e2e/verify-sorca-installed-updater-89.mjs
+  if ($LASTEXITCODE) { throw 'The installed desktop updater or its auto-restart failed.' }
+} else {
+  node --import tsx config/scripts/desktop-distribution/runtime-verification/smoke-sorca-windows-upgrade.mjs `
+    $candidate $desktop $env:BASELINE_VERSION $identity.version
+  if ($LASTEXITCODE) { throw 'Deferred installer did not return and consume an installed receipt.' }
+  Write-Output 'Installer exit 0 and installed receipt verified and consumed.'
+}
 Assert-Installed $identity.version
 if ((Get-Sha256 $desktop) -ceq $hashBefore) { throw 'Desktop EXE was not replaced.' }
 foreach ($file in @('Orca.exe', 'resources/app.asar', 'resources/bin/orca.exe')) {
@@ -82,6 +90,7 @@ foreach ($file in @('Orca.exe', 'resources/app.asar', 'resources/bin/orca.exe'))
   Write-Output "Installed $file SHA-256 $digest"
 }
 for ($i = 0; $i -lt $files.Count; $i++) {
+  if ($i -eq 0 -and $env:ORCA_89_IN_APP -ceq 'true') { continue }
   if ((Get-Sha256 $files[$i]) -cne $before[$i]) { throw "Upgrade changed $($files[$i])." }
 }
-Write-Output 'Persisted project, settings and legacy-profile marker retained byte for byte.'
+Write-Output 'The project fixture and legacy-profile marker remained byte-for-byte intact.'

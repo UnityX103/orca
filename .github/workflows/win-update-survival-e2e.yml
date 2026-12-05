@@ -1,6 +1,12 @@
 name: Windows Update-Survival E2E (branch build)
 run-name: '#89 Windows x64 candidate verification'
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      in_app:
+        description: Drive the installed old client's updater against a loopback test feed
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
@@ -21,6 +27,7 @@ jobs:
       ORCA_BACKGROUND_LAUNCH: '1'
       BASELINE_VERSION: ${{ matrix.baseline.version }}
       BASELINE_SHA256: ${{ matrix.baseline.sha256 }}
+      ORCA_89_IN_APP: ${{ inputs.in_app }}
     steps:
       - uses: actions/checkout@v6
         with:

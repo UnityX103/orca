@@ -56,6 +56,11 @@ export async function launchInstalledApp({
   mkdirSync(requestedIsolatedHome, { recursive: true })
   // Canonicalize Windows 8.3 home aliases so Git worktree paths match Orca’s comparisons.
   const isolatedHome = realpathSync.native(requestedIsolatedHome)
+  if (process.platform === 'win32') {
+    // Electron 43 requires these directories during Windows home discovery.
+    mkdirSync(path.join(isolatedHome, 'AppData', 'Roaming'), { recursive: true })
+    mkdirSync(path.join(isolatedHome, 'AppData', 'Local'), { recursive: true })
+  }
   const app = await electron.launch({
     executablePath: exePath,
     args: [],
