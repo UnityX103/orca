@@ -46,9 +46,6 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     this.updateInstallMode = opts?.installMode ?? 'interactive'
     if (!this.forkInitialized) {
       this.forkInitialized = true
-      if (process.platform === 'win32') {
-        void clearCompletedSOrcaWindowsUpdates(app.getPath('userData')).catch(console.warn)
-      }
       let managed = managesUpdates(this.getTeamUpdatePolicy?.())
       opts?.onTeamUpdatePolicyChanged?.(() => {
         const next = managesUpdates(this.getTeamUpdatePolicy?.())
@@ -59,8 +56,39 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
           }
         }
       })
-      this.runBackgroundUpdateCheck()
+      if (process.platform === 'win32' && this.updateInstallMode === 'interactive') {
+        void this.resumeWindowsUpdateChecks()
+      } else {
+        this.runBackgroundUpdateCheck()
+      }
     }
+  }
+
+  private async resumeWindowsUpdateChecks(): Promise<void> {
+    const receipt = await clearCompletedSOrcaWindowsUpdates(
+      app.getPath('userData'),
+      app.getVersion()
+    ).catch((error: unknown) => console.warn(error))
+    if (this.currentStatus.state !== 'idle') {
+      return
+    }
+    if (receipt && receipt.outcome !== 'installed') {
+      if (!this.holdForkUpdateForTeam()) {
+        this.sendStatus({
+          state: 'error',
+          version: receipt.version,
+          failurePhase: 'install',
+          ...updaterCodedMessage(
+            receipt.outcome === 'another-instance-running'
+              ? 'sorcaWindowsRunningInstances'
+              : 'sorcaWindowsInstallDeferred'
+          )
+        })
+        this.scheduleForkCheck(AUTO_UPDATE_RETRY_INTERVAL_MS)
+      }
+      return
+    }
+    this.runBackgroundUpdateCheck()
   }
 
   override checkForUpdates(): void {

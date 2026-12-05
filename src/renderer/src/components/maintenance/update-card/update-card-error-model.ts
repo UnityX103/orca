@@ -184,29 +184,31 @@ export function buildUpdateCardErrorModel(
       }
     }
   }
+  const needsFreshCheck = status.failurePhase === 'install'
+  const updateFailed = cachedVersion || needsFreshCheck
   return {
-    title: cachedVersion
+    title: updateFailed
       ? t('auto.components.UpdateCard.4cf109845a', 'Update Error')
       : t('auto.components.UpdateCard.updateCheckFailed', 'Update Check Failed'),
     summary:
       cachedVersion && status.retryable === false
         ? message
-        : cachedVersion
+        : updateFailed
           ? t('auto.components.UpdateCard.updateIncomplete', 'Could not complete the update.')
           : t('auto.components.UpdateCard.checkFailed', 'Could not check for updates.'),
     detail: message,
     releaseUrl: getReleaseNotesUrlForVersion(cachedVersion),
     primaryAction:
-      cachedVersion && status.retryable !== false
-        ? {
-            label: t('auto.components.UpdateCard.48565a32bc', 'Retry Download'),
-            onClick: onRetryDownload
-          }
-        : !cachedVersion
+      status.retryable === false
+        ? undefined
+        : cachedVersion && !needsFreshCheck
           ? {
+              label: t('auto.components.UpdateCard.48565a32bc', 'Retry Download'),
+              onClick: onRetryDownload
+            }
+          : {
               label: t('auto.components.UpdateCard.6b0085010d', 'Re-check'),
               onClick: onRecheck
             }
-          : undefined
   }
 }
