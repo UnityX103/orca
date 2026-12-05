@@ -1,84 +1,10 @@
 name: Windows Update-Survival E2E (branch build)
 run-name: '#89 Windows x64 candidate verification'
-on:
-  workflow_dispatch:
-    inputs:
-      next_hop:
-        description: Test the reviewed build's own uninstaller and automatic restart
-        type: boolean
-        default: false
+on: workflow_dispatch
 permissions:
   actions: read
   contents: read
 jobs:
-  build:
-    if: inputs.next_hop && github.repository == 'UnityX103/orca' && github.ref == 'refs/heads/verify/89-windows-update'
-    runs-on: windows-2022
-    timeout-minutes: 90
-    outputs:
-      package-ready: ${{ steps.package-upload.outcome }}
-    env:
-      ORCA_BUILD_COMMIT: 33c85de5c5daca0947509ae4691ff3a5653081ef
-      ORCA_LOCAL_BUILD_VERSION: '1.4.290+build.47468141935.102'
-      ORCA_BACKGROUND_LAUNCH: '1'
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      NODE_OPTIONS: --max-old-space-size=4096
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ env.ORCA_BUILD_COMMIT }}
-          persist-credentials: false
-      - uses: ./.github/actions/setup-pnpm
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: package.json
-          cache: pnpm
-          cache-dependency-path: |
-            pnpm-lock.yaml
-            mobile/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - uses: ./.github/actions/install-mobile-dependencies
-      - name: Build candidate with release checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$ORCA_BUILD_COMMIT"
-          pnpm build:release
-          pnpm ensure:electron-runtime
-          pnpm exec electron-builder --config config/electron-builder.orca-distribution.config.cjs --win nsis --x64 --publish never
-      - name: Record package and payload identities
-        shell: pwsh
-        run: |
-          $digests = [ordered]@{}
-          foreach ($file in @('orca-windows-setup.exe', 'win-unpacked/Orca.exe', 'win-unpacked/resources/app.asar', 'win-unpacked/resources/bin/orca.exe')) {
-            $digests[$file] = (Get-FileHash -LiteralPath "dist/$file" -Algorithm SHA256).Hash.ToLowerInvariant()
-          }
-          @{
-            workflowSha = $env:GITHUB_SHA
-            productSha = $env:ORCA_BUILD_COMMIT
-            version = $env:ORCA_LOCAL_BUILD_VERSION
-            sha256 = $digests
-          } | ConvertTo-Json | Tee-Object -FilePath dist/identity.json
-      - uses: actions/upload-artifact@v7
-        id: package-upload
-        with:
-          name: orca-89-windows-package
-          path: |
-            dist/orca-windows-setup.exe
-            dist/identity.json
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-      - name: Verify packaged CLI and process boundary
-        shell: pwsh
-        run: |
-          node config/scripts/desktop-distribution/runtime-verification/smoke-packaged-cli.mjs --app-dir=dist/win-unpacked
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $canonicalTemp = node -p "require('node:fs').realpathSync.native(require('node:os').tmpdir())"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:TEMP = $env:TMP = $canonicalTemp
-          node --import tsx config/scripts/desktop-distribution/runtime-verification/smoke-windows-update-process-check.mjs
-
   upgrade:
     if: github.repository == 'UnityX103/orca' && github.ref == 'refs/heads/verify/89-windows-update'
     runs-on: windows-2022
@@ -110,7 +36,7 @@ jobs:
         with:
           node-version-file: package.json
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile
       - name: Download the pinned public baseline
         shell: pwsh
         env:
@@ -132,8 +58,7 @@ jobs:
           retention-days: 7
 
   next-hop:
-    needs: build
-    if: ${{ inputs.next_hop && needs.build.outputs.package-ready == 'success' }}
+    if: github.repository == 'UnityX103/orca' && github.ref == 'refs/heads/verify/89-windows-update'
     runs-on: windows-2022
     timeout-minutes: 35
     env:
@@ -148,16 +73,23 @@ jobs:
           run-id: 47496043276
           github-token: ${{ github.token }}
           path: baseline
+      - name: Wait for the next package's build run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 47496821386 --repo $env:GITHUB_REPOSITORY --compact
       - uses: actions/download-artifact@v8
         with:
           name: orca-89-windows-package
+          run-id: 47496821386
+          github-token: ${{ github.token }}
           path: candidate
       - uses: ./.github/actions/setup-pnpm
       - uses: actions/setup-node@v6
         with:
           node-version-file: package.json
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile
       - name: Verify the real previous uninstaller and force-run retry
         shell: pwsh
         run: |

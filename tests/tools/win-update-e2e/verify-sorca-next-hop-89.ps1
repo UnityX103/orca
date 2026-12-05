@@ -12,7 +12,7 @@ $env:ORCA_89_PREVIOUS_UNINSTALLER = Join-Path $env:RUNNER_TEMP 'orca-89-real-uni
 $asset = 'orca-windows-setup.exe'
 foreach ($package in @('baseline', 'candidate')) {
   $identity = Get-Content -LiteralPath "$package/identity.json" -Raw | ConvertFrom-Json -AsHashtable
-  $workflow = if ($package -eq 'baseline') { 'd77ce181b91bc42d67a624bc47248aeeba308c2b' } else { $env:GITHUB_SHA }
+  $workflow = if ($package -eq 'baseline') { 'd77ce181b91bc42d67a624bc47248aeeba308c2b' } else { '3415e700b67395e593f929a55ed291676efb1ed1' }
   $version = if ($package -eq 'baseline') { '1.4.290+build.47468141935.101' } else { '1.4.290+build.47468141935.102' }
   if ($identity.productSha -cne '33c85de5c5daca0947509ae4691ff3a5653081ef' -or
       $identity.workflowSha -cne $workflow -or $identity.version -cne $version -or
