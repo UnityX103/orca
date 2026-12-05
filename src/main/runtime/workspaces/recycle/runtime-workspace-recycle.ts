@@ -3,13 +3,13 @@ import {
   getRepoExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
 import { splitWorktreeId, worktreeIdsEqual } from '../../../../shared/worktree/id'
-import type {
-  WorktreeRecycleRequest,
-  WorktreeRecycleResult,
-  WorktreeRecycleSettings,
-  WorktreePoolSelection
+import {
+  worktreeRecycleSettings,
+  type WorktreeRecycleRequest,
+  type WorktreeRecycleResult,
+  type WorktreeRecycleSettings,
+  type WorktreePoolSelection
 } from '../../../../shared/worktree/recycle/worktree-recycle-types'
-import { worktreeRecycleSettings } from '../../../../shared/worktree/recycle/worktree-recycle-types'
 import { RuntimeWorkspaceArchive } from '../archive/runtime-workspace-archive'
 import {
   runWorkspaceLifecycleCommand,
@@ -31,6 +31,8 @@ import { assertNoPendingWorktreeRemovalConflict } from '../../../workspaces/remo
 import { listStructuredSessionsForWorktree } from '../removal/structured-session-worktree-teardown'
 import {
   nativeRecycleHostAvailable,
+  nativeRecycleHostGate,
+  describeRecycleAvailability,
   assertRecycleInstance,
   recycleInstanceReader
 } from '../../../workspaces/recycle/worktree-recycle-host'
@@ -67,13 +69,19 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     const [repo] = rows
     const options = getLocalProjectWorktreeGitOptions(store, repo)
     const directory = store.getProfileStorageDirectory?.()
+    const hostGate = directory ? nativeRecycleHostGate(repo, options) : 'unsupported'
     return {
       repo,
       options,
       store,
       directory,
-      available: Boolean(directory && nativeRecycleHostAvailable(repo, options))
+      hostGate,
+      available: hostGate === 'enabled'
     }
+  }
+
+  getWorktreeRecycleAvailability(repoId: string) {
+    return describeRecycleAvailability(this.recycleProject(repoId))
   }
 
   async getWorktreeRecyclePool(repoId: string, estimate?: WorktreePoolSelection[]) {
@@ -87,9 +95,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
       directory &&
       nativeRecycleHostAvailable(repo, getLocalProjectWorktreeGitOptions(store, repo))
     )
-    if (available && directory) {
-      await recoverRecycleTransactions(directory, recycleInstanceReader(store))
-    }
+    // Reading Settings must not recover pending transactions on disk.
     const pool = recyclePoolStatus(directory, (directory && repo) || { id: repoId })
     const preview = recycleEvictionPreview(pool)
     if (available && directory && estimate?.length) {

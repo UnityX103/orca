@@ -8,6 +8,7 @@ function hostSettingsOnly(): Promise<never> {
 
 export const webWorktreeRecycleCalls: Pick<
   WorktreeApi,
+  | 'recycleAvailability'
   | 'recyclePool'
   | 'recycleSettings'
   | 'recycleRule'
@@ -16,6 +17,7 @@ export const webWorktreeRecycleCalls: Pick<
   | 'recycle'
   | 'evictRecyclePool'
 > = {
+  recycleAvailability: (repoId) => callRuntimeResult('worktree.recycleAvailability', { repoId }),
   recyclePool: (repoId, estimate) =>
     callRuntimeResult('worktree.recyclePool', { repoId, estimate }),
   recycleRule: (repoId) => callRuntimeResult('worktree.recycleRule', { repoId }),

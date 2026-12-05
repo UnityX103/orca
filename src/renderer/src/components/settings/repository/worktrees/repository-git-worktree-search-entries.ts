@@ -169,7 +169,7 @@ export function getRepositoryGitWorktreeSearchEntries(
     entries.sharedPaths,
     getRepositoryWorkspaceCleanupSearchEntry(repo, t)
   ]
-  if (repo.worktreeRecycle && getRepositoryRecycleHost(repo)) {
+  if (getRepositoryRecycleHost(repo)) {
     searchEntries.push(getRepositoryRecycleSearchEntry(t))
   }
   return searchEntries

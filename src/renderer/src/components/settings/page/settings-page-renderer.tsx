@@ -11,6 +11,7 @@ import type { SettingsRenderContext } from './settings-render-context'
 import {
   renderAccountsSettingsSection,
   renderAgentsSettingsSection,
+  renderCustomExtensionsSettingsSection,
   renderDesktopCapabilitySettingsSections,
   renderLinearSettingsSection,
   renderMcpServersSettingsSection,
@@ -185,6 +186,7 @@ export function renderSettingsPage(
                   {renderSetupGuideSettingsSection(context, t)}
                   {renderGeneralSettingsSection(context, t)}
                   {renderWorkspaceCleanupSettingsSection(context, t)}
+                  {renderCustomExtensionsSettingsSection(context, t)}
                   {renderIntegrationsSettingsSection(context, t)}
                   {renderBotsSettingsSections(context)}
                   {renderMobileSettingsSection(context, t)}

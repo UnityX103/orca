@@ -1,6 +1,7 @@
 import type { DiffCommentBaseMutation } from '../../../shared/file-review/diff-comment-mutation'
 import type {
   WorktreePoolView,
+  WorktreeRecycleAvailability,
   WorktreePoolCleanup,
   WorktreePoolCleanupResult,
   WorktreePoolSelection,
@@ -96,6 +97,7 @@ export type WorktreeApi = {
   /** Local creates report progress by creationId; remote/runtime creates emit nothing. */
   onCreateProgress: (callback: (data: CreateWorktreeProgressEvent) => void) => () => void
   prefetchCreateBase: (args: { repoId: string; baseBranch?: string }) => Promise<void>
+  recycleAvailability: (repoId: string) => Promise<WorktreeRecycleAvailability>
   recyclePool: (repoId: string, estimate?: WorktreePoolSelection[]) => Promise<WorktreePoolView>
   recycleSettings: (repoId: string, settings: WorktreeRecycleSettings) => Promise<WorktreePoolView>
   recycleRule: (repoId: string) => Promise<WorktreeRecycleRuleSource | null>

@@ -5,6 +5,12 @@ export type WorktreeRecycleSettings = {
   ruleScript: string
 }
 
+export type WorktreeRecycleAvailability = {
+  hostGate: 'enabled' | 'disabled' | 'unsupported'
+  projectEnabled: boolean
+  idleLimit: number
+}
+
 export function worktreeRecycleSettings(
   settings: Partial<WorktreeRecycleSettings> | undefined
 ): WorktreeRecycleSettings {

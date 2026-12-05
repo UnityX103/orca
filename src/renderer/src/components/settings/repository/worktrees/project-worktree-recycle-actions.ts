@@ -6,6 +6,7 @@ import { hostWorktreeTarget } from '../../../../../../shared/worktree/host-quali
 import type { WorktreePoolSelection } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 
 type RecycleActions = {
+  readAvailability: () => ReturnType<WorktreeApi['recycleAvailability']>
   readPool: (estimate?: WorktreePoolSelection[]) => ReturnType<WorktreeApi['recyclePool']>
   readRule: () => ReturnType<WorktreeApi['recycleRule']>
   approveRule: (hash: string) => ReturnType<WorktreeApi['approveRecycleRule']>
@@ -33,6 +34,7 @@ export function projectWorktreeRecycleActions(
   const local = window.api.worktrees
   if (!environmentId) {
     return {
+      readAvailability: () => local.recycleAvailability(repoId),
       readPool: (estimate) => local.recyclePool(repoId, estimate),
       readRule: () => local.recycleRule(repoId),
       approveRule: (hash) => local.approveRecycleRule(repoId, hash),
@@ -43,6 +45,7 @@ export function projectWorktreeRecycleActions(
   }
   const target = { kind: 'environment' as const, environmentId }
   return {
+    readAvailability: () => callRuntimeRpc(target, 'worktree.recycleAvailability', { repoId }),
     readPool: (estimate) => callRuntimeRpc(target, 'worktree.recyclePool', { repoId, estimate }),
     readRule: () => callRuntimeRpc(target, 'worktree.recycleRule', { repoId }),
     approveRule: (hash) => callRuntimeRpc(target, 'worktree.approveRecycleRule', { repoId, hash }),

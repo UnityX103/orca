@@ -847,6 +847,41 @@
     "refreshingDetails": "Refreshing check details…"
   },
   "settings": {
+    "customExtensions": {
+      "title": "Custom Extensions",
+      "description": "Features included in this custom build of Orca.",
+      "cnb": {
+        "title": "CNB tasks and pull requests",
+        "description": "Connect CNB to browse issues, manage pull requests, and see build status."
+      },
+      "stash": {
+        "title": "Chat draft stash",
+        "description": "Stash and restore unsent drafts in native chat. You can customize the “Stash or restore prompt” keyboard shortcut.",
+        "keywordStash": "stash",
+        "keywordDraft": "draft"
+      },
+      "recycle": {
+        "hostInstructions": "For native Windows or macOS Git projects, set <code>ORCA_EXPERIMENTAL_WORKTREE_RECYCLE=1</code> in the environment that starts Orca or the Orca server on the project's execution host, then restart that process.",
+        "noProjects": "Add a Git project to check its recycling settings.",
+        "project": "Project checkout",
+        "connectedHost": "Connected host",
+        "sshHost": "SSH",
+        "thisComputer": "This computer",
+        "folder": "Workspace recycling requires a Git project. This is a folder project.",
+        "unroutable": "Workspace recycling is unavailable for this project’s execution host.",
+        "enabled": "Enabled",
+        "disabled": "Off",
+        "unknown": "Status unavailable",
+        "checking": "Checking status…",
+        "unsupported": "Unsupported for this checkout",
+        "paused": "Enabled, paused by idle limit (0)",
+        "hostGate": "Execution host experiment",
+        "openProject": "Open project recycling settings",
+        "readOnly": "To change these project settings, open Orca on the execution host.",
+        "projectSettings": "Set the idle limit, eviction order, and recycle rule.",
+        "controlsUnavailable": "Recycling controls are unavailable for this project on its execution host."
+      }
+    },
     "chat": {
       "permissionsAgentsLink": "Settings → Agents",
       "permissionsTitle": "Permissions for new chats",

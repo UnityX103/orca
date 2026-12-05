@@ -24,11 +24,17 @@ import {
   MousePointerClick,
   Network,
   Plug,
+  Puzzle,
   SlidersHorizontal,
   Smartphone,
   UserCog
 } from 'lucide-react'
 import type { SettingsNavigationBuildOptions } from './settings-navigation-build-options'
+import {
+  CUSTOM_EXTENSIONS_PANE,
+  getCustomExtensionsCopy,
+  getCustomExtensionsEntries
+} from '../custom-extensions/custom-extensions-search'
 
 export function buildCapabilitySettingsSections(
   {
@@ -57,6 +63,13 @@ export function buildCapabilitySettingsSections(
         includeDeleteAgentHistory: !isWebClient,
         includeCodexTerminalServerIsolation: !isWebClient
       }),
+      group: 'capabilities'
+    },
+    {
+      id: CUSTOM_EXTENSIONS_PANE,
+      ...getCustomExtensionsCopy(t),
+      icon: Puzzle,
+      searchEntries: Object.values(getCustomExtensionsEntries(t)),
       group: 'capabilities'
     },
     ...(mcpServersAvailable

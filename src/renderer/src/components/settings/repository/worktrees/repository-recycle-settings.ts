@@ -32,11 +32,15 @@ export function getRepositoryRecycleSearchEntry(t: Translate): SettingsSearchEnt
         'components.settings.repository.recycle.keywordRecycle',
         'recycle',
         {
-          aliases: ['recycling']
+          aliases: ['recycling', '回收']
         }
       ),
-      ...translateSearchKeyword('components.settings.repository.recycle.keywordReuse', 'reuse'),
-      ...translateSearchKeyword('components.settings.repository.recycle.keywordCache', 'cache'),
+      ...translateSearchKeyword('components.settings.repository.recycle.keywordReuse', 'reuse', {
+        aliases: ['复用']
+      }),
+      ...translateSearchKeyword('components.settings.repository.recycle.keywordCache', 'cache', {
+        aliases: ['缓存']
+      }),
       t('components.settings.repository.recycle.enabled', 'Reuse idle worktrees')
     ],
     targetSectionId: 'repository-workspace-recycle'
