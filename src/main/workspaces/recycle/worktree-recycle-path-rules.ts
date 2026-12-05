@@ -2,7 +2,8 @@ const MAX_RULES = 256
 const MAX_PATH_LENGTH = 1024
 // eslint-disable-next-line no-control-regex -- These names are unsafe on host filesystems.
 const UNSAFE_SEGMENT = /[\\/:<>"|?\u0000-\u001f\u007f\ufffd]|[. ]$/u
-const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu
+const WINDOWS_DEVICE =
+  /^(?:con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\.|$)/iu
 const GIT_ADMIN = /^(?:\.git|git~[1-9]|\.git~[1-9])$/iu
 
 export type RecycleManifest = { keep: string[]; clean: string[] }

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from '../../../../sqlite/sync-database'
 import { afterEach, describe, expect, it } from 'vitest'
+import { SCHEMA_VERSION } from '../contract-constants'
 import { OrchestrationDb } from '../orchestration-db'
 import { createRootDispatch } from '../root-dispatch-test-fixture'
 
@@ -76,7 +77,7 @@ describe('v47-v48 bot dispatch migrations', () => {
   function expectCurrentSchema(path: string, seededTaskId?: string): void {
     const db = new OrchestrationDb(path)
     try {
-      expect(db.db.pragma('user_version', { simple: true })).toBe(52)
+      expect(db.db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
       expect(db.hasColumn('dispatch_contexts', 'chat_lineage')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'progress_note')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'progress_updated_at')).toBe(true)
@@ -144,6 +145,52 @@ describe('v47-v48 bot dispatch migrations', () => {
     expectCurrentSchema(path, taskId)
   })
 
+  it('adds the v53 workspace instance column and preserves existing terminal ownership', () => {
+    const path = dbPath()
+    const taskId = seedWithDispatch(path)
+    const raw = new Database(path)
+    try {
+      raw.exec('ALTER TABLE worker_terminal_resources DROP COLUMN workspace_instance_id')
+      raw
+        .prepare(
+          `INSERT INTO worker_terminal_resources
+            (id, origin_dispatch_id, owner_dispatch_id, worktree_id, terminal_handle)
+            VALUES (?, ?, ?, ?, ?)`
+        )
+        .run(
+          'resource_legacy',
+          'dispatch_origin',
+          'dispatch_owner',
+          'worktree_legacy',
+          'term_legacy'
+        )
+      raw.pragma('user_version = 52')
+    } finally {
+      raw.close()
+    }
+
+    expectCurrentSchema(path, taskId)
+    const db = new OrchestrationDb(path)
+    try {
+      expect(
+        db.db
+          .prepare(
+            `SELECT origin_dispatch_id, owner_dispatch_id, worktree_id, terminal_handle,
+               workspace_instance_id FROM worker_terminal_resources WHERE id = ?`
+          )
+          .get('resource_legacy')
+      ).toEqual({
+        origin_dispatch_id: 'dispatch_origin',
+        owner_dispatch_id: 'dispatch_owner',
+        worktree_id: 'worktree_legacy',
+        terminal_handle: 'term_legacy',
+        workspace_instance_id: null
+      })
+    } finally {
+      db.close()
+    }
+  })
+
   it('adds the pending-notice table to a current-version database a build before it wrote', () => {
     const path = dbPath()
     const taskId = seedWithDispatch(path)
@@ -154,7 +201,7 @@ describe('v47-v48 bot dispatch migrations', () => {
     expectCurrentSchema(path, taskId)
   })
 
-  it('opens a fresh database at v48, and again unchanged', () => {
+  it('opens a fresh database, and again unchanged', () => {
     const path = dbPath()
     expectCurrentSchema(path)
     expectCurrentSchema(path)

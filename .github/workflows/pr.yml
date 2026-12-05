@@ -774,6 +774,31 @@ jobs:
         with:
           native-runtime: node
 
+      - name: Verify the published fork baseline
+        if: github.repository == 'UnityX103/orca' && github.base_ref == '自用版'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          baseline=$(jq -er '
+            select(.draft == false and .prerelease == false and (.published_at | type == "string" and length > 0))
+            | select(.tag_name | type == "string" and test("^v[0-9]+\\.[0-9]+\\.[0-9]+\\+(build|sorca)\\.[0-9]+\\.[0-9]+\\z"))
+            | select(.target_commitish | type == "string" and test("^[a-f0-9]{40}\\z"))
+            | [.tag_name, .target_commitish] | @tsv
+          ' <<< "$release") || {
+            echo '::error::Latest fork Release is missing a published desktop tag or exact target commit.'
+            exit 1
+          }
+          IFS=$'\t' read -r tag target <<< "$baseline"
+          commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+          if [[ "$commit" != "$target" ]] || ! git merge-base --is-ancestor "$commit" HEAD^1; then
+            echo "::error::Release $tag does not match a commit on the fork base branch."
+            exit 1
+          fi
+          printf 'Verified fork baseline %s (%s)\n' "$tag" "$commit"
+          printf 'ORCA_CROSS_VERSION_BASELINE_REF=%s\n' "$commit" >> "$GITHUB_ENV"
+
       # R1: an upgrade from the newest release must adopt its live terminal daemon.
       - name: Daemon protocol crossing against newest release
         run: pnpm run check:daemon-protocol-crossing
@@ -787,6 +812,15 @@ jobs:
         run: |
           DIFF_BASE="$(node config/scripts/git/pr-diff-base/git-pull-request-diff-base.mjs "$BASE_SHA")"
           pnpm run check:runtime-launcher-protocol-ratchet -- --base "$DIFF_BASE"
+
+      # The workspace identity downgrade journey pins this upstream release.
+      - name: Fetch the upstream downgrade fixture
+        if: github.repository == 'UnityX103/orca' && github.base_ref == '自用版'
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --no-recurse-submodules https://github.com/stablyai/orca.git \
+            refs/tags/v1.4.199:refs/tags/v1.4.199
+          test "$(git rev-parse --verify 'refs/tags/v1.4.199^{commit}')" = 28957d6004dd191b6f0baff493a9fd3d37405d9d
 
       # Run the entire directory; zero matches fail so new contracts cannot be omitted silently.
       - name: Old/new client and server compatibility journeys

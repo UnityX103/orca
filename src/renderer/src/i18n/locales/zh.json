@@ -26512,6 +26512,8 @@
       "macStagingTimeout": "macOS 仍在准备更新。如果长时间停留在此状态，请退出并重新打开 Orca",
       "sorcaLocalUpdatePending": "请先取消待安装的本机更新，再下载正式版更新。",
       "sorcaMacRestartFailed": "Orca 无法准备重启，请重试安装更新。",
+      "sorcaWindowsRunningInstances": "其他进程仍在使用此 Orca 安装。请关闭其他 Orca 窗口，再检查更新。",
+      "sorcaWindowsInstallDeferred": "Windows 安装程序已停止。请重新检查更新后重试。",
       "sorcaMacRunningInstances": "另一个 Orca 实例正在使用此安装。",
       "sorcaMacSigningIdentity": "更新包无法保留 Orca 的 macOS 签名身份，已保留当前安装。",
       "sorcaMacStagingFailed": "Orca 无法校验或暂存更新包。",

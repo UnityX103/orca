@@ -105,6 +105,12 @@
       SetErrorLevel 2
       Quit
     ${EndIf}
+    !insertmacro ORCA_BEGIN_DEFERRED_UNINSTALL R3
+    ${If} $R3 == 0
+      !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "previous-uninstall-failed"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
   ${EndIf}
   ClearErrors
 !macroend
@@ -123,6 +129,7 @@
   ; Why: Explorer caches the association list until told otherwise.
   System::Call "shell32::SHChangeNotify(i,i,i,i) (0x08000000, 0x1000, 0, 0)"
   !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "installed"
+  System::Call 'kernel32::SetEnvironmentVariableW(w "ORCA_SORCA_DEFERRED_UNINSTALL_DIRECTORY", p 0)'
 !macroend
 
 ; Relocated hosts escape $INSTDIR’s process/file sweep, surviving updates but requiring real-uninstall cleanup.

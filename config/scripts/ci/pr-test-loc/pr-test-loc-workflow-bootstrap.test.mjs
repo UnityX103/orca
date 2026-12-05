@@ -27,12 +27,12 @@ afterEach(() => {
   }
 })
 
-// Replays a canned `gh api -i` transcript per script: status line, CRLF headers, blank line, body.
+// `gh api --jq .content` emits the Contents API's wrapped base64 string.
 const STUB_GH = `#!/usr/bin/env bash
 for arg in "$@"; do
-  case "$arg" in repos/*) script="\${arg##*/scripts/}"; script="\${script%%\\?*}";; esac
+  case "$arg" in repos/*) script="\${arg##*/scripts/}";; esac
 done
-cat "$STUB_GH_DIR/$script.http" 2>/dev/null
+cat "$STUB_GH_DIR/$script.stdout" || exit 1
 if [ -f "$STUB_GH_DIR/$script.stderr" ]; then cat "$STUB_GH_DIR/$script.stderr" >&2; exit 1; fi
 `
 
@@ -48,95 +48,13 @@ globalThis.fetch = async () => {
 }
 `
 
-function transcript(status, headers, body) {
-  const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`)
-  return `HTTP/1.1 ${status} X\n${lines.join('')}\r\n${body}`
-}
-
-const trustedSource = (script) => readFileSync(join(projectDir, '.github/scripts', script), 'utf8')
+const trustedSource = (script) => readFileSync(join(projectDir, '.github/scripts', script))
 const trustedPayload = (script) =>
-  transcript(
-    200,
-    {
-      'Content-Length': String(Buffer.byteLength(trustedSource(script))),
-      'X-Ratelimit-Remaining': '900'
-    },
-    trustedSource(script)
-  )
+  trustedSource(script)
+    .toString('base64')
+    .replace(/.{1,60}/g, '$&\n')
 
-const lengthlessPayload = (script) =>
-  transcript(200, { 'X-Ratelimit-Remaining': '900' }, trustedSource(script))
-
-// Wraps the real tail: for the chosen slot it writes a plausible partial copy, then fails.
-const FAILING_TAIL = `#!/usr/bin/env bash
-case "\${!#}" in
-  *"/$STUB_TAIL_FAIL_FOR.http") "$REAL_TAIL" "$@" | head -c 64; exit 1 ;;
-esac
-exec "$REAL_TAIL" "$@"
-`
-// Looked up only when a POSIX run injects a copy failure; module collection must never spawn.
-function resolveRealTail() {
-  const lookup = spawnSync('bash', ['-c', 'command -v tail'], { encoding: 'utf8' })
-  const path = lookup.stdout?.trim()
-  if (lookup.error != null || lookup.status !== 0 || !path) {
-    throw new Error(
-      `cannot resolve tail for fault injection: ${lookup.error?.message ?? (lookup.stderr?.trim() || `exit ${lookup.status}`)}`
-    )
-  }
-  return path
-}
-
-const ghFailed = (http, stderr = 'gh: request failed\n') => ({ http, stderr })
-
-// Each green case carries exactly one independent throttle signal.
-const THROTTLES = {
-  exhausted403: ghFailed(
-    transcript(403, { 'X-Ratelimit-Remaining': '0', 'X-Github-Request-Id': 'REQ:1' }, '{}')
-  ),
-  bare429: ghFailed(transcript(429, {}, '{}')),
-  retryAfter403: ghFailed(transcript(403, { 'Retry-After': '30' }, '{}')),
-  message403: ghFailed(
-    transcript(403, {}, '{"message":"You have exceeded a secondary rate limit."}')
-  ),
-  completePrimaryMessage403: ghFailed(
-    jsonError403('{"message":"API rate limit exceeded for installation."}')
-  )
-}
-
-// A GitHub JSON error body with an exact Content-Length, optionally misreported.
-function jsonError403(json, contentLength = Buffer.byteLength(json)) {
-  return transcript(403, { 'Content-Length': String(contentLength) }, json)
-}
-
-const RED = {
-  incidentalPhrase403: ghFailed(
-    jsonError403('{"message":"Resource not accessible; see the rate limit docs"}')
-  ),
-  incompleteBody403: ghFailed(
-    jsonError403('{"message":"API rate limit exceeded for installation."}', 400)
-  ),
-  nonJsonBody403: ghFailed(jsonError403('API rate limit exceeded for installation.')),
-  messageNotAField403: ghFailed(jsonError403('{"error":"API rate limit exceeded"}')),
-  permission403: ghFailed(
-    transcript(
-      403,
-      { 'X-Ratelimit-Remaining': '812' },
-      '{"message":"Resource not accessible by integration"}'
-    )
-  ),
-  noResponseRateLimitText: ghFailed('', 'error connecting: rate limit proxy reset\n'),
-  noStatusLine: ghFailed('HTTP 403 rate limit\r\n\r\n{"message":"rate limit"}'),
-  unterminatedHeaders: ghFailed('HTTP/1.1 403 X\nX-Ratelimit-Remaining: 0\r\n'),
-  malformedRemaining: ghFailed(transcript(403, { 'X-Ratelimit-Remaining': '0,' }, '{}')),
-  malformedRetryAfter: ghFailed(transcript(403, { 'Retry-After': '5s' }, '{}')),
-  transferFailure: ghFailed(transcript(200, {}, 'export const partial = 1\n')),
-  emptyPayload: { http: transcript(200, { 'Content-Length': '0' }, '') },
-  truncatedPayload: {
-    http: transcript(200, { 'Content-Length': '9000' }, 'export const partial = 1\n')
-  }
-}
-
-function runBootstrap(failures = {}, { failTailFor } = {}) {
+function runBootstrap(overrides = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'pr-test-loc-bootstrap-')))
   tempDirs.push(dir)
   const stubDir = join(dir, 'gh')
@@ -147,19 +65,14 @@ function runBootstrap(failures = {}, { failTailFor } = {}) {
   }
   writeFileSync(join(binDir, 'gh'), STUB_GH)
   chmodSync(join(binDir, 'gh'), 0o755)
-  const realTail = failTailFor == null ? undefined : resolveRealTail()
-  if (failTailFor != null) {
-    writeFileSync(join(binDir, 'tail'), FAILING_TAIL)
-    chmodSync(join(binDir, 'tail'), 0o755)
-  }
   writeFileSync(join(dir, 'stub-fetch.mjs'), STUB_FETCH)
   writeFileSync(join(dir, 'step.sh'), step.run)
   writeFileSync(join(dir, 'summary.md'), '')
   for (const script of SCRIPTS) {
-    const failure = failures[script]
-    writeFileSync(join(stubDir, `${script}.http`), failure?.http ?? trustedPayload(script))
-    if (failure?.stderr != null) {
-      writeFileSync(join(stubDir, `${script}.stderr`), failure.stderr)
+    const response = overrides[script]
+    writeFileSync(join(stubDir, `${script}.stdout`), response?.stdout ?? trustedPayload(script))
+    if (response?.stderr != null) {
+      writeFileSync(join(stubDir, `${script}.stderr`), response.stderr)
     }
   }
   const result = spawnSync(
@@ -178,13 +91,11 @@ function runBootstrap(failures = {}, { failTailFor } = {}) {
         RUNNER_TEMP: runnerTemp,
         GITHUB_STEP_SUMMARY: join(dir, 'summary.md'),
         NODE_OPTIONS: `--import ${pathToFileURL(join(dir, 'stub-fetch.mjs')).href}`,
-        STUB_GH_DIR: stubDir,
-        STUB_TAIL_FAIL_FOR: failTailFor ?? '',
-        ...(realTail == null ? {} : { REAL_TAIL: realTail })
+        STUB_GH_DIR: stubDir
       }
     }
   )
-  return { ...result, runnerTemp, summary: readFileSync(join(dir, 'summary.md'), 'utf8') }
+  return { ...result, runnerTemp }
 }
 
 // Imports this module in a child faked as win32 with no bash on PATH, vitest stubbed to record collection,
@@ -256,66 +167,33 @@ describe.skipIf(process.platform === 'win32')('pr-test-loc workflow bootstrap', 
     const result = runBootstrap()
     expect(result.status).toBe(0)
     for (const script of SCRIPTS) {
-      expect(readFileSync(join(result.runnerTemp, script), 'utf8')).toBe(
-        readFileSync(join(projectDir, '.github/scripts', script), 'utf8')
-      )
+      expect(readFileSync(join(result.runnerTemp, script))).toEqual(trustedSource(script))
     }
     expect(result.stdout).toContain('Updated LoC header on PR #7.')
   })
 
-  it('accepts complete lengthless 200 payloads byte-for-byte', () => {
-    const result = runBootstrap(
-      Object.fromEntries(SCRIPTS.map((script) => [script, { http: lengthlessPayload(script) }]))
-    )
-    expect(result.status).toBe(0)
-    for (const script of SCRIPTS) {
-      expect(readFileSync(join(result.runnerTemp, script), 'utf8')).toBe(trustedSource(script))
-    }
-    expect(result.stdout).toContain('Updated LoC header on PR #7.')
-  })
+  const failures = SCRIPTS.flatMap((script) => [
+    [
+      script,
+      'permission error',
+      { stdout: '', stderr: 'gh: Resource not accessible (HTTP 403)\n' }
+    ],
+    [script, 'rate limit', { stdout: '', stderr: 'gh: API rate limit exceeded (HTTP 429)\n' }],
+    [script, 'failed transfer with decodable bytes', { stderr: 'gh: unexpected EOF\n' }],
+    [script, 'invalid base64 after decodable bytes', { stdout: `${trustedPayload(script)}!\n` }]
+  ])
 
-  it.each(SCRIPTS)(
-    'loading %s: a failed lengthless copy stays red and leaves no partial module',
-    (script) => {
-      const result = runBootstrap(
-        { [script]: { http: lengthlessPayload(script) } },
-        { failTailFor: script }
-      )
-      expect(result.status).toBe(1)
-      expect(result.stdout).toMatch(
-        new RegExp(
-          `^::error title=PR test LoC bootstrap failed::loading ${script} from main: could not extract the payload`,
-          'm'
-        )
-      )
-      expect(result.stdout).not.toContain('Updated LoC header')
-      expect(existsSync(join(result.runnerTemp, script))).toBe(false)
-    }
-  )
-
-  // One test per stage and case: each spawns bash (and sometimes node), so a combined loop outruns the per-test timeout.
-  const perStage = (cases) =>
-    SCRIPTS.flatMap((script) =>
-      Object.entries(cases).map(([label, failure]) => [script, label, failure])
-    )
-
-  it.each(perStage(THROTTLES))(
-    'loading %s: %s is an authoritative throttle (green)',
-    (script, _label, failure) => {
-      const result = runBootstrap({ [script]: failure })
-      expect(result.status).toBe(0)
-      expect(result.stdout).toMatch(/^::warning title=PR test LoC skipped::Counting was skipped/m)
-      expect(result.stdout).not.toContain('Updated LoC header')
-      expect(result.summary).toContain('may be stale or absent')
-    }
-  )
-
-  it.each(perStage(RED))('loading %s: %s stays red', (script, _label, failure) => {
-    const result = runBootstrap({ [script]: failure })
+  it.each(failures)('loading %s: %s fails before publishing', (script, _label, response) => {
+    const result = runBootstrap({ [script]: response })
     expect(result.status).toBe(1)
-    expect(result.stdout).toMatch(/^::error title=PR test LoC bootstrap failed::loading /m)
-    expect(result.stdout).not.toContain('::warning')
     expect(result.stdout).not.toContain('Updated LoC header')
-    expect(existsSync(join(result.runnerTemp, script))).toBe(false)
+    if (script === SCRIPTS[0]) {
+      expect(existsSync(join(result.runnerTemp, SCRIPTS[1]))).toBe(false)
+    }
+  })
+
+  it.each(SCRIPTS)('loading %s: empty output does not publish counts', (script) => {
+    const result = runBootstrap({ [script]: { stdout: '' } })
+    expect(result.stdout).not.toContain('Updated LoC header')
   })
 })

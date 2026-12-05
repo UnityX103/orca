@@ -36,7 +36,7 @@ it('ignores a retired background check after a manual check completes with updat
   const feed = vi.mocked(listSOrcaReleaseBuilds)
   feed.mockReturnValueOnce(pending.promise).mockResolvedValueOnce([offer])
   updater.setupAutoUpdater(null, { getAutomaticUpdateMode: () => mode })
-  expect(updater.getUpdateStatus().state).toBe('checking')
+  await vi.waitFor(() => expect(updater.getUpdateStatus().state).toBe('checking'))
 
   mode = 'off'
   updater.applyAutomaticUpdatesSetting()

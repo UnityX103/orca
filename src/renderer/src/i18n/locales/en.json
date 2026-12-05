@@ -27307,6 +27307,8 @@
       "macStagingTimeout": "macOS is still preparing the update. If this persists, quit and reopen Orca.",
       "sorcaLocalUpdatePending": "Cancel the pending local update before downloading the release update.",
       "sorcaMacRestartFailed": "Orca could not prepare the restart. Try installing the update again.",
+      "sorcaWindowsRunningInstances": "Orca could not install the update while another process was using this installation. Close any other Orca windows, then check for updates again.",
+      "sorcaWindowsInstallDeferred": "The Windows installer stopped. Check for updates to try again.",
       "sorcaMacRunningInstances": "Another Orca instance is using this installation.",
       "sorcaMacSigningIdentity": "Orca kept the installed app because the update could not preserve its macOS signing identity.",
       "sorcaMacStagingFailed": "Orca could not verify or stage the update.",
