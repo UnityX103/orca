@@ -102,6 +102,19 @@ export function RepositoryRecycleSection({
   }
   const idleLimit = Number(limit)
   const validLimit = /^\d+$/.test(limit) && Number.isSafeInteger(idleLimit)
+  const saveRecycleSettings = (): void => {
+    setBusy(true)
+    setError('')
+    void saveProjectWorktreeRecycleSettings(repo.id, { ...settings, idleLimit })
+      .then(() => {
+        setDraft({})
+        return readPool()
+      })
+      .catch((failure: unknown) => {
+        setError(failure instanceof Error ? failure.message : String(failure))
+      })
+      .finally(() => setBusy(false))
+  }
   const canRecycle =
     pool.available &&
     pool.enabled &&
@@ -192,13 +205,7 @@ export function RepositoryRecycleSection({
           <Button
             size="sm"
             disabled={busy || !validLimit || !pool.available || settingsReadOnly}
-            onClick={() =>
-              run(async () => {
-                await saveProjectWorktreeRecycleSettings(repo.id, { ...settings, idleLimit })
-                setDraft({})
-                await readPool()
-              })
-            }
+            onClick={saveRecycleSettings}
           >
             {t('components.settings.repository.recycle.save', 'Save settings')}
           </Button>
