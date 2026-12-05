@@ -1,287 +1,117 @@
 name: Windows Update-Survival E2E (branch build)
-
-# Build/install/update unsigned branch artifact with --expect survival; require same daemon and interactive original terminal without flashes. Feature push tests pre-default-branch workflow; run only on disposable CI (relocation post-mortem).
-
-on:
-  push:
-    branches:
-      - Jinwoo-H/windows-update-survival
-    paths:
-      - 'src/main/daemon/**'
-      - 'src/main/pty/**'
-      - 'tests/tools/win-update-e2e/**'
-      - 'config/electron-builder.config.cjs'
-      - '.github/workflows/win-update-survival-e2e.yml'
-  workflow_dispatch:
-    inputs:
-      expect:
-        description: Expected outcome profile
-        required: true
-        type: choice
-        default: survival
-        options:
-          - survival
-          - cold-restore
-      trace_installer:
-        description: Trace installer process checks in this disposable build
-        type: boolean
-        default: false
-      policy:
-        description: Execution policy inherited by harness child processes
-        type: choice
-        default: inherited
-        options:
-          - inherited
-          - Restricted
-      from_release:
-        description: Optional base release tag; blank uses this branch build
-        type: string
-        default: ''
-      scenarios:
-        description: Run the update scenario matrix instead of the single survival proof
-        type: boolean
-        default: false
-      scenarios_release:
-        description: Released base for the scenario matrix's transitional updates
-        type: string
-        default: v1.4.277
-
+run-name: '#89 Windows x64 candidate verification'
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: win-update-survival-e2e-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  survival:
-    if: ${{ !inputs.scenarios }}
-    name: update ${{ inputs.from_release || 'branch' }} to branch (${{ inputs.expect || 'survival' }}, policy=${{ inputs.policy || 'inherited' }})
+  build:
+    if: github.repository == 'UnityX103/orca' && github.ref == 'refs/heads/verify/89-windows-update'
     runs-on: windows-2022
-    timeout-minutes: 50
+    timeout-minutes: 90
     env:
-      EXPECT: ${{ inputs.expect || 'survival' }}
-
+      ORCA_BUILD_COMMIT: 33c85de5c5daca0947509ae4691ff3a5653081ef
+      ORCA_LOCAL_BUILD_VERSION: '1.4.290+build.47468141935.101'
+      ORCA_BACKGROUND_LAUNCH: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          # This job only builds and runs the harness locally; it never pushes.
+          ref: ${{ env.ORCA_BUILD_COMMIT }}
           persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - uses: ./.github/actions/setup-pnpm
+      - uses: actions/setup-node@v6
         with:
           node-version-file: package.json
-          check-latest: true
-
-      - name: Setup pnpm
-        uses: pnpm/setup@v2
-        with:
-          install: false
-
-      # Cache installer by product inputs so harness-only changes skip ~20min build; hash before native install generates artifacts.
-      - name: Cache branch installer
-        id: cache-installer
-        uses: actions/cache/restore@v4
-        with:
-          path: dist/orca-windows-setup.exe
-          key: branch-installer-${{ inputs.trace_installer && format('trace-{0}-', hashFiles('tests/tools/win-update-e2e/trace-installer-branches.mjs')) || '' }}${{ hashFiles('src/**', 'config/**', 'native/**', 'resources/**', 'mobile/**', 'patches/**', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Instrument disposable installer and uninstaller
-        if: inputs.trace_installer && steps.cache-installer.outputs.cache-hit != 'true'
-        run: node tests/tools/win-update-e2e/trace-installer-branches.mjs
-
-      # Why here: electron-builder's beforePack requires out/mobile-web, and the bundle
-      # build resolves React Native and Expo from mobile/node_modules. Gated with the
-      # build it feeds, so a cache hit does not pay for an install nothing consumes.
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/install-mobile-dependencies
-        if: steps.cache-installer.outputs.cache-hit != 'true'
-
-      - uses: ./.github/actions/prepare-windows-agent-hook
-        if: steps.cache-installer.outputs.cache-hit != 'true'
-
-      - name: Build Windows installer (unsigned)
-        if: steps.cache-installer.outputs.cache-hit != 'true'
+      - name: Build candidate with release checks
+        shell: bash
         run: |
-          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
-          pnpm run build:desktop
-          pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never
-
-      - name: Cache successfully built installer before survival verification
-        if: steps.cache-installer.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: dist/orca-windows-setup.exe
-          key: ${{ steps.cache-installer.outputs.cache-primary-key }}
-
-      # A released base also exercises its old uninstaller; default runs isolate this branch.
-      - name: Run survival harness
-        id: harness
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$ORCA_BUILD_COMMIT"
+          pnpm build:release
+          pnpm ensure:electron-runtime
+          pnpm exec electron-builder --config config/electron-builder.orca-distribution.config.cjs --win nsis --x64 --publish never
+      - name: Record package and payload identities
         shell: pwsh
-        env:
-          ORCA_E2E_DIAG_DIR: artifacts/diag
-          ORCA_BACKGROUND_LAUNCH: '1'
-          DEBUG: 'pw:browser'
-          ORCA_E2E_NSIS_TRACE: ${{ github.workspace }}\artifacts\nsis-process-trace.log
-          ORCA_E2E_PROCESS_POLICY: ${{ inputs.policy || 'inherited' }}
-          FROM_RELEASE: ${{ inputs.from_release }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          New-Item -ItemType Directory -Force artifacts | Out-Null
-          $exe = "dist/orca-windows-setup.exe"
-          if (-not (Test-Path $exe)) { throw "Installer not found at $exe" }
-          $log = "artifacts/survival-output.log"
-          $harnessArgs = @('--to', $exe, '--expect', $env:EXPECT, '--soak-seconds', '60')
-          if ($env:FROM_RELEASE) {
-            $harnessArgs += @('--from-release', $env:FROM_RELEASE)
-          } else {
-            $harnessArgs += @('--from', $exe)
+          $digests = [ordered]@{}
+          foreach ($file in @('orca-windows-setup.exe', 'win-unpacked/Orca.exe', 'win-unpacked/resources/app.asar', 'win-unpacked/resources/bin/orca.exe')) {
+            $digests[$file] = (Get-FileHash -LiteralPath "dist/$file" -Algorithm SHA256).Hash.ToLowerInvariant()
           }
-          # Only the harness and its children inherit the test policy.
-          $launch = @'
-          if (process.env.ORCA_E2E_PROCESS_POLICY === 'Restricted') {
-            process.env.PSExecutionPolicyPreference = 'Restricted'
-          }
-          console.log('Harness child process policy: ' + (process.env.PSExecutionPolicyPreference || 'inherited'))
-          process.argv.splice(1, 0, 'tests/tools/win-update-e2e/run.mjs')
-          await import('./tests/tools/win-update-e2e/run.mjs')
-          '@
-          node --input-type=module -e $launch -- @harnessArgs 2>&1 | Tee-Object -FilePath $log
-          exit $LASTEXITCODE
-
-      - name: Upload survival output
-        if: always()
-        uses: actions/upload-artifact@v7
+          @{
+            workflowSha = $env:GITHUB_SHA
+            productSha = $env:ORCA_BUILD_COMMIT
+            version = $env:ORCA_LOCAL_BUILD_VERSION
+            sha256 = $digests
+          } | ConvertTo-Json | Tee-Object -FilePath dist/identity.json
+      - uses: actions/upload-artifact@v7
         with:
-          name: win-update-survival-output
+          name: orca-89-windows-package
           path: |
-            artifacts/survival-output.log
-            artifacts/nsis-process-trace.log
-            artifacts/diag/**
+            dist/orca-windows-setup.exe
+            dist/identity.json
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 7
-          if-no-files-found: warn
+      - name: Verify packaged CLI and process boundary
+        shell: pwsh
+        run: |
+          node config/scripts/desktop-distribution/runtime-verification/smoke-packaged-cli.mjs --app-dir=dist/win-unpacked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --import tsx config/scripts/desktop-distribution/runtime-verification/smoke-windows-update-process-check.mjs
 
-  # Real installers, run silently the way electron-updater runs them; see tests/tools/win-update-e2e/scenarios.mjs.
-  scenarios:
-    if: ${{ inputs.scenarios }}
-    name: update scenario matrix (from ${{ inputs.scenarios_release }})
+  upgrade:
+    needs: build
     runs-on: windows-2022
-    timeout-minutes: 150
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline:
+          - version: '1.4.281+build.46209487391.1'
+            sha256: 9a051d9e06853ddbedf24870b99f70f3e90c3ef869b19c32bb3a342d4191f01c
+          - version: '1.4.290+build.47468141935.1'
+            sha256: 2a66350e98cf29b067638e0eeebaf7a84b2c46c0fdba2ec40901e3ef88ff1376
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      BASELINE_VERSION: ${{ matrix.baseline.version }}
+      BASELINE_SHA256: ${{ matrix.baseline.sha256 }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: orca-89-windows-package
+          path: candidate
+      - uses: ./.github/actions/setup-pnpm
+      - uses: actions/setup-node@v6
         with:
           node-version-file: package.json
-          check-latest: true
-
-      - name: Setup pnpm
-        uses: pnpm/setup@v2
-        with:
-          install: false
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - uses: ./.github/actions/install-mobile-dependencies
-
-      - uses: ./.github/actions/prepare-windows-agent-hook
-
-      # N, N+1 and N+2 are this branch at 1.4.900/901/902 (N+1/N+2 repackage N with a build marker);
-      # main-n/main-n1 are N/N+1 with main's process check; pr-trace is N with the CI-only check trace.
-      - name: Build installers (unsigned)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force installers | Out-Null
-          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
-          pnpm run build:desktop
-          pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never '-c.extraMetadata.version=1.4.900'
-          if ($LASTEXITCODE) { throw 'build failed' }
-          Copy-Item dist/orca-windows-setup.exe installers/pr-n.exe
-          $asar = 'dist/win-unpacked/resources/app.asar'
-          Copy-Item $asar "$asar.orig"
-          function Repack($version, $marker, $dest) {
-            # Each build gets its own app.asar (version stamped inside), so an update must replace it.
-            Copy-Item "$asar.orig" $asar -Force
-            if ($version -ne '1.4.900') { node tests/tools/win-update-e2e/stamp-asar.mjs $asar 1.4.900 $version; if ($LASTEXITCODE) { throw 'stamp failed' } }
-            Set-Content -NoNewline dist/win-unpacked/resources/e2e-build.txt $marker
-            # A same-version archive would otherwise be updated in place rather than rebuilt.
-            Remove-Item dist/*.nsis.7z -ErrorAction SilentlyContinue
-            pnpm exec electron-builder --config config/electron-builder.config.cjs --win --publish never --prepackaged dist/win-unpacked "-c.extraMetadata.version=$version"
-            if ($LASTEXITCODE) { throw "repack $marker failed" }
-            Copy-Item dist/orca-windows-setup.exe $dest
-            "$marker asar sha256: $((Get-FileHash $asar).Hash)"
-          }
-          Repack 1.4.901 n1 installers/pr-n1.exe
-          Repack 1.4.902 n2 installers/pr-n2.exe
-          git fetch --depth=1 origin main
-          cmd /c "git show FETCH_HEAD:config/nsis/orca-process-check.nsh > config/nsis/orca-process-check.nsh"
-          Repack 1.4.900 main installers/main-n.exe
-          Repack 1.4.901 main1 installers/main-n1.exe
-          git checkout -- config/nsis
-          node tests/tools/win-update-e2e/trace-installer-branches.mjs
-          Repack 1.4.900 trace installers/pr-trace.exe
-          git checkout -- config/nsis
-          Get-ChildItem installers | Format-Table Name, Length
-
-      - name: Download released base installer
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download the pinned public baseline
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE: ${{ inputs.scenarios_release }}
-        run: gh release download $env:RELEASE -R ${{ github.repository }} -p orca-windows-setup.exe -D installers/release
-
-      - name: Scenarios 1, 2, 5, 6, 7 (installer matrix)
-        id: matrix
-        continue-on-error: true
-        shell: pwsh
-        env:
-          ORCA_BACKGROUND_LAUNCH: '1'
+          GH_TOKEN: ${{ github.token }}
         run: |
-          New-Item -ItemType Directory -Force artifacts/scenarios | Out-Null
-          node tests/tools/win-update-e2e/scenarios.mjs --release installers/release/orca-windows-setup.exe --pr-n installers/pr-n.exe --pr-n1 installers/pr-n1.exe --pr-n2 installers/pr-n2.exe --main-n installers/main-n.exe --main-n1 installers/main-n1.exe --pr-trace installers/pr-trace.exe --out artifacts/scenarios 2>&1 | Tee-Object -FilePath artifacts/scenarios/matrix.log
+          gh release download "v$env:BASELINE_VERSION" --repo $env:GITHUB_REPOSITORY --dir baseline --pattern orca-windows-setup.exe
           exit $LASTEXITCODE
-
-      - name: Scenario 4, relocated daemon survives (released to branch)
-        id: relocated
-        continue-on-error: true
+      - name: Verify silent in-place staging and install
         shell: pwsh
-        env:
-          ORCA_E2E_DIAG_DIR: artifacts/scenarios/diag-relocated
-          ORCA_BACKGROUND_LAUNCH: '1'
         run: |
-          node tests/tools/win-update-e2e/run.mjs --from installers/release/orca-windows-setup.exe --to installers/pr-n.exe --expect survival --updated --soak-seconds 30 2>&1 | Tee-Object -FilePath artifacts/scenarios/relocated-daemon.log
-          exit $LASTEXITCODE
-
-      - name: Scenario 3, fallback daemon in the install folder is ended (released to branch)
-        id: fallback
-        continue-on-error: true
-        shell: pwsh
-        env:
-          ORCA_E2E_DIAG_DIR: artifacts/scenarios/diag-fallback
-          ORCA_BACKGROUND_LAUNCH: '1'
-        run: |
-          node tests/tools/win-update-e2e/run.mjs --from installers/release/orca-windows-setup.exe --to installers/pr-n.exe --expect cold-restore --updated --daemon-fallback --soak-seconds 30 2>&1 | Tee-Object -FilePath artifacts/scenarios/fallback-daemon.log
-          exit $LASTEXITCODE
-
-      - name: Upload scenario results
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          ./tests/tools/win-update-e2e/verify-sorca-install-89.ps1 *>&1 | Tee-Object -FilePath evidence/upgrade.log
+      - uses: actions/upload-artifact@v7
         if: always()
-        uses: actions/upload-artifact@v7
         with:
-          name: win-update-scenarios
-          path: artifacts/scenarios/**
-          retention-days: 14
+          name: orca-89-upgrade-${{ matrix.baseline.version }}
+          path: evidence/
           if-no-files-found: warn
-
-      - name: Fail if any scenario failed
-        if: steps.matrix.outcome != 'success' || steps.relocated.outcome != 'success' || steps.fallback.outcome != 'success'
-        run: exit 1
+          retention-days: 7
