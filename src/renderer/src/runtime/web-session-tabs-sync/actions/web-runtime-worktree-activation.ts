@@ -15,6 +15,7 @@ import {
 export async function activateWebRuntimeSessionWorktree(args: {
   worktreeId: string
   environmentId?: string | null
+  expectedInstanceId?: string
 }): Promise<boolean> {
   const environmentId =
     args.environmentId?.trim() ??
@@ -31,6 +32,7 @@ export async function activateWebRuntimeSessionWorktree(args: {
       method: 'worktree.activate',
       params: {
         worktree: toRuntimeWorktreeSelector(args.worktreeId),
+        ...(args.expectedInstanceId ? { expectedInstanceId: args.expectedInstanceId } : {}),
         // Why: notifyClients:false keeps navigation local when this client reaches an older host.
         notifyClients: false,
         navigation: 'caller'

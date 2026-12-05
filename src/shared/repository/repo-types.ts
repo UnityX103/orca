@@ -12,6 +12,7 @@ import type { OrcadRetainedMarker } from '../remote-runtime/orcad-lifecycle/orca
 import type { EditorFormatter } from '../editor/formatting/editor-formatter'
 import type { AgentWorkspaceTrustDecision } from '../agent-launch/permissions/agent-workspace-trust-decision'
 import type { RepoWorkspaceCleanupPolicy } from '../workspace-cleanup/workspace-cleanup-policy'
+import type { WorktreeRecycleSettings } from '../worktree/recycle/worktree-recycle-types'
 
 export type RepoKind = 'git' | 'folder'
 
@@ -107,6 +108,8 @@ export type Repo = {
   sourceControlAi?: RepoSourceControlAiOverrides
   /** Project override of the host's cleanup rules; absent inherits them. */
   workspaceCleanupPolicy?: RepoWorkspaceCleanupPolicy
+  worktreeRecycle?: WorktreeRecycleSettings
+  worktreeRecycleApprovedRuleHash?: string
   /** Transitional source for ProjectHostSetup.setupMethod while Repo remains compatibility storage. */
   projectHostSetupMethod?: RepoProjectHostSetupMethod
   /** Local row a WSL host now owns, kept for a downgrade; set only by the mover's retention pass. */

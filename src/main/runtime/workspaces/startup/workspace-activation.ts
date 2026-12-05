@@ -35,6 +35,10 @@ import { waitForTerminalComposer } from '../../terminal/wait/terminal-composer-l
 import { pasteStartupDraftInCustody } from './startup-draft-custody'
 import { worktreeRowTarget } from '../../../persistence/host-qualified-worktree-meta'
 import {
+  assertRecycleInstance,
+  recycleRequestInstance
+} from '../../../workspaces/recycle/worktree-recycle-host'
+import {
   readPtyFreshComposerHold,
   waitForFreshComposerOnPty,
   watchLaunchComposer,
@@ -58,6 +62,8 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
       notifyClients?: boolean
       clientKind?: 'mobile' | 'runtime'
       navigation?: RuntimeNavigationTarget
+      expectedInstanceId?: string
+      checkRecycleInstance?: boolean
     } = {}
   ): Promise<{
     repoId: string
@@ -73,6 +79,14 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
     const repo = this.store?.getRepo(worktree.repoId)
     if (!repo) {
       throw new Error('repo_not_found')
+    }
+    if (opts.checkRecycleInstance && this.store) {
+      assertRecycleInstance(
+        this.store,
+        worktree.id,
+        worktree.hostId ?? getRepoExecutionHostId(repo),
+        recycleRequestInstance(worktreeSelector, worktree, opts.expectedInstanceId)
+      )
     }
     // A workspace this host runs on a recipe VM (over its SSH target) wakes with its opening;
     // the wake can outlast activation, so it runs on its own and records its failure.

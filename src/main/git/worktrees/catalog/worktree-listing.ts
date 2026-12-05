@@ -8,6 +8,7 @@ import { isDefinitiveAbsence } from '../../../../shared/errors/definitive-filesy
 import { resolveGitMetadataPath } from '../../../../shared/git/metadata/git-metadata-path'
 import { parseGitdirMarkerPayload } from '../../../../shared/git/metadata/gitdir-marker-payload'
 import { isWorktreeCreatePreparation } from '../../../../shared/worktree/creation/create-preparation'
+import { isRecycledCheckoutHidden } from '../../../../shared/worktree/recycle/worktree-recycle-types'
 import { toWslExecutionSpace } from '../../../../shared/file-access/wsl-paths'
 import type { GitWorktreeInfo } from '../../../../shared/worktree/types'
 import {
@@ -36,15 +37,24 @@ import { BACKGROUND_WORKTREE_FS_CONCURRENCY } from '../../../lib/worktree-backgr
 
 const SPARSE_CHECKOUT_DETECTION_CONCURRENCY = BACKGROUND_WORKTREE_FS_CONCURRENCY
 
+export function filterVisibleWorktrees(
+  worktrees: GitWorktreeInfo[],
+  options: GitWorktreeExecOptions
+): GitWorktreeInfo[] {
+  return worktrees.filter(
+    (worktree) =>
+      !isRecycledCheckoutHidden(worktree) &&
+      (options.includeCreatePreparations || !isWorktreeCreatePreparation(worktree))
+  )
+}
+
 export async function listWorktreeGraph(
   repoPath: string,
   options: GitWorktreeExecOptions = {}
 ): Promise<GitWorktreeInfo[]> {
   try {
     const worktrees = await readTranslatedWorktreeGraph(repoPath, options)
-    return options.includeCreatePreparations
-      ? worktrees
-      : worktrees.filter((worktree) => !isWorktreeCreatePreparation(worktree))
+    return filterVisibleWorktrees(worktrees, options)
   } catch (err) {
     if (await isTrueEmptyWorktreeListing(repoPath, err)) {
       return []
@@ -60,9 +70,7 @@ export async function listWorktreesUnshared(
 ): Promise<GitWorktreeInfo[]> {
   try {
     const worktrees = await readTranslatedWorktreeGraph(repoPath, options)
-    const visibleWorktrees = options.includeCreatePreparations
-      ? worktrees
-      : worktrees.filter((worktree) => !isWorktreeCreatePreparation(worktree))
+    const visibleWorktrees = filterVisibleWorktrees(worktrees, options)
     return await annotateSparseCheckoutStatus(repoPath, visibleWorktrees, options)
   } catch (err) {
     if (await isTrueEmptyWorktreeListing(repoPath, err)) {
@@ -96,9 +104,7 @@ export async function listWorktreesStrict(
     const translatedPath = translateWorktreePath(worktree.path, repoPath, options)
     return translatedPath === worktree.path ? worktree : { ...worktree, path: translatedPath }
   })
-  const visibleWorktrees = options.includeCreatePreparations
-    ? worktrees
-    : worktrees.filter((worktree) => !isWorktreeCreatePreparation(worktree))
+  const visibleWorktrees = filterVisibleWorktrees(worktrees, options)
   return annotateSparseCheckoutStatus(repoPath, visibleWorktrees, options)
 }
 

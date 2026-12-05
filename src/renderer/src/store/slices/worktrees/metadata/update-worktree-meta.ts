@@ -208,7 +208,8 @@ export function createUpdateWorktreeMeta(
         worktreeId,
         getWorkspaceReviewPersistenceUpdates(mutationUpdates, enriched),
         executionHostId ?? existingWorktree?.hostId,
-        worktreeForUpdate?.identity?.key
+        worktreeForUpdate?.identity?.key,
+        worktreeForUpdate?.instanceId
       )
       if (deferUpdate) {
         set(buildUpdate)

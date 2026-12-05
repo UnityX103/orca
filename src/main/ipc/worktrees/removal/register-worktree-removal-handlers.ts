@@ -33,6 +33,7 @@ import {
   workspaceLifecycleKey
 } from '../../../runtime/workspaces/lifecycle/workspace-lifecycle-commands'
 import { worktreeHostIdentity } from '../../../persistence/worktree-meta-host-identity'
+import { assertRecycleInstance } from '../../../workspaces/recycle/worktree-recycle-host'
 
 export function registerWorktreeRemovalHandlers(
   context: WorktreeIpcContext,
@@ -58,6 +59,7 @@ export function registerWorktreeRemovalHandlers(
     assertWslMoveRepoWritable(store, repo)
     // Legacy callers omit hostId; the resolved repo supplies removal ownership.
     const removalHostId = getRepoExecutionHostId(repo)
+    assertRecycleInstance(store, args.worktreeId, removalHostId, args.expectedInstanceId)
     const pending = waitForPendingWorktreeRemoval(args.worktreeId, removalHostId)
     if (pending) {
       return { ...(await pending), catalogVersion: getLocalWorktreeCatalogVersion(repoId) }
@@ -97,6 +99,7 @@ export function registerWorktreeRemovalHandlers(
       )
       const executionArgs = expectedCheckout ? { ...args, expectedCheckout } : args
       const accept = async (): Promise<RemoveWorktreeResult> => {
+        assertRecycleInstance(store, args.worktreeId, removalHostId, args.expectedInstanceId)
         // Another client may acquire removal while this request waits for acceptance.
         if (waitForPendingWorktreeRemoval(args.worktreeId, removalHostId)) {
           await waitForWorktreeRemovalAcceptance(args.worktreeId, removalHostId)

@@ -1159,6 +1159,12 @@ import {
   WorktreeTeardownMissingTerminalsParams
 } from './workspaces/worktree-params'
 import { WorktreeAdoptProvisionedRoot } from './workspaces/worktree-provisioned-root-params'
+import {
+  WorktreeRecycle,
+  WorktreeRecycleEviction,
+  WorktreeRecyclePool,
+  WorktreeRecyclePoolStatus
+} from './workspaces/worktree-recycle-params'
 import { RepoIconDataUrlsParams } from '../sidebar-list/catalog/repo-icon-data-urls-contract'
 import { SidebarInputsReadParams } from '../sidebar-list/feed/sidebar-inputs-feed-contract'
 import {
@@ -2413,6 +2419,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'worktree.autoName.wait': WorktreeAutoNameWaitParams,
   'worktree.create': WorktreeCreate,
   'worktree.detectedList': WorktreeDetectedListParams,
+  'worktree.evictRecyclePool': WorktreeRecycleEviction,
   'worktree.forceDeleteBranch': WorktreeForceDeleteBranch,
   'worktree.lineageList': null,
   'worktree.list': WorktreeListParams,
@@ -2421,6 +2428,9 @@ export const RPC_PARAMS_BY_METHOD = {
   'worktree.prefetchCreateBase': WorktreePrefetchCreateBase,
   'worktree.previewNestedRemoval': WorktreePreviewNestedRemoval,
   'worktree.ps': WorktreePsParams,
+  'worktree.recycle': WorktreeRecycle,
+  'worktree.recyclePool': WorktreeRecyclePoolStatus,
+  'worktree.recycleRule': WorktreeRecyclePool,
   'worktree.releaseBotHome': WorktreeReleaseBotHome,
   'worktree.resolveCallerParent': WorktreeResolveCallerParent,
   'worktree.resolveMrBase': WorktreeResolveMrBase,

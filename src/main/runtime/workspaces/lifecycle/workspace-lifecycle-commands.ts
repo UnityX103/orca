@@ -167,16 +167,17 @@ export function queueWorkspaceDelete<T>(
   selector: string,
   hostId: string | undefined,
   requested: Partial<Record<RemovalFlag, boolean>> &
-    Pick<RemoveManagedWorktreeOptions, 'deleteBranch'> & {
+    Pick<RemoveManagedWorktreeOptions, 'deleteBranch' | 'expectedInstanceId'> & {
       approvedNestedWorktrees?: readonly NestedWorktreeRemovalApproval[]
     },
   run: (
     removal: Record<RemovalFlag, boolean> &
-      Pick<RemoveManagedWorktreeOptions, 'hostId' | 'deleteBranch'>
+      Pick<RemoveManagedWorktreeOptions, 'hostId' | 'deleteBranch' | 'expectedInstanceId'>
   ) => Promise<T>
 ): Promise<T> {
   const removal = {
     ...(requested.deleteBranch !== undefined ? { deleteBranch: requested.deleteBranch } : {}),
+    ...(requested.expectedInstanceId ? { expectedInstanceId: requested.expectedInstanceId } : {}),
     force: requested.force === true,
     runHooks: requested.runHooks === true,
     allowUnverifiedPtyStop: requested.allowUnverifiedPtyStop === true,
@@ -184,7 +185,7 @@ export function queueWorkspaceDelete<T>(
   }
   const options: LifecycleDeleteOptions = {
     // A reviewed nested delete must not share a plain delete's reply, which refuses the nesting.
-    key: `${getRuntimeWorktreeRemovalOptionsKey(removal)}${requested.approvedNestedWorktrees ? `:nested:${JSON.stringify(requested.approvedNestedWorktrees)}` : ''}`,
+    key: `${getRuntimeWorktreeRemovalOptionsKey(removal)}:${requested.expectedInstanceId ?? ''}${requested.approvedNestedWorktrees ? `:nested:${JSON.stringify(requested.approvedNestedWorktrees)}` : ''}`,
     force: removal.allowUnverifiedPtyStop,
     label: getExplicitWorktreeIdSelector(selector) ?? selector
   }
@@ -203,7 +204,8 @@ export function queueWorkspaceArchive<T>(
   runtime: LifecycleRuntime & ObservingRuntime,
   selector: string,
   hostId: string | undefined,
-  run: () => Promise<T>
+  run: () => Promise<T>,
+  expectedInstanceId?: string
 ): Promise<T> {
   return submitCheckoutDelete(runtime, selector, hostId, {
     kind: 'delete',
@@ -211,7 +213,7 @@ export function queueWorkspaceArchive<T>(
     lostContact: deleteLostContact,
     observe: observeTerminals(runtime, selector),
     delete: {
-      key: 'archive',
+      key: `archive:${expectedInstanceId ?? ''}`,
       force: false,
       label: getExplicitWorktreeIdSelector(selector) ?? selector
     }

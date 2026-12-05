@@ -23,6 +23,7 @@ import { isRemovedFolderWorkspaceInstance } from '../../../workspaces/catalog/fo
 import { resolveWorktreeMetaOwner } from '../../../persistence/host-qualified-worktree-meta'
 import { hostWorktreeTarget } from '../../../../shared/worktree/host-qualified-identity'
 import type { WorktreeIpcContext } from '../worktree-ipc-context'
+import { assertRecycleInstance } from '../../../workspaces/recycle/worktree-recycle-host'
 import {
   isWslMoveSourceHost,
   isWslMoveWorkspaceBlocked,
@@ -42,6 +43,7 @@ export function registerWorktreeMetadataHandlers(
       args: {
         worktreeId: string
         executionHostId?: string
+        expectedInstanceId?: string
         updates: Partial<WorktreeMeta> & DiffCommentBaseMutation
       }
     ) => {
@@ -84,6 +86,7 @@ export function registerWorktreeMetadataHandlers(
       if (!target) {
         return null
       }
+      assertRecycleInstance(store, target.id, target.hostId, args.expectedInstanceId)
       const meta = store.setWorktreeMeta(target, sanitizedUpdates)
       // Local optimistic state is current; notifying it would re-sort the sidebar (#209).
       if (args.updates.displayName !== undefined) {

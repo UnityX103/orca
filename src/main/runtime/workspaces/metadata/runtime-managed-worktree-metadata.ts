@@ -1,4 +1,3 @@
-import { createRepoRowExecutionHostLookup } from '../../../../shared/execution-host/worktree-execution-host-resolution'
 import type { GitPushTarget, Worktree } from '../../../../shared/worktree/types'
 import type { WorktreeMeta } from '../../../../shared/worktree/meta-types'
 import {
@@ -7,18 +6,12 @@ import {
   worktreeWorkspaceKey
 } from '../../../../shared/workspace/identity/workspace-scope'
 import { splitWorktreeId } from '../../../../shared/worktree/id'
-import type { WorktreeSortOrderUpdate } from '../../../../shared/worktree/metadata/sort-order-update'
 import { stripOrcaProvenanceMetaUpdates } from '../../../workspaces/removal/worktree-removal-safety'
 import { isRemovedFolderWorkspaceInstance } from '../../../workspaces/catalog/folder-workspace-meta-presence'
 import { worktreeRowTarget } from '../../../persistence/host-qualified-worktree-meta'
-import {
-  writeWorktreeSortOrder,
-  type WorktreeSortOrderRequest
-} from '../../../persistence/worktree-sort-order-write'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import {
   isWslMoveSourceHost,
-  isWslMoveWorkspaceBlocked,
   shouldDropWslMoveProjectUpdate,
   wslMoveProjectRefForWorkspace
 } from '../../../persistence/moving-wsl-projects/quiescence/wsl-move-scope-guard'
@@ -28,6 +21,10 @@ import { assertParentInAnotherStore } from '../lineage/cross-store-parent-store-
 import type { CrossStoreParentRef } from '../../../../shared/worktree/lineage-types'
 import { LINEAGE_PARENT_CHANGED } from '../../../../shared/worktree/lineage-parent-changed'
 import type { ResolvedWorktree } from '../catalog/runtime-worktree-path-identity'
+import {
+  assertRecycleInstance,
+  recycleRequestInstance
+} from '../../../workspaces/recycle/worktree-recycle-host'
 
 type Updates = Omit<Partial<WorktreeMeta>, 'pushTarget'> & {
   pushTarget?: GitPushTarget | null
@@ -42,6 +39,8 @@ type Updates = Omit<Partial<WorktreeMeta>, 'pushTarget'> & {
     ifParentWorkspace?: string
   }
 }
+
+type HostTarget = NonNullable<ReturnType<typeof worktreeRowTarget>>
 
 type Ports = {
   resolveWorktree: (selector: string) => Promise<ResolvedWorktree>
@@ -61,6 +60,7 @@ type Ports = {
 export async function updateRuntimeManagedWorktreeMetadata(args: {
   selector: string
   updates: Updates
+  expectedInstanceId?: string
   store: RuntimeStore
   ports: Ports
 }): Promise<Worktree> {
@@ -72,6 +72,14 @@ export async function updateRuntimeManagedWorktreeMetadata(args: {
     : undefined
   let nextParentRepoId: string | undefined
   const executionHostId = worktree.identity?.executionHostId ?? worktree.hostId
+  const assertCurrentOccupant = () =>
+    assertRecycleInstance(
+      args.store,
+      worktree.id,
+      executionHostId,
+      recycleRequestInstance(args.selector, worktree, args.expectedInstanceId)
+    )
+  assertCurrentOccupant()
   if (
     isWslMoveSourceHost(executionHostId) &&
     shouldDropWslMoveProjectUpdate(
@@ -109,6 +117,7 @@ export async function updateRuntimeManagedWorktreeMetadata(args: {
   }
   // Checked just before each write, with no await between, so nothing moves it in between.
   const assertParentUnchanged = (): void => {
+    assertCurrentOccupant()
     if (
       lineage?.ifParentWorkspace !== undefined &&
       currentParentWorkspaceKey(args.store, worktree.id) !== lineage.ifParentWorkspace
@@ -176,6 +185,7 @@ export async function updateRuntimeManagedWorktreeMetadata(args: {
     }
   }
   const metadataUpdates = stripOrcaProvenanceMetaUpdates(persisted)
+  assertCurrentOccupant()
   // Recheck removal: an earlier resolution snapshot may still contain this workspace (#22712).
   if (isRemovedFolderWorkspaceInstance(args.store, worktree.id, executionHostId)) {
     throw new Error('selector_not_found')
@@ -194,44 +204,6 @@ export async function updateRuntimeManagedWorktreeMetadata(args: {
   return args.ports.showWorktree(`id:${worktree.id}`)
 }
 
-export function persistRuntimeManagedWorktreeSortOrder(args: {
-  orderedIds: WorktreeSortOrderRequest['orderedIds']
-  hostIds?: WorktreeSortOrderRequest['hostIds']
-  store: RuntimeStore
-  invalidateResolved: () => void
-  /** `sortOrders` omitted: the repo has same-id copies, which an id-keyed patch cannot tell apart. */
-  notifyChanged: (repoId: string, sortOrders?: WorktreeSortOrderUpdate[]) => void
-}): { updated: number } {
-  const repos = createRepoRowExecutionHostLookup(args.store.getRepos())
-  // Skip moving projects but save/publish the rest; report only written orders.
-  const updates = writeWorktreeSortOrder(
-    args.store,
-    { orderedIds: args.orderedIds, hostIds: args.hostIds },
-    (worktreeId) => isWslMoveWorkspaceBlocked(args.store, worktreeId),
-    Date.now(),
-    repos
-  )
-  if (updates.length === 0) {
-    return { updated: 0 }
-  }
-  args.invalidateResolved()
-  const updatesByRepo = new Map<string, WorktreeSortOrderUpdate[]>()
-  for (const update of updates) {
-    const repoId = splitWorktreeId(update.worktreeId)?.repoId
-    if (repoId) {
-      updatesByRepo.set(repoId, [...(updatesByRepo.get(repoId) ?? []), update])
-    }
-  }
-  for (const [repoId, sortOrders] of updatesByRepo) {
-    const isTwin = repos.registrationHostsFor(repoId).size > 1
-    args.notifyChanged(repoId, isTwin ? undefined : sortOrders)
-  }
-  return { updated: updates.length }
-}
-
-type HostTarget = NonNullable<ReturnType<typeof worktreeRowTarget>>
-
-// A folder parent may live on a different host from its child; only a unique folder id is required.
 function recordFolderParent(
   store: RuntimeStore,
   target: HostTarget,

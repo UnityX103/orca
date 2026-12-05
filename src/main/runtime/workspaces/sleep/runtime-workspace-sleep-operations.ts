@@ -4,7 +4,8 @@ import type { RuntimeWorktreeTerminalSleepResult } from '../../../../shared/term
 import type {
   WorkspaceSleepNotice,
   WorkspaceSleepOutcome,
-  WorkspaceSleepRequest
+  WorkspaceSleepRequest,
+  WorkspaceSleepTarget
 } from '../../../../shared/workspace/lifecycle/workspace-sleep'
 import { WorkspaceSleepCoordinator } from './workspace-sleep-runtime'
 import type { WorkspaceChatStopAdmission } from '../../../native-chat/agent-session-wire/termination/structured-agent-session-workspace-sleep'
@@ -22,6 +23,10 @@ import {
 import { getRuntimeWorktreeRemovalOptionsKey } from '../catalog/runtime-worktree-selection'
 import { parseExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../../shared/sidebar-list/feed/sidebar-inputs-switch'
+import {
+  assertRecycleInstance,
+  recycleRequestInstance
+} from '../../../workspaces/recycle/worktree-recycle-host'
 import type {
   RecipeWorkspaceRemoval,
   RecipeWorkspaceRemoveParams
@@ -36,7 +41,10 @@ export type RecipeWorkspaceRemovalHooks = {
 
 export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRestoreStructuredAgentSessionTabsOnce {
   // Switch point: only a build where main produces the sidebar's inputs queues lifecycle commands.
-  readonly workspaceLifecycle = ORCA_SIDEBAR_INPUTS_IS_MAIN ? new WorkspaceLifecycleQueue() : null
+  readonly workspaceLifecycle =
+    ORCA_SIDEBAR_INPUTS_IS_MAIN || process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1'
+      ? new WorkspaceLifecycleQueue()
+      : null
   private recipeWorkspaceRemoval: RecipeWorkspaceRemovalHooks | null = null
 
   setRecipeWorkspaceRemoval(hooks: RecipeWorkspaceRemovalHooks): void {
@@ -108,10 +116,28 @@ export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRes
   /** `worktree.sleep` from a phone or the CLI: this host's own workspace, its chats included. */
   async sleepManagedWorktree(
     worktreeSelector: string,
-    opts: { replyOnAcceptance?: boolean; markChatsAsleep?: boolean } = {}
+    opts: {
+      replyOnAcceptance?: boolean
+      markChatsAsleep?: boolean
+      expectedInstanceId?: string
+    } = {}
   ): Promise<{ worktreeId: string } & Partial<WorkspaceSleepOutcome>> {
     const worktree = await this.resolveWorkspaceSelector(worktreeSelector)
-    return this.workspaceSleep.sleepOwnWorktree(worktree.id, opts)
+    const expectedInstanceId = recycleRequestInstance(
+      worktreeSelector,
+      worktree,
+      opts.expectedInstanceId
+    )
+    if (this.store) {
+      assertRecycleInstance(this.store, worktree.id, worktree.hostId, expectedInstanceId)
+    }
+    return this.workspaceSleep.sleepOwnWorktree(worktree.id, { ...opts, expectedInstanceId })
+  }
+
+  assertOwnWorkspaceSleepInstance(target: WorkspaceSleepTarget): void {
+    if (this.store) {
+      assertRecycleInstance(this.store, target.worktreeId, undefined, target.expectedInstanceId)
+    }
   }
 
   /** A phone's wake, queued: it waits out a sleep still running, and a delete cancels it. Never rejects. */

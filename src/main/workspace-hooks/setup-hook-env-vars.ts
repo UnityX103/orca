@@ -9,6 +9,8 @@ export type HookWorkspaceIdentity = {
   /** Names a folder workspace; a worktree's name is its directory's. */
   displayName?: string
   workspacePath?: string
+  createMode?: 'fresh' | 'reused'
+  branch?: string
 }
 
 // Path-valued keys only, so WSL and posix-shell launches translate them; names are not paths.
@@ -38,6 +40,8 @@ export function getSetupEnvVars(
     ...(identity
       ? { ORCA_WORKSPACE_ID: identity.worktreeId, ORCA_WORKTREE_ID: identity.worktreeId }
       : {}),
+    ...(identity?.createMode ? { ORCA_WORKSPACE_CREATE_MODE: identity.createMode } : {}),
+    ...(identity?.branch ? { ORCA_WORKTREE_BRANCH: identity.branch } : {}),
     // Imported Conductor scripts read these names.
     CONDUCTOR_ROOT_PATH: repo.path,
     CONDUCTOR_WORKSPACE_PATH: worktreePath,

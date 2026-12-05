@@ -20,6 +20,7 @@ export type CreateWorktreeArgsWithSystemProvenance = CreateWorktreeArgs & {
 export type RemoveWorktreeArgs = {
   worktreeId: string
   hostId?: ExecutionHostId
+  expectedInstanceId?: string
   force?: boolean
   approvedNestedWorktrees?: NestedWorktreeRemovalApproval[]
   expectedCheckout?: NestedWorktreeRemovalApproval

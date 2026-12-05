@@ -25,6 +25,7 @@ import type { WorkspaceChatStopAdmission } from '../../../native-chat/agent-sess
 export type WorkspaceSleepDeps = {
   /** The window follows: it hides the workspace's browsers and panes before any terminal stops. */
   notify: (notice: WorkspaceSleepNotice) => void
+  assertOwnInstance?: (target: WorkspaceSleepTarget) => void
   sleepOwnTerminals: (worktreeId: string) => Promise<RuntimeWorktreeTerminalSleepResult>
   callEnvironment: (environmentId: string) => RemoteWorkspaceCall
   stopOwnChats: (
@@ -193,6 +194,12 @@ export async function sleepWorkspace(
   const { worktreeId } = target
   const move = projectMovePauseId ? { projectMovePauseId } : {}
   await deps.vmWakeSettled(worktreeId)
+  if (
+    target.terminalHost.kind === 'self' ||
+    target.chatHosts.some((host) => host.kind === 'self')
+  ) {
+    deps.assertOwnInstance?.(target)
+  }
   deps.notify({ worktreeId, phase: 'started', ...move })
   let failure: string | undefined
   let vmSuspendFailure: string | undefined

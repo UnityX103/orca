@@ -37,6 +37,7 @@ All keys are optional. Script, title, command, and path values must be strings; 
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `scripts.setup`              | Nonempty script string, including a YAML block scalar (`\|`). Runs in the new worktree when setup is enabled.                                                                                         | No project setup script.                                                      |
 | `scripts.archive`            | Nonempty script string. Runs in the worktree before archive/removal when hooks are enabled.                                                                                                           | No project archive script.                                                    |
+| `scripts.recycle`            | Nonempty script string. Returns `keep` and `clean` path lists for the experimental workspace recycle operation.                                                                                       | A recycle rule must be provided in local Project Settings.                    |
 | `setupAgentStartupPolicy`    | Exactly `start-immediately` or `wait-for-setup`.                                                                                                                                                      | `start-immediately`; a local **wait** setting still takes precedence.         |
 | `issueCommand`               | Nonempty command template for linked GitHub/GitLab items in the create composer.                                                                                                                      | No project template; the composer can still supply its built-in agent prompt. |
 | `defaultTabs`                | List of mappings with optional `title`, `command`, and `color`. At least one valid field is required per entry. `color` accepts `#RGB` or `#RRGGBB`.                                                  | Normal initial terminal behavior.                                             |
@@ -68,6 +69,7 @@ The **primary checkout** is the repository folder registered in Orca. It may be 
 | Shared directory rules and their source directories   | The **primary checkout's** `orca.yaml` and filesystem.                                       |
 | Copy rules and their source files                     | The **primary checkout's** `.worktreeinclude` and filesystem.                                |
 | Archive script                                        | The **primary checkout's** `orca.yaml`, executed with the worktree as its working directory. |
+| Recycle script                                        | Local Project Settings, then the **primary checkout's** `orca.yaml`.                         |
 | Issue command                                         | The **primary checkout's** `.orca/issue-command`, then its `orca.yaml`.                      |
 
 Changing a feature branch's `.worktreeinclude` or shared-directory list does not update the primary checkout. Before creating another worktree, make sure the primary checkout has the intended rules and the ignored source paths. Setup and tab defaults instead follow the revision checked out in the new worktree. These defaults are applied during creation; they do not synchronize existing tabs or files.
@@ -95,11 +97,27 @@ The setup runner receives:
 | `ORCA_ROOT_PATH`                          | Primary checkout path.                                            |
 | `ORCA_WORKTREE_PATH`                      | New worktree path.                                                |
 | `ORCA_WORKSPACE_NAME`                     | Worktree directory basename, rather than a renamed display title. |
+| `ORCA_WORKSPACE_CREATE_MODE`              | `fresh` or `reused` for a new Git workspace.                      |
+| `ORCA_WORKTREE_BRANCH`                    | The new task's local branch name.                                 |
 | `CONDUCTOR_ROOT_PATH`, `GHOSTX_ROOT_PATH` | Compatibility aliases for `ORCA_ROOT_PATH`.                       |
 
 Paths and shell syntax differ by platform. Use `$ORCA_WORKTREE_PATH` in Bash and `%ORCA_WORKTREE_PATH%` in `.cmd` scripts. `wait-for-setup` waits for successful setup before agent startup; either the YAML or local wait setting enables it. This controls startup order, not whether setup runs.
 
 Archive hooks run before local removal; the CLI requires `--run-hooks` to enable them. A failed archive hook blocks removal unless the caller explicitly accepts that failure.
+
+### Recycle rules
+
+The experimental workspace recycle operation runs a single project rule in the primary checkout. A local script takes precedence. For a shared script, the execution host checks a separate approval against the exact current content, and **Local only** blocks the shared rule.
+
+The rule receives `ORCA_WORKSPACE_RECYCLE_PHASE=recycle`, `ORCA_WORKTREE_PATH`, `ORCA_ROOT_PATH`, `ORCA_WORKTREE_BRANCH`, `ORCA_WORKTREE_BASE_REF`, and `ORCA_WORKTREE_BASE_COMMIT`. It prints one JSON object to stdout. Send diagnostics to stderr.
+
+```json
+{ "keep": ["Library"], "clean": ["Temp", "Logs", "obj", "*.csproj"] }
+```
+
+Use exact relative paths. A `clean` rule may also contain one `*` in a top-level name. Orca verifies that the paths do not conflict with Git or overlap. Declare local files or directories in the rule before recycling a checkout that contains them. `keep` directories retain their contents in place.
+
+The project idle limit defaults to two after opt-in. A limit of zero pauses collection and reuse. Capacity changes only suggest directories for cleanup. Deleting those directories needs a separate confirmation.
 
 ### Terminal defaults and issue commands
 

@@ -1,3 +1,4 @@
+import { dirname } from 'node:path'
 import type { OnboardingAgentSurfaceCohort } from '../../../../shared/telemetry/telemetry-settings-types'
 import { Store } from '../../loading-store/store'
 import {
@@ -27,7 +28,9 @@ export async function createLiveProfileStateStore(
     workerOptions
   )
   try {
-    await authority.ready
+    const { loadRecycleJournal } =
+      await import('../../../workspaces/recycle/worktree-recycle-journal')
+    await Promise.all([authority.ready, loadRecycleJournal(dirname(options.dataFile))])
     const initialAuthorityState = initial.takeParsedState
       ? { authority, takeParsedState: () => parsed }
       : { authority, serializedState }

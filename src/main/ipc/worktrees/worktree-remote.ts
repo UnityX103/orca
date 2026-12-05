@@ -24,6 +24,7 @@ import type {
   AutomationWorkspaceProvenance,
   CliWorkspaceProvenance,
   GitPushTarget,
+  GitWorktreeInfo,
   GitStatusMetadataChangedEvent,
   Worktree,
   WorktreeHeadIdentity
@@ -177,16 +178,22 @@ import {
 } from '../../workspaces/removal/retirement/worktree-name-retirement'
 import { createRetiredNameLookup } from '../../../shared/worktree/naming/retired-name-registry'
 import { assertNoPendingWorktreeRemovalConflict } from '../../workspaces/removal/worktree-removal-table'
-import { isWorktreePathReserved } from '../../workspaces/creation/reserved-worktree-path'
 import {
   exactNameBranchConflict,
   exactNameLateCollision,
   exactNameTakenError
 } from '../../workspaces/creation/worktree-create-exact-name'
 import {
+  holdInFlightWorktreeCreate,
   openWorktreeCreatePathClaim,
   type WorktreeCreatePathClaim
 } from '../../workspaces/creation/worktree-create-in-flight'
+import {
+  createdRecycleCheckoutProof,
+  reserveHostRecycledCheckout,
+  isReservedWorktreeCreatePath
+} from '../../workspaces/recycle/worktree-recycle-host'
+import type { RecycledCheckoutClaim } from '../../workspaces/recycle/worktree-recycle-claim'
 import { isWslMoveWorktreeBlocked } from '../../persistence/moving-wsl-projects/orchestration/wsl-move-background-backoff'
 import {
   hostWorktreeTarget,
@@ -984,6 +991,7 @@ export function createLocalWorktree(
   // Always rearm consumed preparation, even if later copy, metadata or startup work fails.
   const rearm: PreparationRearmHolder = { fire: () => {} }
   const pathClaim = openWorktreeCreatePathClaim()
+  const recycle: { claim?: RecycledCheckoutClaim; release?: () => void } = {}
   return worktreeCreateGit
     .run(() =>
       performLocalWorktreeCreate(
@@ -995,14 +1003,20 @@ export function createLocalWorktree(
         timing,
         runtime,
         pathClaim,
+        recycle,
         onWorkspaceCreated
       )
     )
-    .finally(() => {
-      pathClaim.release()
-      // Finish create timing before rearm so replacement preparation is not charged to this request.
-      timing.finish()
-      rearm.fire()
+    .finally(async () => {
+      try {
+        await recycle.claim?.finish()
+      } finally {
+        recycle.release?.()
+        pathClaim.release()
+        // Finish create timing before rearm so replacement preparation is not charged to this request.
+        timing.finish()
+        rearm.fire()
+      }
     })
 }
 
@@ -1015,6 +1029,7 @@ async function performLocalWorktreeCreate(
   timing: WorktreeCreateTimingRecorder,
   runtime: OrcaRuntimeService,
   pathClaim: WorktreeCreatePathClaim,
+  recycle: { claim?: RecycledCheckoutClaim; release?: () => void },
   onWorkspaceCreated?: (worktreeId: string) => void
 ): Promise<CreateWorktreeResult> {
   // Why: no await without a ref, so the common create keeps its synchronous probe start.
@@ -1302,7 +1317,7 @@ async function performLocalWorktreeCreate(
     // Pending removals and archived workspaces still own paths Git may already have deleted.
     return (
       !existsSync(worktreePath) &&
-      !isWorktreePathReserved(store, repo, worktreePath) &&
+      !isReservedWorktreeCreatePath(store, repo, worktreePath) &&
       pathClaim.claim(worktreePath)
     )
   }
@@ -1518,6 +1533,25 @@ async function performLocalWorktreeCreate(
       await legacyFetchPromise
     })
   }
+  recycle.claim = await reserveHostRecycledCheckout({
+    store,
+    repo,
+    root: workspaceRoot,
+    options: localWorktreeGitOptions,
+    branch: branchName,
+    baseRef: remoteTrackingBase?.ref ?? baseBranch,
+    branchIntent: args.branchIntent,
+    supportedCreate: sparseDirectories.length === 0 && !checkoutExistingBranch && !args.pushTarget,
+    pathClaim
+  })
+  if (recycle.claim) {
+    worktreePath = recycle.claim.path
+    recycle.release = await holdInFlightWorktreeCreate(
+      repo.id,
+      worktreePath,
+      localWorktreeGitOptions
+    )
+  }
   // Why: the catalog watcher can publish the checkout mid-create; the renderer must not seed it a shell yet.
   emitCreateWorktreeProgress(mainWindow, 'creating', args.creationId, {
     worktreeId: composeWorktreeId(repo.id, worktreePath)
@@ -1549,9 +1583,14 @@ async function performLocalWorktreeCreate(
       ? addProjectGitOptions(existingBranchOption)
       : preparedWorktreeOptions
   let addResult: AddWorktreeResult
+  let recycledGit: GitWorktreeInfo | undefined
   try {
     addResult =
       (await timing.time('git_worktree_add', async () => {
+        if (recycle.claim) {
+          recycledGit = await recycle.claim.checkout()
+          return {}
+        }
         // Exact mode skips prepared checkouts so the final write is a non-forcing `worktree add -b`.
         if (
           sparseDirectories.length === 0 &&
@@ -1663,7 +1702,9 @@ async function performLocalWorktreeCreate(
     worktrees: gitWorktrees,
     listingComplete
   } = await timing.time('list_created_worktree', async () =>
-    resolveCreatedWorktree(repo.path, worktreePath, branchName, localWorktreeGitOptions)
+    recycledGit
+      ? { created: recycledGit, worktrees: [], listingComplete: false }
+      : resolveCreatedWorktree(repo.path, worktreePath, branchName, localWorktreeGitOptions)
   )
   if (listingComplete) {
     timing.recordWorktreeCount(gitWorktrees.length)
@@ -1676,9 +1717,15 @@ async function performLocalWorktreeCreate(
   const now = Date.now()
   // Review head SHA/ref seeds creation; Source Control comparison uses the review target branch.
   const metadataBaseRef = args.compareBaseRef ?? remoteTrackingBase?.ref ?? baseBranch
+  const recycleCheckoutProof = await createdRecycleCheckoutProof(
+    repo,
+    localWorktreeGitOptions,
+    created.path
+  )
   const metaUpdates: Partial<WorktreeMeta> = {
     // Path IDs can be reused after external deletion; rotate instance identity to reject stale lineage.
-    instanceId: randomUUID(),
+    instanceId: recycle.claim?.instanceId ?? randomUUID(),
+    ...(recycleCheckoutProof ? { recycleCheckoutProof } : {}),
     ...(args.comment ? { comment: args.comment } : {}),
     ...(store.getProjectHostSetups
       ? getProjectHostSetupWorktreeMeta(store.getProjectHostSetups(), repo)
@@ -1743,6 +1790,10 @@ async function performLocalWorktreeCreate(
     const meta = store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), metaUpdates)
     return { worktree: mergeWorktree(repo.id, created, meta) }
   })
+  if (recycle.claim) {
+    await recycle.claim.publish(() => store.flushPendingOrThrowAsync())
+    recycle.release?.()
+  }
   onWorkspaceCreated?.(worktreeId)
   const {
     lineage: worktreeLineage,
@@ -1846,7 +1897,8 @@ async function performLocalWorktreeCreate(
           setupScript,
           localWorktreeGitOptionArgs[0],
           resolveSetupRunnerShell(settings),
-          createdYamlHooks?.setupAgentStartupPolicy
+          createdYamlHooks?.setupAgentStartupPolicy,
+          { worktreeId, branch: branchName, createMode: recycle.claim ? 'reused' : 'fresh' }
         )
       } catch (error) {
         console.error(`[hooks] Failed to prepare setup runner for ${worktreePath}:`, error)
@@ -1895,6 +1947,7 @@ async function performLocalWorktreeCreate(
     .filter((warning): warning is string => Boolean(warning))
     .reduce<string | undefined>(appendWorktreeCreateWarning, undefined)
   return {
+    ...(recycle.claim ? { reusedFromPool: true } : {}),
     worktree: {
       ...worktree,
       workspaceLineage,

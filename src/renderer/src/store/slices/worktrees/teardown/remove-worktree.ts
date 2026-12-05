@@ -124,6 +124,7 @@ export function createRemoveWorktree(
         removalResult = await dispatchWorktreeRemoval({
           worktreeId,
           hostId,
+          expectedInstanceId: worktreeBeforeRemoval?.instanceId,
           force: policy.force,
           skipArchive,
           get,

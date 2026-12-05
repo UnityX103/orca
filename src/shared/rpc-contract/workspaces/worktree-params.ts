@@ -27,6 +27,7 @@ export * from './worktree-query-params'
 
 export const WorktreeSet = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: OptionalString,
     // Empty clears to branch/folder fallback; OptionalString would drop remote clears and restore the old name.
     displayName: OptionalPlainString,
     firstAgentMessageRenameError: z.null().optional(),
@@ -103,6 +104,7 @@ export const WorktreeSet = lazyZodSchema(() =>
 
 export const WorktreeRemove = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: OptionalString,
     // Omission retains legacy/UI metadata policy; explicit CLI intent overrides it.
     deleteBranch: OptionalBoolean,
     hostId: OptionalExecutionHostId,
@@ -129,6 +131,7 @@ export const WorktreeRemove = lazyZodSchema(() =>
 /** Archive: delete the checkout, keep the branch and the workspace. Not exposed to users yet. */
 export const WorktreeArchive = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: OptionalString,
     hostId: OptionalExecutionHostId
   })
 )
@@ -136,6 +139,7 @@ export const WorktreeArchive = lazyZodSchema(() =>
 /** Restore an archived workspace; `worktree` is its `id:` selector, since Git no longer lists it. */
 export const WorktreeRestore = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: OptionalString,
     hostId: OptionalExecutionHostId,
     setupDecision: z.enum(['run', 'skip', 'inherit']).optional()
   })

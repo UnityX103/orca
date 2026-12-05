@@ -102,6 +102,8 @@ export class RepoUpdatePersistenceOperations {
         | 'editorFormatter'
         | 'worktreeBaseRef'
         | 'worktreeBasePath'
+        | 'worktreeRecycle'
+        | 'worktreeRecycleApprovedRuleHash'
         | 'kind'
         | 'folderUpgradeGitRootPath'
         | 'executionHostId'

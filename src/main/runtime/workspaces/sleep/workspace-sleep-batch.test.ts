@@ -60,6 +60,7 @@ async function coordinator(opts: { ownsVm?: boolean } = {}) {
       return { id: selector.slice(3), repoId: 'repo-1' }
     },
     listTerminals: async () => [],
+    assertOwnWorkspaceSleepInstance: () => {},
     sleepTerminalsForWorktree: async (selector) => {
       log.push(`stop ${selector.slice(3)}`)
       return { ...stopped, postStopVerified: true }

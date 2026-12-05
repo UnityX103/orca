@@ -34,6 +34,7 @@ import { runApprovedSetupOnWebHost } from './web-approved-setup'
 import { emitWebWorkspaceSleep } from './web-workspace-sleep-notices'
 import { translate } from '@/i18n/i18n'
 import { webWorktreeAutoNameCalls } from './web-worktree-auto-name-calls'
+import { webWorktreeRecycleCalls } from './web-worktree-recycle-calls'
 import type { WorkspaceSleepOutcome } from '../../../../../shared/workspace/lifecycle/workspace-sleep'
 
 // Past the host's two-minute chat stop, so a slow stop answers rather than timing out.
@@ -41,6 +42,7 @@ const WEB_WORKSPACE_SLEEP_TIMEOUT_MS = 150_000
 
 export function createWorktreesApi(): NonNullable<Partial<PreloadApi>['worktrees']> {
   return {
+    ...webWorktreeRecycleCalls,
     // Older hosts return method_not_found; empty retired names preserve suggestions without blocking create.
     listRetiredNames: async ({ repoId }) => {
       try {
@@ -165,7 +167,7 @@ export function createWorktreesApi(): NonNullable<Partial<PreloadApi>['worktrees
     // Each workspace sleeps on the paired host, which runs its terminals, chats and VM.
     sleep: async ({ targets, markChatsAsleep }) =>
       Promise.all(
-        targets.map(async ({ worktreeId }) => {
+        targets.map(async ({ worktreeId, expectedInstanceId }) => {
           emitWebWorkspaceSleep({ worktreeId, phase: 'started' })
           const ended = (slept: boolean): void =>
             emitWebWorkspaceSleep({
@@ -180,6 +182,7 @@ export function createWorktreesApi(): NonNullable<Partial<PreloadApi>['worktrees
               'worktree.sleep',
               {
                 worktree: toRuntimeWorktreeSelector(worktreeId),
+                ...(expectedInstanceId ? { expectedInstanceId } : {}),
                 markChatsAsleep: markChatsAsleep === true
               },
               // Why: the host stops the workspace's chats too, which can take up to two minutes.
@@ -214,7 +217,7 @@ export function createWorktreesApi(): NonNullable<Partial<PreloadApi>['worktrees
         expectedHead,
         ...(hostId ? { hostId } : {})
       }),
-    updateMeta: async ({ worktreeId, updates }) => {
+    updateMeta: async ({ worktreeId, updates, expectedInstanceId }) => {
       if (updates.linkedItems !== undefined) {
         await assertAttachmentWriteSupported(updates)
       }
@@ -233,6 +236,7 @@ export function createWorktreesApi(): NonNullable<Partial<PreloadApi>['worktrees
           : updates
       const owned = await callRuntimeResultWithOwner<{ worktree: Worktree }>('worktree.set', {
         worktree: toRuntimeWorktreeSelector(worktreeId),
+        ...(expectedInstanceId ? { expectedInstanceId } : {}),
         ...rpcUpdates
       })
       return withRuntimeWorktreeOwner(owned.result.worktree, owned.hostId)

@@ -23192,6 +23192,28 @@
           "keywordCleanup": "清理",
           "keywordDelete": "删除",
           "keywordMerged": "已合并"
+        },
+        "recycle": {
+          "action": "回收工作区",
+          "confirm": "运行项目规则并清理清单中的文件。当前分支和声明保留的缓存会保留。",
+          "delete": "删除选中的目录？",
+          "deleteAction": "删除目录",
+          "deleteDetail": "删除选中的检出目录及其缓存。任务分支会保留。",
+          "description": "在本宿主的空闲检出目录中保留指定缓存。领取目录时创建新的工作区和分支。",
+          "enabled": "复用空闲工作区",
+          "estimatePending": "正在估算目录大小…",
+          "estimateSize": "目录大小估算 · {{size}}",
+          "estimateUnavailable": "无法估算目录大小。",
+          "limit": "空闲上限（0 暂停回收和领取）",
+          "missingRule": "请先配置回收规则脚本。",
+          "newest": "创建最晚的目录",
+          "oldest": "创建最早的目录",
+          "order": "超限时优先删除",
+          "review": "检查选中的目录",
+          "save": "保存设置",
+          "script": "本地回收脚本",
+          "scriptDetail": "向标准输出写入包含 keep 和 clean 路径清单的 JSON 对象。留空时读取 orca.yaml 的 scripts.recycle。",
+          "title": "工作区回收"
         }
       },
       "bitbucket": {
@@ -25933,6 +25955,9 @@
       "reason": {
         "submodulesNoForce": "此工作区包含子模块。"
       }
+    },
+    "recycle": {
+      "reused": "已复用工作区目录"
     }
   },
   "mediaPreview": {

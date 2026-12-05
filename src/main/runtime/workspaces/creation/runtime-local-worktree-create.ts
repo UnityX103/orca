@@ -40,6 +40,7 @@ import {
   type WorktreeCreatePathClaim
 } from '../../../workspaces/creation/worktree-create-in-flight'
 import { resolveRuntimeSetupDecision } from './runtime-local-worktree-setup'
+import { reserveHostRecycledCheckout } from '../../../workspaces/recycle/worktree-recycle-host'
 import { WorktreeCreateSetupChoiceRefusedError } from './worktree-create-setup-choice-refusal'
 import type { PreparationRearmHolder } from '../../../workspaces/creation/preparation/worktree-create-preparation'
 import {
@@ -181,21 +182,41 @@ async function performRuntimeLocalWorktreeCreate<T>(
       pathClaim
     })
   )
-  const releaseInFlightHold = await holdInFlightWorktreeCreate(
-    repo.id,
-    candidate.worktreePath,
-    worktreeGitOptions
-  )
+  const workspaceRoot = computeWorkspaceRoot(repo.path, pathSettings)
+  const eligibleRecycle =
+    !request.sparseCheckout && !candidate.checkoutExistingBranch && !request.pushTarget
+  if (eligibleRecycle && repo.worktreeRecycle?.enabled) {
+    await baseRefRefresh.finish()
+  }
+  const recycle = await reserveHostRecycledCheckout({
+    store,
+    repo,
+    root: workspaceRoot,
+    options: worktreeGitOptions,
+    branch: candidate.branchName,
+    baseRef: base.remoteTrackingBase?.ref ?? base.baseBranch,
+    branchIntent: request.branchIntent,
+    supportedCreate: eligibleRecycle,
+    pathClaim
+  })
+  const worktreePath = recycle?.path ?? candidate.worktreePath
+  let releaseInFlightHold: (() => void) | undefined
   try {
+    releaseInFlightHold = await holdInFlightWorktreeCreate(
+      repo.id,
+      worktreePath,
+      worktreeGitOptions
+    )
     const git = await createRuntimeLocalGitWorktree({
       request,
       repo,
       store,
       settings,
       base,
-      workspaceRoot: computeWorkspaceRoot(repo.path, pathSettings),
+      workspaceRoot,
       branchName: candidate.branchName,
-      worktreePath: candidate.worktreePath,
+      worktreePath,
+      recycle,
       effectiveSanitizedName: candidate.effectiveSanitizedName,
       checkoutExistingBranch: candidate.checkoutExistingBranch,
       localWorktreeGitOptions: worktreeGitOptions,
@@ -221,20 +242,26 @@ async function performRuntimeLocalWorktreeCreate<T>(
       effectiveSanitizedName: candidate.effectiveSanitizedName,
       effectiveCreatedWithAgent: args.createdWithAgent,
       localWorktreeGitOptions: worktreeGitOptions,
+      recycle,
       onMetadataPersisted: (worktree) => {
-        releaseInFlightHold()
+        releaseInFlightHold?.()
         return args.onWorktreeMetadataPersisted(worktree)
       },
       timing: args.timing
     })
     return {
       ...materialized,
-      worktreePath: candidate.worktreePath,
+      worktreePath,
+      reusedFromPool: Boolean(recycle),
       created: git.created,
       addResult: git.addResult,
       ...(base.baseFallback ? { baseFallback: base.baseFallback } : {})
     }
   } finally {
-    releaseInFlightHold()
+    try {
+      await recycle?.finish()
+    } finally {
+      releaseInFlightHold?.()
+    }
   }
 }

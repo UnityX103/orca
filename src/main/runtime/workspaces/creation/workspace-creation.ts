@@ -205,6 +205,11 @@ export abstract class OrcaRuntimeWithCreateManagedWorktree extends OrcaRuntimeWi
       worktreePath,
       settings: createSettings,
       runtimeTarget: this.getLocalGitExecutionOptionArgs(repo)[0],
+      identity: {
+        worktreeId: worktree.id,
+        branch: worktree.branch.replace(/^refs\/heads\//, ''),
+        createMode: localCreate.reusedFromPool ? 'reused' : 'fresh'
+      },
       shouldUseSetupRunner: this.canUseSetupRunner(effectiveStartup),
       warning:
         [includeCopyWarning, addResult.upstreamWarning].filter(Boolean).join(' ') || undefined
@@ -252,6 +257,7 @@ export abstract class OrcaRuntimeWithCreateManagedWorktree extends OrcaRuntimeWi
       ...createdWorktreeLifecycleIdentity(worktree)
     })
     return {
+      ...(localCreate.reusedFromPool ? { reusedFromPool: true } : {}),
       worktree: {
         ...worktree,
         parentWorktreeId: lineage?.parentWorktreeId ?? null,

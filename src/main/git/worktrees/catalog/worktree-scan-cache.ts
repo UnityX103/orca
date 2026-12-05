@@ -4,9 +4,12 @@ import {
   throwIfSignalAborted,
   waitForPromiseWithSignal
 } from '../../../../shared/concurrency/abort-signal-reason'
-import { isWorktreeCreatePreparation } from '../../../../shared/worktree/creation/create-preparation'
 import type { GitWorktreeInfo } from '../../../../shared/worktree/types'
-import { annotateSparseCheckoutStatus, isTrueEmptyWorktreeListing } from './worktree-listing'
+import {
+  annotateSparseCheckoutStatus,
+  filterVisibleWorktrees,
+  isTrueEmptyWorktreeListing
+} from './worktree-listing'
 import { canonicalWorktreePath } from './worktree-path-comparison'
 import type { GitWorktreeExecOptions } from '../worktree-operation-options'
 import { WORKTREE_LIST_TIMEOUT_MS } from '../worktree-operation-options'
@@ -115,15 +118,6 @@ function readSharedRawWorktreeGraph(
     scan = created
   }
   return options.signal ? waitForPromiseWithSignal(scan, options.signal) : scan
-}
-
-function filterVisibleWorktrees(
-  worktrees: GitWorktreeInfo[],
-  options: GitWorktreeExecOptions
-): GitWorktreeInfo[] {
-  return options.includeCreatePreparations
-    ? worktrees
-    : worktrees.filter((worktree) => !isWorktreeCreatePreparation(worktree))
 }
 
 /** Git failures return []; matching callers coalesce, while different cancellation scopes stay isolated. */

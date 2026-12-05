@@ -96,6 +96,7 @@ export type WorktreeMeta = {
   pushTarget?: GitPushTarget
   /** Explicit marker stamped when Orca creates the worktree. */
   orcaCreatedAt?: number
+  recycleCheckoutProof?: { directoryIdentity: string; marker: string }
   orcaCreationSource?: 'desktop' | 'runtime' | 'cli' | 'ssh'
   /** Workspace layout active when Orca created the worktree. */
   orcaCreationWorkspaceLayout?: OrcaWorkspaceLayout

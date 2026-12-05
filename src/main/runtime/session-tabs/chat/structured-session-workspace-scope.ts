@@ -23,6 +23,7 @@ import type { RuntimeWorkspaceSelectors } from '../../workspaces/workspace-selec
 import type { Repo } from '../../../../shared/repository/repo-types'
 import { getStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { NotificationAttentionAcknowledgement } from '../../../../shared/notifications/notification-settings-types'
+import { requiresRecycledWorkspaceInstance } from '../../../workspaces/recycle/worktree-recycle-host'
 
 export abstract class StructuredSessionWorkspaceScope extends OrcaRuntimeWithStructuredSessionAccountHome {
   protected abstract resolveFolderWorkspaceSelector(
@@ -85,13 +86,18 @@ export abstract class StructuredSessionWorkspaceScope extends OrcaRuntimeWithStr
     // `folder` denotes here — it describes how Orca manages the place, not whether git is in it.
     const folderWorkspace =
       folderScope?.type === 'folder' || isFloatingWorkspaceId(target.worktree.id)
-    return this.structuredAgentSessionLocationOf({
+    const location = this.structuredAgentSessionLocationOf({
       repo: routing.kind === 'resolved' ? routing.repo : null,
       executionHostId: target.executionHostId,
       workspaceId: target.worktree.id,
       workspacePath: target.worktree.path,
       folderWorkspace
     })
+    return this.store &&
+      target.worktree.instanceId &&
+      requiresRecycledWorkspaceInstance(this.store, target.worktree.id, target.executionHostId)
+      ? { ...location, workspaceInstanceId: target.worktree.instanceId }
+      : location
   }
 
   /** Where a workspace created in this repo will run its chats, before that workspace exists:

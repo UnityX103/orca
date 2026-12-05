@@ -19,6 +19,7 @@ export type WorkspaceSleepHost = { kind: 'self' } | { kind: 'environment'; envir
 /** A workspace and the terminal/chat hosts resolved by its window. */
 export type WorkspaceSleepTarget = {
   worktreeId: string
+  expectedInstanceId?: string
   terminalHost: WorkspaceSleepHost
   /** Every host whose chats this workspace may run; none for a directly dialed SSH place. */
   chatHosts: WorkspaceSleepHost[]

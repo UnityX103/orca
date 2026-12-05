@@ -24717,6 +24717,28 @@
           "keywordCleanup": "cleanup",
           "keywordDelete": "delete",
           "keywordMerged": "merged"
+        },
+        "recycle": {
+          "action": "Recycle workspace",
+          "title": "Workspace recycling",
+          "description": "Keep selected caches in idle checkouts on this host. Reusing a checkout starts a new workspace and branch.",
+          "enabled": "Reuse idle worktrees",
+          "limit": "Idle limit (0 pauses recycling)",
+          "order": "Delete first when over the limit",
+          "oldest": "Oldest directory",
+          "newest": "Newest directory",
+          "script": "Local recycle script",
+          "scriptDetail": "Print a JSON object with keep and clean path lists. Leave blank to read scripts.recycle from orca.yaml.",
+          "save": "Save settings",
+          "missingRule": "Configure a recycle script first.",
+          "review": "Review selected directories",
+          "confirm": "Run the project rule and delete the files it lists. The current branch and declared caches stay on disk.",
+          "delete": "Delete selected directories?",
+          "deleteDetail": "This removes the selected checkouts and their caches. Their task branches are kept.",
+          "estimatePending": "Estimating directory size…",
+          "estimateSize": "Estimated directory size · {{size}}",
+          "estimateUnavailable": "Directory size estimate unavailable.",
+          "deleteAction": "Delete directories"
         }
       },
       "bitbucket": {
@@ -26801,6 +26823,9 @@
       "reason": {
         "submodulesNoForce": "This workspace has submodules."
       }
+    },
+    "recycle": {
+      "reused": "Workspace directory reused"
     }
   },
   "projectBoard": {

@@ -23,6 +23,7 @@ const ORCA_CREATION_SOURCES = new Set<NonNullable<WorktreeMeta['orcaCreationSour
 ])
 const ORCA_OWNED_PROVENANCE_META_KEYS = [
   'orcaCreatedAt',
+  'recycleCheckoutProof',
   'orcaCreationSource',
   'orcaCreationWorkspaceLayout',
   'automationProvenance',

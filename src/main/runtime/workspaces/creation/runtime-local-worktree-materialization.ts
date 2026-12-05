@@ -23,6 +23,8 @@ import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import { attributedSparsePresetId } from '../../../ipc/repos/sparse-preset-attribution'
 import type { WorktreeCreateTimingRecorder } from '../../../workspaces/creation/worktree-create-timing'
 import { hostWorktreeTargetForRepo } from '../../../persistence/host-qualified-worktree-meta'
+import type { RecycledCheckoutClaim } from '../../../workspaces/recycle/worktree-recycle-claim'
+import { createdRecycleCheckoutProof } from '../../../workspaces/recycle/worktree-recycle-host'
 
 export async function materializeRuntimeLocalWorktree<T>(args: {
   request: RuntimeManagedWorktreeCreateArgs
@@ -42,6 +44,7 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   effectiveSanitizedName: string
   effectiveCreatedWithAgent?: TuiAgent
   localWorktreeGitOptions: LocalGitExecOptions
+  recycle?: RecycledCheckoutClaim
   onMetadataPersisted: (worktree: Worktree) => T
   timing: WorktreeCreateTimingRecorder
 }): Promise<{ worktree: Worktree; metadataResult: T; includeCopyWarning?: string }> {
@@ -74,9 +77,15 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
     displayNameKind,
     { requestedName: effectiveRequestedName, sanitizedName: effectiveSanitizedName }
   )
+  const recycleCheckoutProof = await createdRecycleCheckoutProof(
+    repo,
+    localWorktreeGitOptions,
+    created.path
+  )
   const meta = timing.timeSync('persist_metadata', () =>
     store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), {
-      instanceId: randomUUID(),
+      instanceId: args.recycle?.instanceId ?? randomUUID(),
+      ...(recycleCheckoutProof ? { recycleCheckoutProof } : {}),
       ...getProjectHostSetupWorktreeMeta(store.getProjectHostSetups?.() ?? [], repo),
       lastActivityAt: now,
       createdAt: now,
@@ -145,6 +154,14 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   const worktree = {
     ...mergeWorktree(repo.id, created, meta),
     hostId: meta.hostId ?? getRepoExecutionHostId(repo)
+  }
+  if (args.recycle) {
+    await args.recycle.publish(async () => {
+      if (!store.flushPendingOrThrowAsync) {
+        throw new Error('Cannot publish the recycled workspace without durable metadata.')
+      }
+      await store.flushPendingOrThrowAsync()
+    })
   }
   const metadataResult = args.onMetadataPersisted(worktree)
   const { includeCopyWarning } = await materializeWorktreeContentPaths(
