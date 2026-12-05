@@ -9,6 +9,9 @@ export const UPDATER_FAILURE_COPY = {
   sorcaMacStagingFailed: 'Orca could not verify or stage the update.',
   sorcaMacRunningInstances: 'Another Orca instance is using this installation.',
   sorcaMacRestartFailed: 'Orca could not prepare the restart. Try installing the update again.',
+  sorcaWindowsRunningInstances:
+    'Orca could not install the update while another process was using this installation. Close any other Orca windows, then check for updates again.',
+  sorcaWindowsInstallDeferred: 'The Windows installer stopped. Check for updates to try again.',
   sorcaLocalUpdatePending: 'Cancel the pending local update before downloading the release update.',
   sorcaReleaseDateUnavailable:
     'The release has no usable publication date. Orca will check again before applying your update delay.',

@@ -189,6 +189,9 @@ jobs:
           assert.equal(metadata.productName ?? metadata.name, 'orca', 'The packaged default must match the Orca profile')
           assert.equal(metadata.name, 'orca', 'NSIS must reuse the original Orca program directory')
           NODE
+      - name: Verify Windows deferred update process isolation
+        if: matrix.platform == 'windows'
+        run: node --import tsx config/scripts/desktop-distribution/runtime-verification/smoke-windows-update-process-check.mjs
       - name: 验证 Windows 静默原址升级与旧版数据保留
         if: matrix.platform == 'windows'
         shell: pwsh
