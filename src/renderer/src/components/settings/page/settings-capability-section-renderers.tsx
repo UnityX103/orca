@@ -15,6 +15,28 @@ import { wslHostDistroForTarget } from '@/runtime/provider-accounts/ownership/ws
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { getSettingsHostServerName, type SettingsRenderContext } from './settings-render-context'
+import {
+  CUSTOM_EXTENSIONS_PANE,
+  getCustomExtensionsCopy
+} from '../custom-extensions/custom-extensions-search'
+import { CustomExtensionsSettingsPane } from '../custom-extensions/CustomExtensionsSettingsPane'
+
+export function renderCustomExtensionsSettingsSection(
+  { model, navigation, view }: SettingsRenderContext,
+  t: Translate
+): React.JSX.Element {
+  return (
+    <SettingsSection
+      id={CUSTOM_EXTENSIONS_PANE}
+      {...getCustomExtensionsCopy(t)}
+      searchEntries={navigation.getSectionSearchEntries(CUSTOM_EXTENSIONS_PANE)}
+    >
+      {view.isSectionMounted(CUSTOM_EXTENSIONS_PANE) ? (
+        <CustomExtensionsSettingsPane repos={model.repos} />
+      ) : null}
+    </SettingsSection>
+  )
+}
 
 export function renderAgentsSettingsSection(
   context: SettingsRenderContext,

@@ -8,7 +8,10 @@ import {
 } from '../../../shared/execution-host/execution-host'
 import { isFolderRepo } from '../../../shared/repository/repo-kind'
 import { isWslUncPath } from '../../../shared/file-access/wsl-paths'
-import { worktreeRecycleSettings } from '../../../shared/worktree/recycle/worktree-recycle-types'
+import {
+  worktreeRecycleSettings,
+  type WorktreeRecycleAvailability
+} from '../../../shared/worktree/recycle/worktree-recycle-types'
 import type { GitWorktreeExecOptions } from '../../git/worktrees/worktree-operation-options'
 import type { WorktreeCreatePathClaim } from '../creation/worktree-create-in-flight'
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
@@ -22,15 +25,35 @@ import { assertHostRecyclePathUnused } from './worktree-recycle-occupancy'
 import type { WorktreeMeta } from '../../../shared/worktree/meta-types'
 import { isWorktreePathMissing } from '../removal/worktree-removal-safety'
 
+export function nativeRecycleHostGate(
+  repo: Repo,
+  options: GitWorktreeExecOptions
+): WorktreeRecycleAvailability['hostGate'] {
+  if (
+    (process.platform !== 'win32' && process.platform !== 'darwin') ||
+    getRepoExecutionHostId(repo) !== LOCAL_EXECUTION_HOST_ID ||
+    isFolderRepo(repo) ||
+    options.wslDistro ||
+    isWslUncPath(repo.path)
+  ) {
+    return 'unsupported'
+  }
+  return process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1' ? 'enabled' : 'disabled'
+}
+
 export function nativeRecycleHostAvailable(repo: Repo, options: GitWorktreeExecOptions): boolean {
-  return (
-    process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1' &&
-    (process.platform === 'win32' || process.platform === 'darwin') &&
-    getRepoExecutionHostId(repo) === LOCAL_EXECUTION_HOST_ID &&
-    !isFolderRepo(repo) &&
-    !options.wslDistro &&
-    !isWslUncPath(repo.path)
-  )
+  return nativeRecycleHostGate(repo, options) === 'enabled'
+}
+
+export function describeRecycleAvailability({
+  repo,
+  hostGate
+}: {
+  repo: Repo
+  hostGate: WorktreeRecycleAvailability['hostGate']
+}): WorktreeRecycleAvailability {
+  const { enabled, idleLimit } = worktreeRecycleSettings(repo.worktreeRecycle)
+  return { hostGate, projectEnabled: enabled, idleLimit }
 }
 
 function eligibleRecycleRepo(repo: Repo, options: GitWorktreeExecOptions, root: string): boolean {

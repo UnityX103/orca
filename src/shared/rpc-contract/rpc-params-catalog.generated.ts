@@ -2455,6 +2455,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'worktree.ps': WorktreePsParams,
   'worktree.reconcileRecyclePool': WorktreeRecycleRecovery,
   'worktree.recycle': WorktreeRecycle,
+  'worktree.recycleAvailability': WorktreeRecyclePool,
   'worktree.recyclePool': WorktreeRecyclePoolStatus,
   'worktree.recycleRule': WorktreeRecyclePool,
   'worktree.releaseBotHome': WorktreeReleaseBotHome,

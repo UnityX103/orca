@@ -3,9 +3,13 @@ import { useAppStore } from '@/store'
 import type { WorktreeApi } from '../../../../../../preload/api/workspaces/worktree-api'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { hostWorktreeTarget } from '../../../../../../shared/worktree/host-qualified-identity'
-import type { WorktreePoolSelection } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
+import type {
+  WorktreePoolSelection,
+  WorktreeRecycleSettings
+} from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 
 type RecycleActions = {
+  readAvailability: () => ReturnType<WorktreeApi['recycleAvailability']>
   readPool: (estimate?: WorktreePoolSelection[]) => ReturnType<WorktreeApi['recyclePool']>
   readRule: () => ReturnType<WorktreeApi['recycleRule']>
   approveRule: (hash: string) => ReturnType<WorktreeApi['approveRecycleRule']>
@@ -26,6 +30,16 @@ export function purgeRecycledWorkspaceState(
   }
 }
 
+export async function saveProjectWorktreeRecycleSettings(
+  repoId: string,
+  settings: WorktreeRecycleSettings
+): Promise<void> {
+  await window.api.worktrees.recycleSettings(repoId, settings)
+  const { fetchRepos, awaitLocalRepoCatalogSettlement } = useAppStore.getState()
+  await fetchRepos({ runtimeEnvironmentId: null })
+  await awaitLocalRepoCatalogSettlement()
+}
+
 export function projectWorktreeRecycleActions(
   repoId: string,
   environmentId?: string
@@ -33,6 +47,7 @@ export function projectWorktreeRecycleActions(
   const local = window.api.worktrees
   if (!environmentId) {
     return {
+      readAvailability: () => local.recycleAvailability(repoId),
       readPool: (estimate) => local.recyclePool(repoId, estimate),
       readRule: () => local.recycleRule(repoId),
       approveRule: (hash) => local.approveRecycleRule(repoId, hash),
@@ -43,6 +58,7 @@ export function projectWorktreeRecycleActions(
   }
   const target = { kind: 'environment' as const, environmentId }
   return {
+    readAvailability: () => callRuntimeRpc(target, 'worktree.recycleAvailability', { repoId }),
     readPool: (estimate) => callRuntimeRpc(target, 'worktree.recyclePool', { repoId, estimate }),
     readRule: () => callRuntimeRpc(target, 'worktree.recycleRule', { repoId }),
     approveRule: (hash) => callRuntimeRpc(target, 'worktree.approveRecycleRule', { repoId, hash }),

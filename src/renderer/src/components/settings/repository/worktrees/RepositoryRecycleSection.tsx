@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../../shared/execution-host/execution-host'
 import {
   worktreeRecycleSettings,
-  type WorktreePoolView,
-  type WorktreePoolSelection,
-  type WorktreeRecycleRuleSource
+  type WorktreeRecycleRuleSource,
+  type WorktreeRecycleSettings
 } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 import { useActiveWorktree } from '@/store/workspaces/selection/use-selected-worktree'
 import { useTranslate } from '@/i18n/use-translate'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { Button } from '../../../ui/button'
 import { Checkbox } from '../../../ui/checkbox'
 import {
@@ -32,10 +32,16 @@ import {
 } from './RepositoryRecycleCleanupDialog'
 import {
   projectWorktreeRecycleActions,
-  purgeRecycledWorkspaceState
+  purgeRecycledWorkspaceState,
+  saveProjectWorktreeRecycleSettings
 } from './project-worktree-recycle-actions'
 import type { SettingsSearchEntry } from '../../search/settings-search'
 import type { RepositoryRecycleHost } from './repository-recycle-settings'
+import {
+  RepositoryRecycleNotice,
+  UnavailableRepositoryRecycleGroup
+} from './RecycleHostInstructions'
+import { useRepositoryRecyclePool } from './use-repository-recycle-pool'
 
 export function RepositoryRecycleSection({
   repo,
@@ -45,7 +51,7 @@ export function RepositoryRecycleSection({
   repo: Repo
   host: RepositoryRecycleHost
   searchEntry: SettingsSearchEntry
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const t = useTranslate()
   const active = useActiveWorktree()
   const hostId = host.id
@@ -54,48 +60,35 @@ export function RepositoryRecycleSection({
     () => projectWorktreeRecycleActions(repo.id, environmentId),
     [repo.id, environmentId]
   )
-  const [settings, setSettings] = useState(() => worktreeRecycleSettings(repo.worktreeRecycle))
-  const [limit, setLimit] = useState(() => String(settings.idleLimit))
-  const [pool, setPool] = useState<WorktreePoolView>()
-  const [selected, setSelected] = useState<WorktreePoolSelection[]>([])
+  const settingsReadOnly = Boolean(environmentId) || isWebClientLocation()
+  const persisted = worktreeRecycleSettings(repo.worktreeRecycle)
+  const [draft, setDraft] = useState<
+    Partial<Omit<WorktreeRecycleSettings, 'idleLimit'> & { limit: string }>
+  >({})
+  const { limit, ...settings } = {
+    ...persisted,
+    limit: String(persisted.idleLimit),
+    ...(settingsReadOnly ? {} : draft)
+  }
+  const { pool, selected, setSelected, readPool, readFailed } = useRepositoryRecyclePool(
+    repo.id,
+    actions,
+    persisted,
+    host.kind === 'local'
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [rule, setRule] = useState<WorktreeRecycleRuleSource>()
   const [target, setTarget] = useState<{ worktreeId: string; expectedInstanceId: string }>()
   const [confirmCleanup, setConfirmCleanup] = useState<RecycleCleanupConfirmation>()
 
-  const readPool = async (): Promise<void> => {
-    const view = await actions.readPool()
-    setPool(view)
-    setSelected(view.suggested)
-  }
-  useEffect(() => {
-    let subscribed = true
-    const reload = () => {
-      void actions
-        .readPool()
-        .then((view) => {
-          if (subscribed) {
-            setPool(view)
-            setSelected(view.suggested)
-          }
-        })
-        .catch(() => {})
-    }
-    reload()
-    const unsubscribe = window.api.worktrees.onChanged(({ repoId }) => {
-      if (repoId === repo.id) {
-        reload()
-      }
-    })
-    return () => {
-      subscribed = false
-      unsubscribe()
-    }
-  }, [repo.id, actions])
-
   if (!pool?.available && !pool?.directories.length) {
-    return null
+    return (
+      <UnavailableRepositoryRecycleGroup
+        entry={searchEntry}
+        state={readFailed ? 'unknown' : pool ? 'unavailable' : 'checking'}
+      />
+    )
   }
 
   const run = (action: () => Promise<void>): void => {
@@ -109,6 +102,19 @@ export function RepositoryRecycleSection({
   }
   const idleLimit = Number(limit)
   const validLimit = /^\d+$/.test(limit) && Number.isSafeInteger(idleLimit)
+  const saveRecycleSettings = (): void => {
+    setBusy(true)
+    setError('')
+    void saveProjectWorktreeRecycleSettings(repo.id, { ...settings, idleLimit })
+      .then(() => {
+        setDraft({})
+        return readPool()
+      })
+      .catch((failure: unknown) => {
+        setError(failure instanceof Error ? failure.message : String(failure))
+      })
+      .finally(() => setBusy(false))
+  }
   const canRecycle =
     pool.available &&
     pool.enabled &&
@@ -118,13 +124,13 @@ export function RepositoryRecycleSection({
     !active.isArchived &&
     Boolean(active.instanceId)
   const label = t('components.settings.repository.recycle.action', 'Recycle workspace')
-  const settingsReadOnly = Boolean(environmentId)
   return (
     <SettingsGroup
       id={searchEntry.targetSectionId}
       title={searchEntry.title}
       description={searchEntry.description}
     >
+      <RepositoryRecycleNotice available={pool.available} readOnly={settingsReadOnly} />
       <div data-settings-row="" className="space-y-3 py-3">
         <div className="flex items-center justify-between gap-3">
           <Label htmlFor="repo-recycle-enabled">
@@ -134,7 +140,7 @@ export function RepositoryRecycleSection({
             id="repo-recycle-enabled"
             checked={settings.enabled}
             disabled={busy || !pool.available || settingsReadOnly}
-            onCheckedChange={(enabled) => setSettings({ ...settings, enabled })}
+            onCheckedChange={(enabled) => setDraft({ ...draft, enabled })}
           />
         </div>
         <div className="flex items-center justify-between gap-3">
@@ -150,7 +156,7 @@ export function RepositoryRecycleSection({
             aria-invalid={!validLimit}
             className="w-24"
             disabled={busy || !pool.available || settingsReadOnly}
-            onChange={(event) => setLimit(event.currentTarget.value)}
+            onChange={(event) => setDraft({ ...draft, limit: event.currentTarget.value })}
           />
         </div>
         <div className="flex items-center justify-between gap-3">
@@ -161,7 +167,7 @@ export function RepositoryRecycleSection({
             value={settings.cleanupOrder}
             disabled={busy || !pool.available || settingsReadOnly}
             onValueChange={(value) =>
-              setSettings({ ...settings, cleanupOrder: value === 'newest' ? 'newest' : 'oldest' })
+              setDraft({ ...draft, cleanupOrder: value === 'newest' ? 'newest' : 'oldest' })
             }
           >
             <SelectTrigger id="repo-recycle-order" size="sm">
@@ -192,25 +198,14 @@ export function RepositoryRecycleSection({
             variant="code"
             value={settings.ruleScript}
             disabled={busy || !pool.available || settingsReadOnly}
-            onChange={(event) =>
-              setSettings({ ...settings, ruleScript: event.currentTarget.value })
-            }
+            onChange={(event) => setDraft({ ...draft, ruleScript: event.currentTarget.value })}
           />
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
             disabled={busy || !validLimit || !pool.available || settingsReadOnly}
-            onClick={() =>
-              run(async () => {
-                const view = await window.api.worktrees.recycleSettings(repo.id, {
-                  ...settings,
-                  idleLimit
-                })
-                setPool(view)
-                setSelected(view.suggested)
-              })
-            }
+            onClick={saveRecycleSettings}
           >
             {t('components.settings.repository.recycle.save', 'Save settings')}
           </Button>
@@ -275,8 +270,9 @@ export function RepositoryRecycleSection({
                   disabled={busy}
                   onClick={() =>
                     run(async () => {
-                      await actions.reconcile({ id: row.id, generation: row.generation })
-                      await readPool()
+                      await actions
+                        .reconcile({ id: row.id, generation: row.generation })
+                        .finally(readPool)
                     })
                   }
                 >
@@ -289,7 +285,7 @@ export function RepositoryRecycleSection({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || selected.length !== pool.excess}
+              disabled={busy || !pool.available || selected.length !== pool.excess}
               onClick={() => {
                 const confirmation = {
                   preview: pool.preview,

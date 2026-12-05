@@ -13,6 +13,9 @@ export function registerWorktreeRecycleHandlers(
   { runtime, mainWindow }: WorktreeIpcContext,
   ipc: IpcHandleRegistrar
 ): void {
+  ipc.handle('worktrees:recycleAvailability', (_event, repoId: string) =>
+    runtime.getWorktreeRecycleAvailability(repoId)
+  )
   ipc.handle(
     'worktrees:recyclePool',
     (_event, repoId: string, estimate?: WorktreePoolSelection[]) =>

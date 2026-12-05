@@ -25,6 +25,7 @@ const WORKTREE_CREATE_CHANNELS = [
 ] as const
 const WORKTREE_PREFETCH_CHANNELS = ['worktrees:prefetchCreateBase'] as const
 const WORKTREE_RECYCLE_CHANNELS = [
+  'worktrees:recycleAvailability',
   'worktrees:recyclePool',
   'worktrees:recycleSettings',
   'worktrees:recycleRule',

@@ -18,7 +18,11 @@ export const INTEGRATION_SETTING_TARGET_IDS = {
   linear: LINEAR_INTEGRATION_SECTION_ID
 } as const
 
-export const getIntegrationsPaneSearchEntries = createLocalizedCatalog(() => [
+export function canShowCnbSettings(isWebClient: boolean): boolean {
+  return !isWebClient && Boolean(globalThis.window?.api?.cnb)
+}
+
+const getAllIntegrationsPaneSearchEntries = createLocalizedCatalog(() => [
   {
     targetSectionId: INTEGRATION_SETTING_TARGET_IDS.cnb,
     title: translate('cnb.integration.searchTitle', 'CNB integration'),
@@ -258,3 +262,9 @@ export const getIntegrationsPaneSearchEntries = createLocalizedCatalog(() => [
     ]
   }
 ])
+
+export function getIntegrationsPaneSearchEntries(includeCnb: boolean) {
+  return getAllIntegrationsPaneSearchEntries().filter(
+    (entry) => includeCnb || entry.targetSectionId !== INTEGRATION_SETTING_TARGET_IDS.cnb
+  )
+}

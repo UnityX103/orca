@@ -25,6 +25,12 @@ export const WORKTREE_RECYCLE_METHODS = [
       })
   }),
   defineMethod({
+    name: 'worktree.recycleAvailability',
+    permission: 'workspace',
+    params: WorktreeRecyclePool,
+    handler: (params, { runtime }) => runtime.getWorktreeRecycleAvailability(params.repoId)
+  }),
+  defineMethod({
     name: 'worktree.recyclePool',
     permission: 'workspace',
     params: WorktreeRecyclePoolStatus,

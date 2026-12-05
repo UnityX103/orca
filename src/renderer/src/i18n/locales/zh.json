@@ -37,6 +37,41 @@
     "refreshingDetails": "正在刷新检查详情…"
   },
   "settings": {
+    "customExtensions": {
+      "title": "自定义拓展",
+      "description": "Orca 自用版提供的额外功能。",
+      "cnb": {
+        "title": "CNB 任务与拉取请求",
+        "description": "连接 CNB 后可浏览议题、管理拉取请求和查看构建状态。"
+      },
+      "stash": {
+        "title": "暂存聊天草稿",
+        "description": "在原生聊天中暂存和恢复未发送的草稿。可自定义「暂存或恢复提示词」快捷键。",
+        "keywordStash": "暂存",
+        "keywordDraft": "草稿"
+      },
+      "recycle": {
+        "hostInstructions": "对于原生 Windows 或 macOS 上的 Git 项目，在项目执行宿主用于启动 Orca 或 Orca 服务的环境中设置 <code>ORCA_EXPERIMENTAL_WORKTREE_RECYCLE=1</code>，然后重启相应进程。",
+        "noProjects": "添加 Git 项目后，可在这里查看工作区回收设置。",
+        "project": "项目检出",
+        "connectedHost": "已连接的宿主",
+        "sshHost": "SSH",
+        "thisComputer": "本机",
+        "folder": "当前为文件夹项目。工作区回收仅支持 Git 项目。",
+        "unroutable": "此项目的执行宿主不支持工作区回收。",
+        "enabled": "已启用",
+        "disabled": "未启用",
+        "unknown": "无法确认状态",
+        "checking": "正在检查状态…",
+        "unsupported": "此项目检出不受支持",
+        "paused": "已启用，空闲上限为 0，已暂停复用",
+        "hostGate": "执行宿主实验开关",
+        "openProject": "打开项目回收设置",
+        "readOnly": "如需更改项目回收设置，请在执行宿主上打开 Orca。",
+        "projectSettings": "设置空闲上限、淘汰顺序和回收规则。",
+        "controlsUnavailable": "此项目在所属执行宿主上的回收控件不可用。"
+      }
+    },
     "chat": {
       "permissionsAgentsLink": "设置 → 智能体",
       "permissionsTitle": "新聊天的权限",
