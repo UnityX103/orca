@@ -42,6 +42,7 @@ export const ResumeProviderSessionParam = lazyZodSchema(() =>
 export const TerminalCreateParams = lazyZodSchema(() =>
   z.object({
     worktree: OptionalString,
+    expectedInstanceId: OptionalString,
     // Not closed with the worker that created it; older hosts drop it and close none.
     keepOpen: z.literal(true).optional(),
     clientMutationId: z.string().min(1).max(128).optional(),
@@ -90,7 +91,8 @@ export const TerminalCreateParams = lazyZodSchema(() =>
 
 export const TerminalStop = lazyZodSchema(() =>
   z.object({
-    worktree: requiredString('Missing worktree selector')
+    worktree: requiredString('Missing worktree selector'),
+    expectedInstanceId: OptionalString
   })
 )
 

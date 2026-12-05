@@ -34,23 +34,36 @@ export async function createLiveProfileStateStore(
     const initialAuthorityState = initial.takeParsedState
       ? { authority, takeParsedState: () => parsed }
       : { authority, serializedState }
-    return {
-      ...prepared,
-      store: new Store({
-        dataFile: options.dataFile,
-        storageAuthority: options.storageAuthority,
-        initializeHomeWorkspace: options.initializeHomeWorkspace,
-        assignOnboardingAgentSurfaceCohort:
-          prepared.classification === 'neither'
-            ? options.assignOnboardingAgentSurfaceCohort
-            : undefined,
-        profileStateAuthority: authority,
-        initialAuthorityState: {
-          ...initialAuthorityState,
-          unboundPaneAliases: initial.unboundPaneAliases
-        }
-      })
+    const store = new Store({
+      dataFile: options.dataFile,
+      storageAuthority: options.storageAuthority,
+      initializeHomeWorkspace: options.initializeHomeWorkspace,
+      assignOnboardingAgentSurfaceCohort:
+        prepared.classification === 'neither'
+          ? options.assignOnboardingAgentSurfaceCohort
+          : undefined,
+      profileStateAuthority: authority,
+      initialAuthorityState: {
+        ...initialAuthorityState,
+        unboundPaneAliases: initial.unboundPaneAliases
+      }
+    })
+    if (
+      process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1' &&
+      (process.platform === 'win32' || process.platform === 'darwin')
+    ) {
+      const [{ recoverRecycleTransactions }, { recycleInstanceReader }] = await Promise.all([
+        import('../../../workspaces/recycle/worktree-recycle-recovery'),
+        import('../../../workspaces/recycle/worktree-recycle-host')
+      ])
+      await recoverRecycleTransactions(
+        store.getProfileStorageDirectory(),
+        recycleInstanceReader(store)
+      ).catch((error: unknown) =>
+        console.warn('[worktree-recycle] Could not recover the pool journal', error)
+      )
     }
+    return { ...prepared, store }
   } catch (error) {
     try {
       await authority.close()

@@ -118,6 +118,7 @@ export function useFileDeletion({
               connectionId: operationRoute.connectionId,
               expectedExecutionHostId: operationRoute.expectedExecutionHostId,
               expectedSshTargetId: operationRoute.expectedSshTargetId,
+              expectedInstanceId: operationRoute.expectedInstanceId,
               expectedSshConnectionGeneration: operationRoute.expectedSshConnectionGeneration
             }
 

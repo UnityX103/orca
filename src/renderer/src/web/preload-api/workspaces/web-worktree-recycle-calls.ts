@@ -3,9 +3,7 @@ import { callRuntimeResult } from '../../runtime/client/web-runtime-calls'
 import { invalidateRuntimeWorktreeCaches } from '../../runtime/client/web-runtime-session'
 
 function hostSettingsOnly(): Promise<never> {
-  return Promise.reject(
-    new Error('Change the recycle settings and approve rules on the execution host.')
-  )
+  return Promise.reject(new Error('Change the recycle settings on the execution host.'))
 }
 
 export const webWorktreeRecycleCalls: Pick<
@@ -14,6 +12,7 @@ export const webWorktreeRecycleCalls: Pick<
   | 'recycleSettings'
   | 'recycleRule'
   | 'approveRecycleRule'
+  | 'reconcileRecyclePool'
   | 'recycle'
   | 'evictRecyclePool'
 > = {
@@ -21,7 +20,10 @@ export const webWorktreeRecycleCalls: Pick<
     callRuntimeResult('worktree.recyclePool', { repoId, estimate }),
   recycleRule: (repoId) => callRuntimeResult('worktree.recycleRule', { repoId }),
   recycleSettings: hostSettingsOnly,
-  approveRecycleRule: hostSettingsOnly,
+  approveRecycleRule: (repoId, hash) =>
+    callRuntimeResult('worktree.approveRecycleRule', { repoId, hash }),
+  reconcileRecyclePool: (repoId, selection) =>
+    callRuntimeResult('worktree.reconcileRecyclePool', { repoId, selection }),
   recycle: async (request) => {
     const result = await callRuntimeResult<Awaited<ReturnType<WorktreeApi['recycle']>>>(
       'worktree.recycle',

@@ -1,7 +1,10 @@
 import { runProcess } from '@orca/process-host'
 import { isOrcaYamlFieldWithinLimit } from '../../../shared/workspace-setup/orca-yaml-file-limit'
 import type { Repo } from '../../../shared/repository/repo-types'
-import type { WorktreeRecycleRuleSource } from '../../../shared/worktree/recycle/worktree-recycle-types'
+import type {
+  WorktreeRecycleRuleSource,
+  WorktreeRecycleSettings
+} from '../../../shared/worktree/recycle/worktree-recycle-types'
 import { hashOrcaHookTrustContent } from '../../workspace-hooks/created-worktree-setup-trust'
 import { loadHooksAsync } from '../../workspace-hooks/hooks'
 import {
@@ -15,6 +18,18 @@ import { promptGuardShellEnv } from '../../git/command-runner/git-environment/gi
 import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseRecycleManifest, type RecycleManifest } from './worktree-recycle-path-rules'
+
+export function validateRecycleSettings(settings: WorktreeRecycleSettings): void {
+  if (
+    !Number.isSafeInteger(settings.idleLimit) ||
+    settings.idleLimit < 0 ||
+    !isOrcaYamlFieldWithinLimit(settings.ruleScript)
+  ) {
+    throw new Error(
+      'The idle limit must be a non-negative integer and the recycle script must fit the script size limit.'
+    )
+  }
+}
 
 export async function resolveRecycleRule(repo: Repo): Promise<WorktreeRecycleRuleSource | null> {
   const local = repo.worktreeRecycle?.ruleScript?.trim()
@@ -44,7 +59,11 @@ export async function runRecycleRule(args: {
   if (!rule) {
     throw new Error('Configure a recycle script for this project first.')
   }
-  if (rule.source === 'yaml' && rule.hash !== args.approvedRuleHash) {
+  if (
+    rule.source === 'yaml' &&
+    (rule.hash !== args.repo.worktreeRecycleApprovedRuleHash ||
+      (args.approvedRuleHash !== undefined && rule.hash !== args.approvedRuleHash))
+  ) {
     throw new Error('The current shared recycle script requires its own content approval.')
   }
 

@@ -22,6 +22,7 @@ import {
 } from './workspace-cleanup-bot-orchestration'
 import type { WorkspaceCleanupWorkspace } from './workspace-cleanup-run-evidence'
 import type { BotAutomationIndex } from './workspace-cleanup-bot-holds'
+import { assertRecycleInstance } from '../recycle/worktree-recycle-host'
 
 export function describeRemovalError(error: unknown): string {
   return errorMessage(error).split(/\r?\n/)[0] || 'Removal failed.'
@@ -57,8 +58,10 @@ export async function deleteCheckedWorkspace(args: {
   const selector = `id:${worktreeId}`
   // Cleanup only collects checkouts owned by this execution host.
   const hostId = executionHostId ?? LOCAL_EXECUTION_HOST_ID
+  const expectedInstanceId = workspace.ref.worktreeInstanceId
   const run = async (): Promise<RemovalOutcome> => {
     assertCleanupRunning(signal)
+    assertRecycleInstance(store, worktreeId, hostId, expectedInstanceId)
     const readOrchestration = () =>
       readBotOrchestrationSnapshot({
         getOrchestrationDb: () => runtime.getExistingOrchestrationDb(),
@@ -124,12 +127,16 @@ export async function deleteCheckedWorkspace(args: {
       throw new WorkspaceCleanupHold('bot-workspace-shared')
     }
     if (recheck.action === 'archive') {
-      const archived = await runtime.archiveManagedWorktree(selector, { hostId })
+      const archived = await runtime.archiveManagedWorktree(selector, {
+        hostId,
+        expectedInstanceId
+      })
       return { outcome: 'archived', reason: recheck.reason, branchKept: archived.branch }
     }
     // Never forced: Git's own dirty-checkout refusal stays the last guard.
     const result = await runtime.removeManagedWorktree(selector, {
       hostId,
+      expectedInstanceId,
       waitForBackgroundRemoval: true
     })
     if (result.replacementCheckoutAtPath) {
@@ -153,7 +160,11 @@ export async function deleteCheckedWorkspace(args: {
         lostContact: deleteLostContact,
         observe: observeTerminals(runtime, selector),
         // A manual removal must not join a cleanup that can be vetoed.
-        delete: { key: `cleanup:${recheck.action}`, force: false, label: worktreeId }
+        delete: {
+          key: `cleanup:${recheck.action}:${expectedInstanceId ?? ''}`,
+          force: false,
+          label: worktreeId
+        }
       }
     )
   } catch (error) {

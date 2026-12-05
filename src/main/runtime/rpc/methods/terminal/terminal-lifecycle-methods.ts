@@ -41,6 +41,8 @@ export const TERMINAL_LIFECYCLE_METHODS = [
     params: TerminalCreateParams,
     handler: async (params, context) => {
       const { runtime, pairedDeviceId, clientId, clientKind } = context
+      const { worktree, expectedInstanceId } = params
+      await runtime.assertTerminalWorkspaceInstance?.(worktree, expectedInstanceId)
       // Paired viewers create in the background; only caller-local session-tab navigation may select it, never the host renderer.
       const pairedViewer = clientKind !== undefined
       const focus = pairedViewer ? false : params.focus === true
@@ -86,44 +88,49 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         params.worktree,
         params.clientMutationId,
         params.reconcileExisting === true,
-        (canonicalWorktreeSelector, preAllocatedHandle) =>
-          runtime.createTerminal(canonicalWorktreeSelector, {
-            // A CLI command (typed or an agent's) or a window's create is the user's act.
-            wslUserAct: true,
-            command: params.command,
-            terminalImageViewerSupported: terminalImageViewerSupported(context),
-            ...(params.shell ? { shellOverride: params.shell } : {}),
-            startupCommandDelivery: params.startupCommandDelivery,
-            env: params.env,
-            envToDelete: params.envToDelete,
-            ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
-            ...(params.resumeProviderSession
-              ? { resumeProviderSession: params.resumeProviderSession }
-              : {}),
-            ...(params.resumeOrigin ? { resumeOrigin: params.resumeOrigin } : {}),
-            ...(params.launchToken ? { launchToken: params.launchToken } : {}),
-            ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
-            ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {}),
-            ...(params.terminalKittyKeyboardProtocol === true
-              ? { terminalKittyKeyboardProtocol: true }
-              : {}),
-            ...(params.terminalColorQueryReplies
-              ? {
-                  terminalColorQueryReplies: params.terminalColorQueryReplies,
-                  terminalViewAttributes: params.terminalViewAttributes
-                }
-              : {}),
-            title: params.title,
-            focus,
-            activate,
-            presentation,
-            tabId: params.tabId,
-            leafId: params.leafId,
-            ...(params.spawnIntent ? { spawnIntent: params.spawnIntent } : {}),
-            // A paired window starts its mounted panes here, activation spawns included, and can't tell them apart.
-            ...(clientKind === 'runtime' ? { reopensPane: true as const } : {}),
-            ...(preAllocatedHandle ? { preAllocatedHandle } : {})
-          }),
+        (canonicalWorktreeSelector, preAllocatedHandle) => {
+          const create = () =>
+            runtime.createTerminal(canonicalWorktreeSelector, {
+              // A CLI command (typed or an agent's) or a window's create is the user's act.
+              wslUserAct: true,
+              command: params.command,
+              terminalImageViewerSupported: terminalImageViewerSupported(context),
+              ...(params.shell ? { shellOverride: params.shell } : {}),
+              startupCommandDelivery: params.startupCommandDelivery,
+              env: params.env,
+              envToDelete: params.envToDelete,
+              ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
+              ...(params.resumeProviderSession
+                ? { resumeProviderSession: params.resumeProviderSession }
+                : {}),
+              ...(params.resumeOrigin ? { resumeOrigin: params.resumeOrigin } : {}),
+              ...(params.launchToken ? { launchToken: params.launchToken } : {}),
+              ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
+              ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {}),
+              ...(params.terminalKittyKeyboardProtocol === true
+                ? { terminalKittyKeyboardProtocol: true }
+                : {}),
+              ...(params.terminalColorQueryReplies
+                ? {
+                    terminalColorQueryReplies: params.terminalColorQueryReplies,
+                    terminalViewAttributes: params.terminalViewAttributes
+                  }
+                : {}),
+              title: params.title,
+              focus,
+              activate,
+              presentation,
+              tabId: params.tabId,
+              leafId: params.leafId,
+              ...(params.spawnIntent ? { spawnIntent: params.spawnIntent } : {}),
+              // A paired window starts its mounted panes here, activation spawns included, and can't tell them apart.
+              ...(clientKind === 'runtime' ? { reopensPane: true as const } : {}),
+              ...(preAllocatedHandle ? { preAllocatedHandle } : {})
+            })
+          return runtime.runWorkspaceInstanceAction
+            ? runtime.runWorkspaceInstanceAction(params.worktree, params.expectedInstanceId, create)
+            : create()
+        },
         { wslUserAct: true }
       )
       // Switch point. A CLI start is work in the workspace; a window or phone tab is a person opening one.

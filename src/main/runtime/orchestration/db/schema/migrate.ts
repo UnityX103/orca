@@ -63,6 +63,9 @@ export function migrate(this: OrchestrationDb): void {
     migrateV50.call(this, current)
     migrateV51.call(this, current)
     migrateV52.call(this, current)
+    if (!this.hasColumn('worker_terminal_resources', 'workspace_instance_id')) {
+      this.db.exec('ALTER TABLE worker_terminal_resources ADD COLUMN workspace_instance_id TEXT')
+    }
     this.createMailboxDeliveryIndexesIfPossible()
     // Recreate derived objects after table rebuilds; existing views would prevent RENAME.
     this.db.exec(DERIVED_DELIVERY_SCHEMA_SQL)

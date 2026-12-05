@@ -34,3 +34,11 @@ export const WorktreeRecycleEviction = lazyZodSchema(() =>
     selected: z.array(recyclePoolSelection()).min(1).max(1000)
   })
 )
+
+export const WorktreeRecycleRecovery = lazyZodSchema(() =>
+  WorktreeRecyclePool.extend({ selection: recyclePoolSelection() })
+)
+
+export const WorktreeRecycleApproval = lazyZodSchema(() =>
+  WorktreeRecyclePool.extend({ hash: z.string().regex(/^[0-9a-f]{64}$/) })
+)

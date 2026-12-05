@@ -991,6 +991,7 @@ export function createLocalWorktree(
   // Always rearm consumed preparation, even if later copy, metadata or startup work fails.
   const rearm: PreparationRearmHolder = { fire: () => {} }
   const pathClaim = openWorktreeCreatePathClaim()
+  const poolPathClaim = openWorktreeCreatePathClaim()
   const recycle: { claim?: RecycledCheckoutClaim; release?: () => void } = {}
   return worktreeCreateGit
     .run(() =>
@@ -1003,6 +1004,7 @@ export function createLocalWorktree(
         timing,
         runtime,
         pathClaim,
+        poolPathClaim,
         recycle,
         onWorkspaceCreated
       )
@@ -1012,6 +1014,7 @@ export function createLocalWorktree(
         await recycle.claim?.finish()
       } finally {
         recycle.release?.()
+        poolPathClaim.release()
         pathClaim.release()
         // Finish create timing before rearm so replacement preparation is not charged to this request.
         timing.finish()
@@ -1029,6 +1032,7 @@ async function performLocalWorktreeCreate(
   timing: WorktreeCreateTimingRecorder,
   runtime: OrcaRuntimeService,
   pathClaim: WorktreeCreatePathClaim,
+  poolPathClaim: WorktreeCreatePathClaim,
   recycle: { claim?: RecycledCheckoutClaim; release?: () => void },
   onWorkspaceCreated?: (worktreeId: string) => void
 ): Promise<CreateWorktreeResult> {
@@ -1501,12 +1505,6 @@ async function performLocalWorktreeCreate(
     )
   }
 
-  assertAttachableParentWorkspace(
-    store,
-    args.parentWorkspace,
-    worktreeWorkspaceKey(`${repo.id}::${worktreePath}`)
-  )
-
   if (remoteTrackingRefresh) {
     await timing.time('refresh_base_ref', async () => {
       const result = await remoteTrackingRefresh.promise
@@ -1542,8 +1540,15 @@ async function performLocalWorktreeCreate(
     baseRef: remoteTrackingBase?.ref ?? baseBranch,
     branchIntent: args.branchIntent,
     supportedCreate: sparseDirectories.length === 0 && !checkoutExistingBranch && !args.pushTarget,
-    pathClaim
+    pathClaim: poolPathClaim,
+    acceptsPath: (path) =>
+      args.parentWorkspace !== worktreeWorkspaceKey(composeWorktreeId(repo.id, path))
   })
+  assertAttachableParentWorkspace(
+    store,
+    args.parentWorkspace,
+    worktreeWorkspaceKey(composeWorktreeId(repo.id, recycle.claim?.path ?? worktreePath))
+  )
   if (recycle.claim) {
     worktreePath = recycle.claim.path
     recycle.release = await holdInFlightWorktreeCreate(

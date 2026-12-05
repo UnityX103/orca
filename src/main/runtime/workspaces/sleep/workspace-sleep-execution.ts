@@ -93,7 +93,8 @@ async function sleepTerminals(deps: WorkspaceSleepDeps, target: WorkspaceSleepTa
   if (host.kind === 'environment') {
     const handles = await requestRemoteWorktreeSleep(
       deps.callEnvironment(host.environmentId),
-      target.worktreeId
+      target.worktreeId,
+      target.expectedInstanceId
     )
     return handles.map((handle) => toRemoteRuntimePtyId(handle, host.environmentId))
   }
@@ -108,22 +109,27 @@ async function sleepTerminals(deps: WorkspaceSleepDeps, target: WorkspaceSleepTa
 async function stopEnvironmentChats(
   call: RemoteWorkspaceCall,
   workspaceId: string,
-  markAsleep: boolean
+  markAsleep: boolean,
+  expectedInstanceId?: string
 ): Promise<unknown> {
+  const target = { workspaceId, ...(expectedInstanceId ? { expectedInstanceId } : {}) }
   if (markAsleep) {
     try {
       return await call(
         'agentSession.sleepWorkspace',
-        { workspaceId, markAsleep: true },
+        { ...target, markAsleep: true },
         CHAT_STOP_TIMEOUT_MS
       )
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'invalid_argument')) {
+      if (
+        expectedInstanceId ||
+        !(error instanceof Error && 'code' in error && error.code === 'invalid_argument')
+      ) {
         throw error
       }
     }
   }
-  return call('agentSession.sleepWorkspace', { workspaceId }, CHAT_STOP_TIMEOUT_MS)
+  return call('agentSession.sleepWorkspace', target, CHAT_STOP_TIMEOUT_MS)
 }
 
 function isChatStopResult(value: unknown): value is AgentSessionWorkspaceSleepResult {
@@ -155,7 +161,8 @@ async function stopChats(
             : await stopEnvironmentChats(
                 deps.callEnvironment(host.environmentId),
                 target.worktreeId,
-                markAsleep
+                markAsleep,
+                target.expectedInstanceId
               )
       } catch (error) {
         console.error('[workspace-sleep] native chat stop failed', {

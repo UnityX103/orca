@@ -13,6 +13,7 @@ export function prepareStartingWorkerAuthority(
     processIncarnation: string | null
     launchTokenHash?: string
     worktreeId: string
+    workspaceInstanceId?: string
     effects: unknown[]
     setupState: string
     hostScope?: string | null
@@ -132,6 +133,7 @@ export function prepareStartingWorkerAuthority(
         this.createWorkerTerminalResourceStatement({
           dispatchId: params.dispatchId,
           worktreeId: params.worktreeId,
+          workspaceInstanceId: params.workspaceInstanceId,
           terminalHandle: params.handle,
           paneKey: params.paneKey,
           processIncarnation: params.processIncarnation,
@@ -169,6 +171,7 @@ export function prepareStartingWorkerAuthority(
           this.createWorkerTerminalResourceStatement({
             dispatchId: params.dispatchId,
             worktreeId: params.worktreeId,
+            workspaceInstanceId: params.workspaceInstanceId,
             terminalHandle: params.handle,
             paneKey: params.paneKey,
             processIncarnation: params.processIncarnation,
@@ -200,6 +203,7 @@ export function recordCreatedWorkerTerminalCustody(
     paneKey: string
     processIncarnation: string
     worktreeId: string
+    workspaceInstanceId?: string
     hostScope?: string | null
   }
 ): void {
@@ -218,6 +222,7 @@ export function recordCreatedWorkerTerminalCustody(
       this.createWorkerTerminalResourceStatement({
         dispatchId: params.dispatchId,
         worktreeId: params.worktreeId,
+        workspaceInstanceId: params.workspaceInstanceId,
         terminalHandle: params.handle,
         paneKey: params.paneKey,
         processIncarnation: params.processIncarnation,

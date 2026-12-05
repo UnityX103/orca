@@ -29,6 +29,11 @@ export function registerWorktreeRecycleHandlers(
   ipc.handle('worktrees:approveRecycleRule', (_event, repoId: string, hash: string) =>
     runtime.approveWorktreeRecycleRule(repoId, hash)
   )
+  ipc.handle(
+    'worktrees:reconcileRecyclePool',
+    (_event, repoId: string, selection: WorktreePoolSelection) =>
+      runtime.reconcileWorktreeRecyclePool(repoId, selection)
+  )
   ipc.handle('worktrees:recycle', async (_event, args: WorktreeRecycleRequest) => {
     const result = await runtime.recycleManagedWorktree(args)
     const target = splitWorktreeId(result.worktreeId)

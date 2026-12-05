@@ -43,6 +43,7 @@ export type RuntimeFileOperationArgs = {
   expectedEnvironmentPairingRevision?: number
   worktreeId: string | null | undefined
   worktreePath: string | null | undefined
+  expectedInstanceId?: string
   connectionId?: string
   expectedExecutionHostId?: 'local' | `ssh:${string}`
   expectedSshTargetId?: string

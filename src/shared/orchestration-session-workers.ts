@@ -19,6 +19,7 @@ export type OrchestrationSessionWorkerState =
   | 'unverifiable'
 
 export type OrchestrationSessionWorker = {
+  workspaceInstanceId?: string
   dispatchId: string
   taskId: string
   runId: string

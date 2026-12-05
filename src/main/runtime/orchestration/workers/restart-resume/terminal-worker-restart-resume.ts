@@ -40,6 +40,9 @@ export class TerminalWorkerRestartResume extends RestartResumeHolds {
   /** The terminal is gone with the run that ended: the conversation reopens in a new terminal once
    *  startup has settled. False leaves today's outcome to the caller. */
   holdForReopen(dispatchId: string, fail: () => void): boolean {
+    if (this.deps.workspaceCurrent?.(dispatchId) === false) {
+      return false
+    }
     // A pane already starting again in place resumes there; a second terminal would run it twice.
     if (this.held.get(dispatchId)?.inPlace) {
       return true
@@ -71,6 +74,9 @@ export class TerminalWorkerRestartResume extends RestartResumeHolds {
     lostIncarnation: string | null,
     fail: () => void
   ): boolean {
+    if (this.deps.workspaceCurrent?.(dispatchId) === false) {
+      return false
+    }
     if (this.held.has(dispatchId)) {
       return true
     }
@@ -94,6 +100,9 @@ export class TerminalWorkerRestartResume extends RestartResumeHolds {
   /** A person chose Resume on an offered worker: the same once-only resume Resume work on restart runs.
    *  True once its agent is back and owns the Dispatch. */
   async resumeOffered(dispatchId: string, fail: () => void): Promise<boolean> {
+    if (this.deps.workspaceCurrent?.(dispatchId) === false) {
+      return false
+    }
     const db = this.deps.getDb()
     const pending = this.held.get(dispatchId)
     // Already resuming from another Resume: that one decides.

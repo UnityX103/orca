@@ -148,6 +148,7 @@ export function useFileExplorerInlineInput({
               connectionId: operationRoute.connectionId,
               expectedExecutionHostId: operationRoute.expectedExecutionHostId,
               expectedSshTargetId: operationRoute.expectedSshTargetId,
+              expectedInstanceId: operationRoute.expectedInstanceId,
               expectedSshConnectionGeneration: operationRoute.expectedSshConnectionGeneration
             }
             operationGuard.assertCurrent()

@@ -17,6 +17,7 @@ import {
   recycleGit,
   recycleLockMatches,
   resolveRecycleCommit,
+  verifyExistingRecycleCheckoutAge,
   verifyRecycleCheckout,
   type RecycleScope
 } from './worktree-recycle-git'
@@ -42,11 +43,11 @@ export function selectIdleRecycleEntries(directory: string, scope: RecycleScope)
 }
 
 export function recyclePoolStatus(
-  directory: string,
+  directory: string | undefined,
   repo: Pick<Repo, 'id' | 'worktreeRecycle'> & { path?: string }
 ): WorktreePoolStatus {
   const settings = worktreeRecycleSettings(repo.worktreeRecycle)
-  const rows = readRecycleEntries(directory).filter(
+  const rows = (directory ? readRecycleEntries(directory) : []).filter(
     (row) =>
       row.scope.repoId === repo.id &&
       (repo.path === undefined || areWorktreePathsEqual(row.scope.repoPath, repo.path)) &&
@@ -110,7 +111,12 @@ export async function quarantineRecycleEntry(
 ): Promise<void> {
   const detail = error instanceof Error ? error.message : String(error)
   const diagnostic = `${entry.phase}: ${detail}`.slice(0, 1600)
-  await writeRecycleEntry(directory, { ...entry, phase: 'pending', diagnostic })
+  await writeRecycleEntry(directory, {
+    ...entry,
+    phase: 'pending',
+    interruptedPhase: entry.interruptedPhase ?? entry.phase,
+    diagnostic
+  })
 }
 
 export async function recycleAuditScope(repo: Repo, physicalPath: string) {
@@ -128,6 +134,7 @@ export function parkWorkspaceForRecycle(args: {
   path: string
   instanceId: string
   checkoutProof?: { directoryIdentity: string; marker: string }
+  orcaCreatedAt?: number
   baseRef: string
   approvedRuleHash?: string
   authorize: () => Promise<void>
@@ -154,9 +161,13 @@ export function parkWorkspaceForRecycle(args: {
     ) {
       throw new Error('The original workspace checkout was replaced.')
     }
+    if (!args.checkoutProof && args.orcaCreatedAt !== undefined) {
+      await verifyExistingRecycleCheckoutAge(checkout, args.orcaCreatedAt)
+    }
     const previous = getRecycleEntry(directory, scope.repoId, checkout.path)
     if (
       previous &&
+      previous.phase !== 'evicted' &&
       (previous.phase !== 'active' ||
         previous.nextInstanceId !== args.instanceId ||
         previous.checkout.identity !== checkout.identity)
@@ -173,7 +184,8 @@ export function parkWorkspaceForRecycle(args: {
       id: previous?.id ?? randomUUID(),
       generation: (previous?.generation ?? 0) + 1,
       keep: [],
-      phase: 'checking'
+      phase: 'checking',
+      checking: { head: git.head, previous }
     }
     const save = async (phase: RecycleEntry['phase']): Promise<void> => {
       entry = { ...entry, phase }
@@ -209,16 +221,27 @@ export function parkWorkspaceForRecycle(args: {
       gate = await args.quiesce()
       await args.authorize()
       await verifyRecycleCheckout(scope, checkout)
-      if ((await resolveRecycleCommit(checkout.path, 'HEAD')) !== git.head) {
+      const current = (await readWorktreeList(scope.repoPath)).find((row) =>
+        areWorktreePathsEqual(row.path, checkout.path)
+      )
+      if (current?.head !== git.head || current.branch !== git.branch || current.locked) {
         throw new Error('The task branch changed while preparing to recycle.')
       }
+      await inspect()
       await save('parking')
       await acquireRecycleLock(checkout, reason)
       bumpWorktreeScanGeneration(repo.path)
       await verify()
       await recycleGit(
         checkout.path,
-        ['checkout', '--detach', '--no-overwrite-ignore', baseCommit, '--'],
+        [
+          'checkout',
+          '--detach',
+          '--no-recurse-submodules',
+          '--no-overwrite-ignore',
+          baseCommit,
+          '--'
+        ],
         180_000
       )
       await verifyIdleRecycleEntry(entry)
@@ -241,6 +264,7 @@ export function parkWorkspaceForRecycle(args: {
       await args.retire()
       retired = true
       await verifyIdleRecycleEntry(entry)
+      entry = { ...entry, checking: undefined }
       await save('idle')
       const paths = clean.clean.map((path) => path.path)
       console.info('[worktree-recycle] parked', {

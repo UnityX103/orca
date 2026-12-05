@@ -145,7 +145,7 @@ export const fsApi = {
       connectionId?: string
       access?: LocalFileAccess
       diskPrecondition?: FileWriteDiskPrecondition
-    } & SshMutationExpectation
+    } & SshMutationExpectation & { expectedInstanceId?: string }
   ): Promise<FileWriteResult> => ipcRenderer.invoke('fs:writeFile', args),
   writeFileBytes: (
     args: {
@@ -154,17 +154,19 @@ export const fsApi = {
       connectionId?: string
       access?: LocalFileAccess
       diskPrecondition: FileBytesWritePrecondition
-    } & SshMutationExpectation
+    } & SshMutationExpectation & { expectedInstanceId?: string }
   ): Promise<FileWriteResult> => ipcRenderer.invoke('fs:writeFileBytes', args),
   createFile: (
-    args: { filePath: string; connectionId?: string } & SshMutationExpectation
+    args: { filePath: string; connectionId?: string } & SshMutationExpectation & {
+        expectedInstanceId?: string
+      }
   ): Promise<void> => ipcRenderer.invoke('fs:createFile', args),
   createDir: (
     args: {
       dirPath: string
       connectionId?: string
       followSymlinks?: boolean
-    } & SshMutationExpectation
+    } & SshMutationExpectation & { expectedInstanceId?: string }
   ): Promise<void> => ipcRenderer.invoke('fs:createDir', args),
   rename: (
     args: {
@@ -172,14 +174,14 @@ export const fsApi = {
       newPath: string
       connectionId?: string
       access?: LocalFileAccess
-    } & SshMutationExpectation
+    } & SshMutationExpectation & { expectedInstanceId?: string }
   ): Promise<void> => ipcRenderer.invoke('fs:rename', args),
   copy: (
     args: {
       sourcePath: string
       destinationPath: string
       connectionId?: string
-    } & SshMutationExpectation
+    } & SshMutationExpectation & { expectedInstanceId?: string }
   ): Promise<void> => ipcRenderer.invoke('fs:copy', args),
   deletePath: (
     args: {
@@ -187,7 +189,7 @@ export const fsApi = {
       connectionId?: string
       recursive?: boolean
       permanent?: boolean
-    } & SshMutationExpectation
+    } & SshMutationExpectation & { expectedInstanceId?: string }
   ): Promise<void> => ipcRenderer.invoke('fs:deletePath', args),
   stat: (args: {
     filePath: string
@@ -246,7 +248,7 @@ export const fsApi = {
       connectionId?: string
       ensureDir?: boolean
       access?: LocalFileAccess
-    } & SshMutationExpectation
+    } & SshMutationExpectation & { expectedInstanceId?: string }
   ): Promise<{ results: ImportItemResult[] }> => ipcRenderer.invoke('fs:importExternalPaths', args),
   stageExternalPathsForRuntimeUpload: (args: {
     sourcePaths: string[]

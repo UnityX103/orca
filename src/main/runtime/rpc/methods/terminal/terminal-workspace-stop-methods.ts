@@ -19,7 +19,14 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
     name: 'terminal.stop',
     permission: 'workspace',
     params: TerminalStop,
-    handler: async (params, { runtime }) => runtime.stopTerminalsForWorktree(params.worktree)
+    handler: async (params, { runtime }) =>
+      queueTerminalWorkspaceCommand(runtime, params.worktree, {
+        kind: 'close',
+        run: async () => {
+          await runtime.assertTerminalWorkspaceInstance(params.worktree, params.expectedInstanceId)
+          return runtime.stopTerminalsForWorktree(params.worktree)
+        }
+      })
   }),
   defineMethod({
     name: 'terminal.closeAll',
@@ -28,7 +35,10 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
     handler: async (params, { runtime }) =>
       queueTerminalWorkspaceCommand(runtime, params.worktree, {
         kind: 'close',
-        run: () => runtime.closeTerminalsForWorktree(params.worktree),
+        run: async () => {
+          await runtime.assertTerminalWorkspaceInstance(params.worktree, params.expectedInstanceId)
+          return runtime.closeTerminalsForWorktree(params.worktree)
+        },
         outcome: closeOutcome,
         lostContact: terminalLostContact,
         observe: observeTerminals(runtime, params.worktree)
@@ -41,7 +51,10 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
     handler: async (params, { runtime }) =>
       queueTerminalWorkspaceCommand(runtime, params.worktree, {
         kind: 'sleep',
-        run: () => runtime.sleepTerminalsForWorktree(params.worktree),
+        run: async () => {
+          await runtime.assertTerminalWorkspaceInstance(params.worktree, params.expectedInstanceId)
+          return runtime.sleepTerminalsForWorktree(params.worktree)
+        },
         outcome: sleepOutcome,
         lostContact: terminalLostContact,
         observe: observeTerminals(runtime, params.worktree)
@@ -51,10 +64,12 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
     name: 'terminal.stopExact',
     permission: 'workspace',
     params: TerminalStopExact,
-    handler: async (params, { runtime }) =>
-      runtime.stopExactTerminalsForWorktree(params.worktree, params.expectedPtyIds, {
+    handler: async (params, { runtime }) => {
+      await runtime.assertTerminalWorkspaceInstance(params.worktree, params.expectedInstanceId)
+      return runtime.stopExactTerminalsForWorktree(params.worktree, params.expectedPtyIds, {
         keepHistory: params.keepHistory,
         targetOnly: params.targetOnly
       })
+    }
   })
 ] as const

@@ -23,6 +23,7 @@ import { replaceLocalFileBytesIfUnchanged } from '../../../filesystem/local-file
 import type { FileBytesWritePrecondition } from '../../../../shared/file-write/file-bytes-write'
 import { windowsFsPath } from '../../../wsl/filesystem/wsl-unc-drive-fs-path'
 import { TRASH_DELETE_FAILED_MESSAGE } from '../../../../shared/file-access/trash-delete-failure'
+import { withLocalRecycleFileAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
 
 export function registerFilesystemWriteHandlers(
   context: FilesystemHandlerContext,
@@ -39,6 +40,7 @@ export function registerFilesystemWriteHandlers(
         content: string
         connectionId?: string
         access?: LocalFileAccess
+        expectedInstanceId?: string
         diskPrecondition?: FileWriteDiskPrecondition
       } & SshMutationExpectation
     ): Promise<FileWriteResult> => {
@@ -62,7 +64,12 @@ export function registerFilesystemWriteHandlers(
           throw error
         }
       }
-      return writeLocalTextFileWithDiskPrecondition(filePath, args.content, args.diskPrecondition)
+      return withLocalRecycleFileAction(
+        store,
+        [args.filePath, filePath],
+        args.expectedInstanceId,
+        () => writeLocalTextFileWithDiskPrecondition(filePath, args.content, args.diskPrecondition)
+      )
     }
   )
 
@@ -75,6 +82,7 @@ export function registerFilesystemWriteHandlers(
         bytes: Uint8Array
         connectionId?: string
         access?: LocalFileAccess
+        expectedInstanceId?: string
         diskPrecondition: FileBytesWritePrecondition
       } & SshMutationExpectation
     ): Promise<FileWriteResult> => {
@@ -91,10 +99,16 @@ export function registerFilesystemWriteHandlers(
         throw new Error('Missing file content')
       }
       const filePath = await resolveLocalWriteRequestPath(args.filePath, args.access, store)
-      return replaceLocalFileBytesIfUnchanged(
-        filePath,
-        (tempPath) => writeFile(tempPath, args.bytes),
-        args.diskPrecondition ?? {}
+      return withLocalRecycleFileAction(
+        store,
+        [args.filePath, filePath],
+        args.expectedInstanceId,
+        () =>
+          replaceLocalFileBytesIfUnchanged(
+            filePath,
+            (tempPath) => writeFile(tempPath, args.bytes),
+            args.diskPrecondition ?? {}
+          )
       )
     }
   )
@@ -108,6 +122,7 @@ export function registerFilesystemWriteHandlers(
         connectionId?: string
         recursive?: boolean
         permanent?: boolean
+        expectedInstanceId?: string
       } & SshMutationExpectation
     ): Promise<void> => {
       assertSshMutationExpectation(
@@ -123,25 +138,30 @@ export function registerFilesystemWriteHandlers(
       const targetPath = await resolveDesktopAuthorizedPath(args.targetPath, store, {
         preserveSymlink: true
       })
-      // WSL UNC has no Recycle Bin; hard-delete inside the distro (#6415).
-      if (await tryDeleteWslUncPath(targetPath, { recursive: args.recursive })) {
-        return
-      }
-      if (args.permanent === true) {
-        await rm(windowsFsPath(targetPath), { recursive: args.recursive === true, force: true })
-        return
-      }
-      // Concurrent external deletion must leave UI deletion idempotent.
-      try {
-        await shell.trashItem(targetPath)
-      } catch (error) {
-        if (isENOENT(error)) {
-          return
+      return withLocalRecycleFileAction(
+        store,
+        [args.targetPath, targetPath],
+        args.expectedInstanceId,
+        async () => {
+          // WSL UNC has no Recycle Bin; hard-delete inside the distro (#6415).
+          if (await tryDeleteWslUncPath(targetPath, { recursive: args.recursive })) {
+            return
+          }
+          if (args.permanent === true) {
+            await rm(windowsFsPath(targetPath), { recursive: args.recursive === true, force: true })
+            return
+          }
+          try {
+            await shell.trashItem(targetPath)
+          } catch (error) {
+            if (isENOENT(error)) {
+              return
+            }
+            const reason = error instanceof Error ? error.message : String(error)
+            throw new Error(`${TRASH_DELETE_FAILED_MESSAGE}: ${reason}`)
+          }
         }
-        // Tagged so the renderer can offer permanent deletion (e.g. drive with Recycle Bin disabled).
-        const reason = error instanceof Error ? error.message : String(error)
-        throw new Error(`${TRASH_DELETE_FAILED_MESSAGE}: ${reason}`)
-      }
+      )
     }
   )
 

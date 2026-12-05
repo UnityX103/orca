@@ -2,10 +2,7 @@ import {
   WorktreeArchive,
   WorktreeRestore
 } from '../../../../../shared/rpc-contract/workspaces/worktree-params'
-import {
-  queueWorkspaceArchive,
-  queueWorkspaceRestore
-} from '../../../workspaces/lifecycle/workspace-lifecycle-commands'
+import { queueWorkspaceArchive } from '../../../workspaces/lifecycle/workspace-lifecycle-commands'
 import { defineMethod } from '../../core'
 import { resolvePairedCallerHostId } from '../pairing/paired-caller-host-id'
 import { WORKTREE_RECYCLE_METHODS } from './worktree-recycle-methods'
@@ -46,13 +43,11 @@ export const WORKTREE_ARCHIVE_METHODS = [
         params.worktree,
         params.hostId
       )
-      return queueWorkspaceRestore(runtime, params.worktree, hostId, () =>
-        runtime.restoreArchivedWorktree(params.worktree, {
-          ...(hostId ? { hostId } : {}),
-          expectedInstanceId: params.expectedInstanceId,
-          ...(params.setupDecision ? { setupDecision: params.setupDecision } : {})
-        })
-      )
+      return runtime.restoreArchivedWorktree(params.worktree, {
+        ...(hostId ? { hostId } : {}),
+        expectedInstanceId: params.expectedInstanceId,
+        ...(params.setupDecision ? { setupDecision: params.setupDecision } : {})
+      })
     }
   })
 ]

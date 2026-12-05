@@ -58,6 +58,7 @@ export function getEditorFileReadContext(
   worktreeId: string
   worktreePath: string | null
   connectionId?: string
+  expectedInstanceId?: string
   expectedSshTargetId?: string
   expectedSshConnectionGeneration?: number
   expectedExecutionHostId?: 'local' | `ssh:${string}`
@@ -78,7 +79,13 @@ export function getEditorFileReadContext(
     (workspaceScope?.type === 'folder'
       ? resolveWorkspaceDirectory(state, file.worktreeId, route.executionHostId)
       : null)
-  return editorFileReadContext(file, provenance, resolvedWorktreePath)
+  return {
+    ...editorFileReadContext(file, provenance, resolvedWorktreePath),
+    expectedInstanceId: state.getKnownWorktreeById?.(
+      file.worktreeId,
+      route.executionHostId ?? undefined
+    )?.instanceId
+  }
 }
 
 function editorFileReadContext(
@@ -210,9 +217,17 @@ export function acquireEditorFileOperation(
   }
   const ownerDirectory = resolveOwnerDirectory(state)
   const directory = resource?.worktreePath ?? ownerDirectory
-  const context = editorFileReadContext(captured, provenance, directory)
+  const hostId = provenance.generation.route.executionHostId ?? undefined
+  const expectedInstanceId = state.getKnownWorktreeById?.(captured.worktreeId, hostId)?.instanceId
+  const context = { ...editorFileReadContext(captured, provenance, directory), expectedInstanceId }
   const assertAuthorityCurrent = (): void => {
     const current = getState()
+    if (
+      expectedInstanceId &&
+      current.getKnownWorktreeById(captured.worktreeId, hostId)?.instanceId !== expectedInstanceId
+    ) {
+      throw new Error(OWNER_CHANGED_MESSAGE)
+    }
     assertEditorFileOwnerCurrent(
       current,
       { ...captured, filePath: resource?.filePath ?? captured.filePath },

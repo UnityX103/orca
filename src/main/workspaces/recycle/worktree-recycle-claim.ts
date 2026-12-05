@@ -42,7 +42,8 @@ export function reserveRecycledCheckout(args: {
   repo: Repo
   branch: string
   baseRef: string
-  canClaim: (path: string) => boolean
+  canClaim: (path: string, physicalPath: string) => boolean
+  releasePath?: () => void
   assertUnused: (path: string) => Promise<void>
 }): Promise<RecycledCheckoutClaim | undefined> {
   return withRecycleJournal(args.directory, async () => {
@@ -50,24 +51,48 @@ export function reserveRecycledCheckout(args: {
     if (!settings.enabled || settings.idleLimit === 0) {
       return
     }
-    for (const entry of selectIdleRecycleEntries(args.directory, args.scope)) {
-      if (!args.canClaim(entry.checkout.path)) {
+    const entries = selectIdleRecycleEntries(args.directory, args.scope)
+    if (entries.length === 0) {
+      return
+    }
+    const commit = await resolveRecycleCommit(args.scope.repoPath, args.baseRef)
+    for (const entry of entries) {
+      if (!args.canClaim(entry.checkout.path, entry.checkout.physicalPath)) {
         continue
       }
-      const commit = await resolveRecycleCommit(args.scope.repoPath, args.baseRef)
+      let reserved = false
       try {
-        await verifyIdleRecycleEntry(entry)
-        await args.assertUnused(entry.checkout.path)
-        await buildRecyclePlan(
-          await recycleAuditScope(args.repo, entry.checkout.physicalPath),
-          { keep: entry.keep, clean: [] },
-          await readRecycleGitPaths(entry.checkout, commit)
+        try {
+          await verifyIdleRecycleEntry(entry)
+        } catch (error) {
+          await quarantineRecycleEntry(args.directory, entry, error)
+          continue
+        }
+        try {
+          await args.assertUnused(entry.checkout.path)
+          await buildRecyclePlan(
+            await recycleAuditScope(args.repo, entry.checkout.physicalPath),
+            { keep: entry.keep, clean: [] },
+            await readRecycleGitPaths(entry.checkout, commit)
+          )
+        } catch {
+          // A busy directory or an incompatible base can be retried by a later create.
+          continue
+        }
+        const claim = await createClaim(
+          args.directory,
+          entry,
+          args.branch,
+          commit,
+          args.assertUnused
         )
-      } catch (error) {
-        await quarantineRecycleEntry(args.directory, entry, error)
-        continue
+        reserved = true
+        return claim
+      } finally {
+        if (!reserved) {
+          args.releasePath?.()
+        }
       }
-      return createClaim(args.directory, entry, args.branch, commit, args.assertUnused)
     }
     return undefined
   })
@@ -125,7 +150,15 @@ async function createClaim(
         await save('claiming')
         await recycleGit(
           checkout.path,
-          ['checkout', '--no-overwrite-ignore', '-b', branch, commit, '--'],
+          [
+            'checkout',
+            '--no-recurse-submodules',
+            '--no-overwrite-ignore',
+            '-b',
+            branch,
+            commit,
+            '--'
+          ],
           180_000
         )
         return { ...(await verify()), locked: false, lockReason: undefined }
@@ -135,9 +168,9 @@ async function createClaim(
         if (entry.phase !== 'claiming') {
           throw new Error('The recycle reservation has no checked-out branch to publish.')
         }
-        await flushMetadata()
         await verify()
         await save('publishing')
+        await flushMetadata()
         await releaseRecycleLock(checkout, reason)
         await save('active')
         bumpWorktreeScanGeneration(scope.repoPath)

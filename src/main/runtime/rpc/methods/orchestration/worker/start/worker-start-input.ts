@@ -28,7 +28,7 @@ export type LocalWorkerStartArgs = {
   taskDeps: string[] | undefined
   coordinator: OrchestrationCallerIdentity | null
   callerSession?: OrchestrationEntryCaller
-  personWorktree?: { id: string; repoId: string }
+  personWorktree?: { id: string; repoId: string; instanceId?: string }
   existingTask?: TaskRow
   orchestrationMutation?: WorkerStartMutation
   /** Settings-driven; the executing host still gets to refuse below. */

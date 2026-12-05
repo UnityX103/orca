@@ -100,6 +100,10 @@ export type WorktreeApi = {
   recycleSettings: (repoId: string, settings: WorktreeRecycleSettings) => Promise<WorktreePoolView>
   recycleRule: (repoId: string) => Promise<WorktreeRecycleRuleSource | null>
   approveRecycleRule: (repoId: string, hash: string) => Promise<void>
+  reconcileRecyclePool: (
+    repoId: string,
+    selection: WorktreePoolSelection
+  ) => Promise<WorktreePoolView>
   recycle: (args: WorktreeRecycleRequest) => Promise<WorktreeRecycleResult>
   evictRecyclePool: (args: WorktreePoolCleanup) => Promise<WorktreePoolCleanupResult>
   resolvePrBase: (args: {

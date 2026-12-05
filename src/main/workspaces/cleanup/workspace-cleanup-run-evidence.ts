@@ -249,6 +249,7 @@ export async function collectWorkspaceCleanupWorkspaces(args: {
       return {
         ref: {
           worktreeId: summary.worktreeId,
+          ...(summary.worktreeInstanceId ? { worktreeInstanceId: summary.worktreeInstanceId } : {}),
           ...(candidate?.executionHostId ? { executionHostId: candidate.executionHostId } : {}),
           repoId: repo.id,
           repoName: repo.displayName,

@@ -1,5 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Repo } from '../../../../../../shared/repository/repo-types'
+import {
+  getRepoExecutionHostId,
+  LOCAL_EXECUTION_HOST_ID,
+  parseExecutionHostId
+} from '../../../../../../shared/execution-host/execution-host'
 import {
   worktreeRecycleSettings,
   type WorktreePoolView,
@@ -29,10 +34,21 @@ import {
   RepositoryRecycleCleanupDialog,
   type RecycleCleanupConfirmation
 } from './RepositoryRecycleCleanupDialog'
+import {
+  projectWorktreeRecycleActions,
+  purgeRecycledWorkspaceState
+} from './project-worktree-recycle-actions'
 
 export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.Element | null {
   const t = useTranslate()
   const active = useActiveWorktree()
+  const hostId = getRepoExecutionHostId(repo)
+  const route = parseExecutionHostId(hostId)
+  const environmentId = route?.kind === 'runtime' ? route.environmentId : undefined
+  const actions = useMemo(
+    () => projectWorktreeRecycleActions(repo.id, environmentId),
+    [repo.id, environmentId]
+  )
   const [settings, setSettings] = useState(() => worktreeRecycleSettings(repo.worktreeRecycle))
   const [limit, setLimit] = useState(() => String(settings.idleLimit))
   const [pool, setPool] = useState<WorktreePoolView>()
@@ -44,15 +60,15 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
   const [confirmCleanup, setConfirmCleanup] = useState<RecycleCleanupConfirmation>()
 
   const readPool = async (): Promise<void> => {
-    const view = await window.api.worktrees.recyclePool(repo.id)
+    const view = await actions.readPool()
     setPool(view)
     setSelected(view.suggested)
   }
   useEffect(() => {
     let subscribed = true
     const reload = () => {
-      void window.api.worktrees
-        .recyclePool?.(repo.id)
+      void actions
+        .readPool()
         .then((view) => {
           if (subscribed) {
             setPool(view)
@@ -71,7 +87,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
       subscribed = false
       unsubscribe()
     }
-  }, [repo.id])
+  }, [repo.id, actions])
 
   if (!pool?.available && !pool?.directories.length) {
     return null
@@ -92,11 +108,12 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
     pool.available &&
     pool.enabled &&
     active?.repoId === repo.id &&
-    (!active.hostId || active.hostId === 'local') &&
+    (active.hostId ?? LOCAL_EXECUTION_HOST_ID) === hostId &&
     active.path !== repo.path &&
     !active.isArchived &&
     Boolean(active.instanceId)
   const label = t('components.settings.repository.recycle.action', 'Recycle workspace')
+  const settingsReadOnly = Boolean(environmentId)
   return (
     <SettingsGroup
       title={t('components.settings.repository.recycle.title', 'Workspace recycling')}
@@ -113,7 +130,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
           <Switch
             id="repo-recycle-enabled"
             checked={settings.enabled}
-            disabled={busy || !pool.available}
+            disabled={busy || !pool.available || settingsReadOnly}
             onCheckedChange={(enabled) => setSettings({ ...settings, enabled })}
           />
         </div>
@@ -129,7 +146,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
             value={limit}
             aria-invalid={!validLimit}
             className="w-24"
-            disabled={busy || !pool.available}
+            disabled={busy || !pool.available || settingsReadOnly}
             onChange={(event) => setLimit(event.currentTarget.value)}
           />
         </div>
@@ -139,7 +156,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
           </Label>
           <Select
             value={settings.cleanupOrder}
-            disabled={busy || !pool.available}
+            disabled={busy || !pool.available || settingsReadOnly}
             onValueChange={(value) =>
               setSettings({ ...settings, cleanupOrder: value === 'newest' ? 'newest' : 'oldest' })
             }
@@ -171,7 +188,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
             id="repo-recycle-script"
             variant="code"
             value={settings.ruleScript}
-            disabled={busy || !pool.available}
+            disabled={busy || !pool.available || settingsReadOnly}
             onChange={(event) =>
               setSettings({ ...settings, ruleScript: event.currentTarget.value })
             }
@@ -180,7 +197,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
-            disabled={busy || !validLimit || !pool.available}
+            disabled={busy || !validLimit || !pool.available || settingsReadOnly}
             onClick={() =>
               run(async () => {
                 const view = await window.api.worktrees.recycleSettings(repo.id, {
@@ -203,7 +220,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
                 const expectedInstanceId = active.instanceId
                 if (expectedInstanceId) {
                   run(async () => {
-                    const resolved = await window.api.worktrees.recycleRule(repo.id)
+                    const resolved = await actions.readRule()
                     if (!resolved) {
                       throw new Error(
                         t(
@@ -226,7 +243,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
       {pool.directories.length > 0 ? (
         <div data-settings-row="" className="space-y-2 py-3">
           {pool.directories.map((row) => (
-            <Label key={row.id} className="items-start">
+            <div key={row.id} className="flex items-start gap-2">
               {pool.excess > 0 && row.state === 'idle' ? (
                 <Checkbox
                   checked={selected.some((pick) => pick.id === row.id)}
@@ -248,7 +265,22 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
                   </span>
                 ) : null}
               </span>
-            </Label>
+              {row.state === 'pending' && pool.available ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await actions.reconcile({ id: row.id, generation: row.generation })
+                      await readPool()
+                    })
+                  }
+                >
+                  {t('components.settings.repository.recycle.recheck', 'Recheck')}
+                </Button>
+              ) : null}
+            </div>
           ))}
           {pool.excess > 0 ? (
             <Button
@@ -264,7 +296,7 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
                     .map((row) => row.path)
                 }
                 setConfirmCleanup(confirmation)
-                void estimateRecycleCleanup(repo.id, confirmation)
+                void estimateRecycleCleanup(actions.readPool, confirmation)
                   .catch(() => null)
                   .then((estimatedBytes) => {
                     setConfirmCleanup((current) =>
@@ -324,9 +356,10 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
                   }
                   const approvedRuleHash = rule?.source === 'yaml' ? rule.hash : undefined
                   if (approvedRuleHash) {
-                    await window.api.worktrees.approveRecycleRule(repo.id, approvedRuleHash)
+                    await actions.approveRule(approvedRuleHash)
                   }
-                  await window.api.worktrees.recycle({ ...target, approvedRuleHash })
+                  await actions.recycle({ ...target, approvedRuleHash })
+                  purgeRecycledWorkspaceState(hostId, target)
                   setTarget(undefined)
                   await readPool()
                 })
@@ -347,16 +380,15 @@ export function RepositoryRecycleSection({ repo }: { repo: Repo }): React.JSX.El
             if (!confirmCleanup || confirmCleanup.preview !== pool.preview) {
               return
             }
-            const result = await window.api.worktrees
-              .evictRecyclePool({
-                repoId: repo.id,
-                selected: confirmCleanup.selected,
-                preview: confirmCleanup.preview
-              })
-              .finally(() => {
-                setConfirmCleanup(undefined)
-                return readPool()
-              })
+            const request = {
+              repoId: repo.id,
+              selected: confirmCleanup.selected,
+              preview: confirmCleanup.preview
+            }
+            const result = await actions.evict(request).finally(() => {
+              setConfirmCleanup(undefined)
+              return readPool()
+            })
             if (result.failures.length) {
               setError(result.failures.map(({ path, reason }) => `${path} — ${reason}`).join('\n'))
             }

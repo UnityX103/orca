@@ -102,6 +102,7 @@ export function startWindowTabInMain(
   }
   void callRuntimeRpc<{ terminal: { ptyId: string } }>({ kind: 'local' }, 'terminal.create', {
     worktree: `id:${tab.worktreeId}`,
+    expectedInstanceId: state.getKnownWorktreeById?.(tab.worktreeId, 'local')?.instanceId,
     windowTab: true,
     tabId: tab.id,
     leafId,

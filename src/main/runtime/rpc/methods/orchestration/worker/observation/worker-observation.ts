@@ -17,6 +17,7 @@ import type {
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../../../../../shared/workspace-layout/layout-owner-switch'
 import { exposeDispatchContext } from './dispatch-context-exposure'
 import { resolvePinnedFederatedServer } from '../../../../../orchestration/legacy-remote-home/pinned-federated-server'
+import { workerWorkspaceIsCurrent } from '../../../../../orchestration/db/worker-dispatch/worker-workspace-instance'
 
 /** Recover live handles by recorded process incarnation so stale durable handles cannot hide and leak running workers. */
 export async function inspectWorkerTerminal(
@@ -37,6 +38,9 @@ export async function inspectWorkerTerminal(
   terminalHandle: string | null
 }> {
   const worker = db.getWorkerDispatch(dispatchId)
+  if (!workerWorkspaceIsCurrent(runtime, db, dispatchId)) {
+    return { terminal: null, exact: false, status: 'identity_changed', terminalHandle: null }
+  }
   const terminalHandle =
     worker?.agent_terminal_handle ?? db.getDispatchContextById(dispatchId)?.assignee_handle
   if (!terminalHandle) {

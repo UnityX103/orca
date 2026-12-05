@@ -37,6 +37,9 @@ import { abortWhenRendererGone } from '../../renderer-requests/renderer-lifetime
 import { sweepAbandonedRuntimeUploadTempPath } from '../../runtime-transfers/runtime-upload-temp-sweep'
 import { resolveEnvironment } from '../../../../shared/remote-runtime/host-store/runtime-environment-store'
 import { windowsFsPath } from '../../../wsl/filesystem/wsl-unc-drive-fs-path'
+import { withLocalRecycleFileAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
+
+type FilesystemMutationExpectation = SshMutationExpectation & { expectedInstanceId?: string }
 
 export function registerFilesystemMutationHandlers(
   store: Store,
@@ -46,7 +49,7 @@ export function registerFilesystemMutationHandlers(
     'fs:createFile',
     async (
       _event,
-      args: { filePath: string; connectionId?: string } & SshMutationExpectation
+      args: { filePath: string; connectionId?: string } & FilesystemMutationExpectation
     ): Promise<void> => {
       assertSshMutationExpectation(
         args.connectionId,
@@ -57,8 +60,13 @@ export function registerFilesystemMutationHandlers(
       if (args.connectionId) {
         throw new SshHostNotServedError(args.connectionId)
       }
-      const filePath = windowsFsPath(await resolveDesktopAuthorizedPath(args.filePath, store))
-      await createLocalFile(filePath)
+      const filePath = await resolveDesktopAuthorizedPath(args.filePath, store)
+      await withLocalRecycleFileAction(
+        store,
+        [args.filePath, filePath],
+        args.expectedInstanceId,
+        () => createLocalFile(windowsFsPath(filePath))
+      )
     }
   )
 
@@ -66,7 +74,7 @@ export function registerFilesystemMutationHandlers(
     'fs:createDir',
     async (
       _event,
-      args: { dirPath: string; connectionId?: string } & SshMutationExpectation
+      args: { dirPath: string; connectionId?: string } & FilesystemMutationExpectation
     ): Promise<void> => {
       assertSshMutationExpectation(
         args.connectionId,
@@ -77,9 +85,16 @@ export function registerFilesystemMutationHandlers(
       if (args.connectionId) {
         throw new SshHostNotServedError(args.connectionId)
       }
-      const dirPath = windowsFsPath(await resolveDesktopAuthorizedPath(args.dirPath, store))
-      await assertNotExists(dirPath)
-      await mkdir(dirPath, { recursive: true })
+      const dirPath = await resolveDesktopAuthorizedPath(args.dirPath, store)
+      await withLocalRecycleFileAction(
+        store,
+        [args.dirPath, dirPath],
+        args.expectedInstanceId,
+        async () => {
+          await assertNotExists(windowsFsPath(dirPath))
+          await mkdir(windowsFsPath(dirPath), { recursive: true })
+        }
+      )
     }
   )
 
@@ -93,7 +108,7 @@ export function registerFilesystemMutationHandlers(
         newPath: string
         connectionId?: string
         access?: LocalFileAccess
-      } & SshMutationExpectation
+      } & FilesystemMutationExpectation
     ): Promise<void> => {
       assertSshMutationExpectation(
         args.connectionId,
@@ -111,7 +126,12 @@ export function registerFilesystemMutationHandlers(
         args.access,
         store
       )
-      await renameLocalPathSerializedByDestination(from, to)
+      await withLocalRecycleFileAction(
+        store,
+        [args.oldPath, args.newPath, from, to],
+        args.expectedInstanceId,
+        () => renameLocalPathSerializedByDestination(from, to)
+      )
     }
   )
 
@@ -123,7 +143,7 @@ export function registerFilesystemMutationHandlers(
         sourcePath: string
         destinationPath: string
         connectionId?: string
-      } & SshMutationExpectation
+      } & FilesystemMutationExpectation
     ): Promise<void> => {
       assertSshMutationExpectation(
         args.connectionId,
@@ -139,12 +159,18 @@ export function registerFilesystemMutationHandlers(
       const destinationPath = await resolveDesktopAuthorizedPath(args.destinationPath, store, {
         preserveSymlink: true
       })
-      await mkdir(dirname(windowsFsPath(destinationPath)), { recursive: true })
-      // Keep deconflicted copy destinations exclusive against late collisions.
-      await copyFile(
-        windowsFsPath(sourcePath),
-        windowsFsPath(destinationPath),
-        constants.COPYFILE_EXCL
+      await withLocalRecycleFileAction(
+        store,
+        [args.sourcePath, args.destinationPath, sourcePath, destinationPath],
+        args.expectedInstanceId,
+        async () => {
+          await mkdir(dirname(windowsFsPath(destinationPath)), { recursive: true })
+          await copyFile(
+            windowsFsPath(sourcePath),
+            windowsFsPath(destinationPath),
+            constants.COPYFILE_EXCL
+          )
+        }
       )
     }
   )
@@ -159,7 +185,7 @@ export function registerFilesystemMutationHandlers(
         connectionId?: string
         ensureDir?: boolean
         access?: LocalFileAccess
-      } & SshMutationExpectation
+      } & FilesystemMutationExpectation
     ): Promise<{ results: ImportItemResult[] }> => {
       assertSshMutationExpectation(
         args.connectionId,
@@ -179,18 +205,23 @@ export function registerFilesystemMutationHandlers(
         'import-into'
       )
 
-      const results: ImportItemResult[] = []
-      const reservedNames = new Set<string>()
-
-      for (const sourcePath of args.sourcePaths) {
-        const result = await importOneSource(sourcePath, resolvedDest, reservedNames)
-        results.push(result)
-        if (result.status === 'imported') {
-          reservedNames.add(basename(result.destPath))
+      return withLocalRecycleFileAction(
+        store,
+        [args.destDir, resolvedDest],
+        args.expectedInstanceId,
+        async () => {
+          const results: ImportItemResult[] = []
+          const reservedNames = new Set<string>()
+          for (const sourcePath of args.sourcePaths) {
+            const result = await importOneSource(sourcePath, resolvedDest, reservedNames)
+            results.push(result)
+            if (result.status === 'imported') {
+              reservedNames.add(basename(result.destPath))
+            }
+          }
+          return { results }
         }
-      }
-
-      return { results }
+      )
     }
   )
 

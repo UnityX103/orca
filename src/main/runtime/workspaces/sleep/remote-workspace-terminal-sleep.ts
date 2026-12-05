@@ -94,7 +94,8 @@ function hasLiveListedTerminal(value: unknown): boolean | null {
 async function waitForLegacySleepConvergence(
   call: RemoteWorkspaceCall,
   worktreeSelector: string,
-  deadline: number
+  deadline: number,
+  expectedInstanceId?: string
 ): Promise<void> {
   let lastFailure: unknown = null
   for (let attempt = 0; attempt < LEGACY_SLEEP_VERIFY_ATTEMPTS; attempt += 1) {
@@ -124,7 +125,11 @@ async function waitForLegacySleepConvergence(
       }
       if (hasLiveTerminal === true) {
         // Legacy listing can discover a PTY the graph-based stop missed; stop again after discovery.
-        await call('terminal.stop', { worktree: worktreeSelector }, legacySleepRpcTimeout(deadline))
+        await call(
+          'terminal.stop',
+          { worktree: worktreeSelector, expectedInstanceId },
+          legacySleepRpcTimeout(deadline)
+        )
         lastFailure = null
       } else {
         lastFailure = new Error('terminal_list_invalid_response')
@@ -151,11 +156,13 @@ function legacySleepRpcTimeout(
 /** Use verified terminal.sleep, or stop and poll older servers until no PTY is live; return their stopped handles. */
 export async function requestRemoteWorktreeSleep(
   call: RemoteWorkspaceCall,
-  worktreeId: string
+  worktreeId: string,
+  expectedInstanceId?: string
 ): Promise<string[]> {
   const worktreeSelector = `id:${worktreeId}`
   try {
-    const result = await call('terminal.sleep', { worktree: worktreeSelector }, 15_000)
+    const instance = expectedInstanceId ? { expectedInstanceId } : {}
+    const result = await call('terminal.sleep', { worktree: worktreeSelector, ...instance }, 15_000)
     assertVerifiedSleepResult(result)
     return result.stoppedPtyIds
   } catch (error) {
@@ -168,9 +175,9 @@ export async function requestRemoteWorktreeSleep(
   const legacyDeadline = Date.now() + LEGACY_SLEEP_TIMEOUT_MS
   await call(
     'terminal.stop',
-    { worktree: worktreeSelector },
+    { worktree: worktreeSelector, ...(expectedInstanceId ? { expectedInstanceId } : {}) },
     legacySleepRpcTimeout(legacyDeadline, LEGACY_SLEEP_TIMEOUT_MS)
   )
-  await waitForLegacySleepConvergence(call, worktreeSelector, legacyDeadline)
+  await waitForLegacySleepConvergence(call, worktreeSelector, legacyDeadline, expectedInstanceId)
   return []
 }

@@ -21,6 +21,7 @@ export type WorkerRestartStage =
 export type WorkerRestartResumeClaim = {
   dispatchId: string
   worktreeId: string
+  workspaceInstanceId?: string
   session: WorkerResumeSession
   /** What the worker was doing when its terminal went: only `working` is asked to continue. */
   presence: Exclude<WorkerPresence, 'gone'> | null
@@ -100,7 +101,15 @@ function readClaimable(db: OrchestrationDb, dispatchId: string): WorkerRestartRe
   ) {
     return null
   }
-  return { dispatchId, worktreeId: resource.worktree_id, session, presence }
+  return {
+    dispatchId,
+    worktreeId: resource.worktree_id,
+    ...(resource.workspace_instance_id
+      ? { workspaceInstanceId: resource.workspace_instance_id }
+      : {}),
+    session,
+    presence
+  }
 }
 
 /** The restart stage of an open Dispatch still waiting on, or resumed after, a restart. */

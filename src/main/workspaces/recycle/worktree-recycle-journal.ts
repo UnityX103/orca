@@ -5,49 +5,66 @@ import { runKeyedSerializedOperation } from '../../../shared/concurrency/keyed-s
 import { getErrorCode } from '../../git/worktrees/worktree-operation-options'
 import { canonicalWorktreePath } from '../../git/worktrees/catalog/worktree-path-comparison'
 import { durableWriteTempPath, writeFileDurable } from '../../filesystem/durable-file-write'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type { RecycleScope } from './worktree-recycle-git'
+
+const transactionPhase = lazyZodSchema(() =>
+  z.enum([
+    'checking',
+    'parking',
+    'cleaning',
+    'retiring',
+    'idle',
+    'reserved',
+    'claiming',
+    'publishing',
+    'active',
+    'evicting',
+    'evicted',
+    'pending'
+  ])
+)
+
+const checkoutEntryShape = lazyZodSchema(() =>
+  z.object({
+    hostId: z.literal('local'),
+    scope: z.object({ repoId: z.string(), repoPath: z.string(), root: z.string() }),
+    checkout: z.object({
+      path: z.string(),
+      physicalPath: z.string(),
+      identity: z.string(),
+      rootIdentity: z.string(),
+      admin: z.string(),
+      adminIdentity: z.string(),
+      marker: z.string(),
+      createdAt: z.number()
+    }),
+    id: z.uuid(),
+    generation: z.number().int().positive(),
+    instanceId: z.string().min(1),
+    branch: z.string(),
+    baseCommit: z.string().regex(/^(?:[a-f\d]{40}|[a-f\d]{64})$/),
+    keep: z.array(z.string()),
+    phase: transactionPhase,
+    nextInstanceId: z.string().optional(),
+    nextBranch: z.string().optional(),
+    nextBaseCommit: z.string().optional(),
+    diagnostic: z.string().optional()
+  })
+)
 
 const journalShape = z.lazy(() =>
   z.object({
     version: z.literal(1),
     entries: z.array(
-      z.object({
-        hostId: z.literal('local'),
-        scope: z.object({ repoId: z.string(), repoPath: z.string(), root: z.string() }),
-        checkout: z.object({
-          path: z.string(),
-          physicalPath: z.string(),
-          identity: z.string(),
-          rootIdentity: z.string(),
-          admin: z.string(),
-          adminIdentity: z.string(),
-          marker: z.string(),
-          createdAt: z.number()
-        }),
-        id: z.uuid(),
-        generation: z.number().int().positive(),
-        instanceId: z.string().min(1),
-        branch: z.string(),
-        baseCommit: z.string().regex(/^(?:[a-f\d]{40}|[a-f\d]{64})$/),
-        keep: z.array(z.string()),
-        phase: z.enum([
-          'checking',
-          'parking',
-          'cleaning',
-          'retiring',
-          'idle',
-          'reserved',
-          'claiming',
-          'publishing',
-          'active',
-          'evicting',
-          'evicted',
-          'pending'
-        ]),
-        nextInstanceId: z.string().optional(),
-        nextBranch: z.string().optional(),
-        nextBaseCommit: z.string().optional(),
-        diagnostic: z.string().optional()
+      checkoutEntryShape.extend({
+        checking: z
+          .object({
+            head: z.string(),
+            previous: checkoutEntryShape.optional()
+          })
+          .optional(),
+        interruptedPhase: transactionPhase.optional()
       })
     )
   })

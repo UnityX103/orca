@@ -24738,7 +24738,8 @@
           "estimatePending": "Estimating directory size…",
           "estimateSize": "Estimated directory size · {{size}}",
           "estimateUnavailable": "Directory size estimate unavailable.",
-          "deleteAction": "Delete directories"
+          "deleteAction": "Delete directories",
+          "recheck": "Recheck"
         }
       },
       "bitbucket": {

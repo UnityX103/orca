@@ -140,7 +140,7 @@ export type FilesystemApi = {
         connectionId?: string
         access?: LocalFileAccess
         diskPrecondition?: FileWriteDiskPrecondition
-      } & SshMutationExpectation
+      } & SshMutationExpectation & { expectedInstanceId?: string }
     ) => Promise<FileWriteResult>
     /** Atomic replacement of a binary file; absent where only text saves are served. */
     writeFileBytes?: (
@@ -149,6 +149,7 @@ export type FilesystemApi = {
         bytes: Uint8Array
         connectionId?: string
         access?: LocalFileAccess
+        expectedInstanceId?: string
         diskPrecondition: FileBytesWritePrecondition
       } & SshMutationExpectation
     ) => Promise<FileWriteResult>
@@ -156,14 +157,14 @@ export type FilesystemApi = {
       args: {
         filePath: string
         connectionId?: string
-      } & SshMutationExpectation
+      } & SshMutationExpectation & { expectedInstanceId?: string }
     ) => Promise<void>
     createDir: (
       args: {
         dirPath: string
         connectionId?: string
         followSymlinks?: boolean
-      } & SshMutationExpectation
+      } & SshMutationExpectation & { expectedInstanceId?: string }
     ) => Promise<void>
     rename: (
       args: {
@@ -171,14 +172,14 @@ export type FilesystemApi = {
         newPath: string
         connectionId?: string
         access?: LocalFileAccess
-      } & SshMutationExpectation
+      } & SshMutationExpectation & { expectedInstanceId?: string }
     ) => Promise<void>
     copy: (
       args: {
         sourcePath: string
         destinationPath: string
         connectionId?: string
-      } & SshMutationExpectation
+      } & SshMutationExpectation & { expectedInstanceId?: string }
     ) => Promise<void>
     deletePath: (
       args: {
@@ -186,7 +187,7 @@ export type FilesystemApi = {
         connectionId?: string
         recursive?: boolean
         permanent?: boolean
-      } & SshMutationExpectation
+      } & SshMutationExpectation & { expectedInstanceId?: string }
     ) => Promise<void>
     stat: (args: {
       filePath: string
@@ -234,7 +235,7 @@ export type FilesystemApi = {
         connectionId?: string
         ensureDir?: boolean
         access?: LocalFileAccess
-      } & SshMutationExpectation
+      } & SshMutationExpectation & { expectedInstanceId?: string }
     ) => Promise<{ results: ImportItemResult[] }>
     stageExternalPathsForRuntimeUpload: (args: {
       sourcePaths: string[]

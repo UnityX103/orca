@@ -15,7 +15,12 @@ import { withProjectWorktreeCreate } from '../../../workspaces/creation/worktree
 import { getExplicitWorktreeIdSelector } from '../catalog/runtime-worktree-selection'
 import { createdWorktreeLifecycleIdentity } from '../lifecycle/worktree-lifecycle-event'
 import { RuntimeNestedWorktreeRemoval } from '../removal/runtime-nested-worktree-removal'
-import { assertRecycleInstance } from '../../../workspaces/recycle/worktree-recycle-host'
+import {
+  assertRecycleInstance,
+  refreshRestoredRecycleProof
+} from '../../../workspaces/recycle/worktree-recycle-host'
+import { getLocalProjectWorktreeGitOptions } from '../../../workspaces/execution-host/project-runtime-git-options'
+import { queueWorkspaceRestore } from '../lifecycle/workspace-lifecycle-commands'
 
 export type ArchiveManagedWorktreeResult = {
   worktreeId: string
@@ -116,8 +121,10 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
     if (!parsed) {
       throw new Error('selector_not_found')
     }
-    return this.exclusiveArchiveOperation(worktreeId, () =>
-      this.restoreArchivedCheckout(worktreeId, parsed.repoId, parsed.worktreePath, options)
+    return queueWorkspaceRestore(this, worktreeId, options.hostId, () =>
+      this.exclusiveArchiveOperation(worktreeId, () =>
+        this.restoreArchivedCheckout(worktreeId, parsed.repoId, parsed.worktreePath, options)
+      )
     )
   }
 
@@ -150,7 +157,8 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
     const repo = owner.repo
     const hostId = getRepoExecutionHostId(repo)
     assertRecycleInstance(store, worktreeId, hostId, options.expectedInstanceId)
-    const archived = readWorktreeMetaForHost(store, worktreeId, hostId)?.archivedCheckout
+    const meta = readWorktreeMetaForHost(store, worktreeId, hostId)
+    const archived = meta?.archivedCheckout
     if (!archived) {
       throw new Error('This workspace is not archived.')
     }
@@ -174,6 +182,13 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
       store.setWorktreeMeta(hostWorktreeTarget({ id: worktreeId, hostId }), {
         isArchived: false,
         archivedCheckout: undefined,
+        recycleCheckoutProof: await refreshRestoredRecycleProof(
+          store,
+          repo,
+          path,
+          meta?.instanceId,
+          getLocalProjectWorktreeGitOptions(store, repo)
+        ),
         lastActivityAt: Date.now()
       })
       // Archive ran the teardown hook, so setup runs on every restore; no terminal here, so in-process.

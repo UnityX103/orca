@@ -2,7 +2,9 @@ import {
   WorktreeRecycle,
   WorktreeRecyclePool,
   WorktreeRecyclePoolStatus,
-  WorktreeRecycleEviction
+  WorktreeRecycleEviction,
+  WorktreeRecycleApproval,
+  WorktreeRecycleRecovery
 } from '../../../../../shared/rpc-contract/workspaces/worktree-recycle-params'
 import { defineMethod } from '../../core'
 import { resolvePairedCallerHostId } from '../pairing/paired-caller-host-id'
@@ -34,13 +36,26 @@ export const WORKTREE_RECYCLE_METHODS = [
     params: WorktreeRecyclePool,
     handler: async (params, { runtime }) => {
       const rule = await runtime.getWorktreeRecycleRule(params.repoId)
-      return rule?.source === 'yaml' ? rule : null
+      return rule?.source === 'local' ? { source: 'local' as const, script: '' } : rule
     }
+  }),
+  defineMethod({
+    name: 'worktree.approveRecycleRule',
+    permission: 'workspace',
+    params: WorktreeRecycleApproval,
+    handler: (params, { runtime }) => runtime.approveWorktreeRecycleRule(params.repoId, params.hash)
   }),
   defineMethod({
     name: 'worktree.evictRecyclePool',
     permission: 'workspace',
     params: WorktreeRecycleEviction,
     handler: (params, { runtime }) => runtime.evictWorktreeRecyclePool(params)
+  }),
+  defineMethod({
+    name: 'worktree.reconcileRecyclePool',
+    permission: 'workspace',
+    params: WorktreeRecycleRecovery,
+    handler: (params, { runtime }) =>
+      runtime.reconcileWorktreeRecyclePool(params.repoId, params.selection)
   })
 ]

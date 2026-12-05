@@ -15,6 +15,7 @@ export function isValidRuntimeFileBase64(value: unknown): value is string {
 
 export const FileMutationOpen = lazyZodSchema(() =>
   FileOpen.extend({
+    expectedInstanceId: z.string().min(1).max(128).optional(),
     expectedExecutionHostId: z.string().min(1).optional(),
     expectedSshTargetId: z.string().min(1).optional(),
     expectedSshConnectionGeneration: z.number().int().nonnegative().optional()
@@ -70,6 +71,7 @@ export const FileWriteBase64Chunk = lazyZodSchema(() =>
 
 export const FileRename = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: z.string().min(1).max(128).optional(),
     expectedExecutionHostId: z.string().min(1).optional(),
     expectedSshTargetId: z.string().min(1).optional(),
     expectedSshConnectionGeneration: z.number().int().nonnegative().optional(),
@@ -86,6 +88,7 @@ export const FileRename = lazyZodSchema(() =>
 
 export const FileCopy = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: z.string().min(1).max(128).optional(),
     expectedExecutionHostId: z.string().min(1).optional(),
     expectedSshTargetId: z.string().min(1).optional(),
     expectedSshConnectionGeneration: z.number().int().nonnegative().optional(),
@@ -102,6 +105,7 @@ export const FileCopy = lazyZodSchema(() =>
 
 export const FileCommitUpload = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: z.string().min(1).max(128).optional(),
     expectedExecutionHostId: z.string().min(1).optional(),
     expectedSshTargetId: z.string().min(1).optional(),
     expectedSshConnectionGeneration: z.number().int().nonnegative().optional(),

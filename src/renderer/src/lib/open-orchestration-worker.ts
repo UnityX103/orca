@@ -50,14 +50,36 @@ export function revealWorkerPane(
 
 type OpenableWorker = Pick<
   OrchestrationSessionWorker,
-  'dispatchId' | 'title' | 'worktreeId' | 'chatSessionId'
+  'dispatchId' | 'title' | 'worktreeId' | 'chatSessionId' | 'workspaceInstanceId'
 > &
   Partial<Pick<OrchestrationSessionWorker, 'host'>>
 
 /** A worker whose terminal is gone and has no log to show opens its workspace, where its work is. Only a workspace its
  *  record places on the host that answered: a federated worker's is on another computer, and a row without a record
  *  gets the notice. */
-function revealWorkspaceOfGoneTerminal(worker: OpenableWorker, target: RuntimeClientTarget): void {
+async function revealWorkspaceOfGoneTerminal(
+  worker: OpenableWorker,
+  target: RuntimeClientTarget
+): Promise<void> {
+  if (worker.host === 'local' && worker.worktreeId) {
+    try {
+      const { worktree } = await callRuntimeRpc<{ worktree: { instanceId?: string } }>(
+        target,
+        'worktree.show',
+        {
+          worktree: `id:${worker.worktreeId}`,
+          verifyWorkspaceInstance: true,
+          expectedInstanceId: worker.workspaceInstanceId
+        }
+      )
+      if (worker.workspaceInstanceId && worker.workspaceInstanceId !== worktree.instanceId) {
+        throw new Error('workspace_instance_changed')
+      }
+    } catch {
+      showAgentPaneUnavailable()
+      return
+    }
+  }
   const outcome =
     worker.host === 'local' && worker.worktreeId
       ? activateAndRevealWorkspaceWithOutcome(worker.worktreeId, {
@@ -91,8 +113,10 @@ export function openOrchestrationWorker(worker: OpenableWorker, target: RuntimeC
   }
   // The host finds the terminal gone at lookup (no pane for its handle), or focus finds it gone.
   const terminalGone = (): void =>
-    void openWorkerTranscript(worker.dispatchId, target, () =>
-      revealWorkspaceOfGoneTerminal(worker, target)
+    void openWorkerTranscript(
+      worker.dispatchId,
+      target,
+      () => void revealWorkspaceOfGoneTerminal(worker, target)
     )
   void openOrchestrationDispatch(`dispatch:${worker.dispatchId}`, worker.title, target, {
     open: { ...structuredSessionOpenFeedback, terminalGone },

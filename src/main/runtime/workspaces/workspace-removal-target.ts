@@ -1,4 +1,5 @@
 import type { ResolvedWorktree } from './catalog/runtime-worktree-path-identity'
+import { retireActiveRecyclePath } from '../../workspaces/recycle/worktree-recycle-host'
 import type {
   RemoveManagedWorktreeOptions,
   RuntimeWorktreeRemovalTarget
@@ -154,12 +155,10 @@ export abstract class OrcaRuntimeWithResolveWorktreeRemovalTarget extends Runtim
     removalHostId?: ExecutionHostId
   ): Promise<void> {
     this.clearOptimisticReconcileToken(worktreeId)
-    const archived = Boolean(
-      (removalHostId
-        ? readWorktreeMetaForHost(store, worktreeId, removalHostId)
-        : store.getWorktreeMeta(worktreeId)
-      )?.archivedCheckout
-    )
+    const meta = removalHostId
+      ? readWorktreeMetaForHost(store, worktreeId, removalHostId)
+      : store.getWorktreeMeta(worktreeId)
+    const archived = Boolean(meta?.archivedCheckout)
     // Only checkout-deleting paths purge here, so the directory itself is gone.
     const metadataAndHistory = this.removeWorktreeMetadataAndHistory(
       store,
@@ -171,6 +170,9 @@ export abstract class OrcaRuntimeWithResolveWorktreeRemovalTarget extends Runtim
     this.invalidateWorktreeScanCacheForRepo(repoId)
     invalidateAuthorizedRootsCacheForRepo(store, repoId)
     await metadataAndHistory
+    if (!archived && removalHostId === LOCAL_EXECUTION_HOST_ID) {
+      await retireActiveRecyclePath(store, worktreeId, meta?.instanceId)
+    }
   }
 
   async removeWorktreeMetadataAndHistory(

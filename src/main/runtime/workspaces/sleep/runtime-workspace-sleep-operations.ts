@@ -27,6 +27,7 @@ import {
   assertRecycleInstance,
   recycleRequestInstance
 } from '../../../workspaces/recycle/worktree-recycle-host'
+import { withRecycleScopedWorkspaceAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
 import type {
   RecipeWorkspaceRemoval,
   RecipeWorkspaceRemoveParams
@@ -135,9 +136,50 @@ export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRes
   }
 
   assertOwnWorkspaceSleepInstance(target: WorkspaceSleepTarget): void {
+    this.assertWorkspaceLocatorInstance(target.worktreeId, target.expectedInstanceId)
+  }
+
+  assertWorkspaceLocatorInstance(
+    worktreeId: string,
+    expectedInstanceId: string | undefined,
+    hostId?: string
+  ): void {
     if (this.store) {
-      assertRecycleInstance(this.store, target.worktreeId, undefined, target.expectedInstanceId)
+      assertRecycleInstance(this.store, worktreeId, hostId, expectedInstanceId)
     }
+  }
+
+  async assertTerminalWorkspaceInstance(
+    selector: string | undefined,
+    expectedInstanceId: string | undefined
+  ): Promise<void> {
+    if (selector && this.store?.getProfileStorageDirectory) {
+      const worktree = await this.resolveWorkspaceSelector(selector)
+      assertRecycleInstance(
+        this.store,
+        worktree.id,
+        worktree.hostId,
+        recycleRequestInstance(selector, worktree, expectedInstanceId)
+      )
+    }
+  }
+
+  async runWorkspaceInstanceAction<T>(
+    selector: string | undefined,
+    expectedInstanceId: string | undefined,
+    action: () => Promise<T>
+  ): Promise<T> {
+    if (!selector || !this.store?.getProfileStorageDirectory) {
+      return action()
+    }
+    const worktree = await this.resolveWorkspaceSelector(selector)
+    return withRecycleScopedWorkspaceAction(
+      this.store,
+      worktree,
+      selector,
+      expectedInstanceId,
+      action
+    )
   }
 
   /** A phone's wake, queued: it waits out a sleep still running, and a delete cancels it. Never rejects. */

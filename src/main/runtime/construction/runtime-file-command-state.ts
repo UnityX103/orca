@@ -6,6 +6,7 @@ import type { GitAdmissionTier } from '../../../shared/rpc-contract/source-contr
 import type { LocalProjectGhExecOptions } from '../../workspaces/execution-host/project-runtime-git-options'
 import { OrcaRuntimeWithPreservedBranchCleanup } from './runtime-host-services'
 import { createRuntimeFileWatcherRemoval } from '../workspaces/removal/runtime-file-watcher-removal'
+import { withRecycleScopedWorkspaceAction } from '../../workspaces/recycle/worktree-recycle-action-fence'
 import {
   isChatScratchWorktreeId,
   resolveChatScratchSelectorFolder
@@ -84,6 +85,26 @@ export abstract class OrcaRuntimeWithFileCommands extends OrcaRuntimeWithPreserv
   abstract requireStore(): RuntimeStore
 
   protected abstract resolveRepoSelector(selector: RuntimeRepoSelector): Promise<Repo>
+
+  async runFileWorkspaceInstanceAction<T>(
+    selector: string,
+    expectedInstanceId: string | undefined,
+    action: () => Promise<T>
+  ): Promise<T> {
+    const store = this.requireStore()
+    if (!store.getProfileStorageDirectory) {
+      return action()
+    }
+    const { worktree, executionHostId } =
+      await this.runtimeFileCommandHost.resolveRuntimeFileTarget(selector)
+    return withRecycleScopedWorkspaceAction(
+      store,
+      { ...worktree, hostId: executionHostId },
+      selector,
+      expectedInstanceId,
+      action
+    )
+  }
 
   protected readonly runtimeFileCommandHost: RuntimeFileCommandHost = {
     getRuntimeId: () => this.runtimeId,

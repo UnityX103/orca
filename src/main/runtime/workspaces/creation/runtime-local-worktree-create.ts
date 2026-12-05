@@ -41,6 +41,7 @@ import {
 } from '../../../workspaces/creation/worktree-create-in-flight'
 import { resolveRuntimeSetupDecision } from './runtime-local-worktree-setup'
 import { reserveHostRecycledCheckout } from '../../../workspaces/recycle/worktree-recycle-host'
+import { composeWorktreeId, worktreeIdsEqual } from '../../../../shared/worktree/id'
 import { WorktreeCreateSetupChoiceRefusedError } from './worktree-create-setup-choice-refusal'
 import type { PreparationRearmHolder } from '../../../workspaces/creation/preparation/worktree-create-preparation'
 import {
@@ -53,6 +54,7 @@ type RuntimeLocalWorktreeCreateArgs<T> = {
   repo: Repo
   store: RuntimeStore
   createdWithAgent: RuntimeManagedWorktreeCreateArgs['createdWithAgent']
+  parentWorktreeId?: string
   hostedReviewExecutionContext?: HostedReviewExecutionOptions
   resolveRemoteTrackingBase: (
     path: string,
@@ -77,14 +79,19 @@ type RuntimeLocalWorktreeCreateArgs<T> = {
 
 export function createRuntimeLocalManagedWorktree<T>(args: RuntimeLocalWorktreeCreateArgs<T>) {
   const pathClaim = openWorktreeCreatePathClaim()
+  const poolPathClaim = openWorktreeCreatePathClaim()
   return worktreeCreateGit
-    .run(() => performRuntimeLocalWorktreeCreate(args, pathClaim))
-    .finally(pathClaim.release)
+    .run(() => performRuntimeLocalWorktreeCreate(args, pathClaim, poolPathClaim))
+    .finally(() => {
+      poolPathClaim.release()
+      pathClaim.release()
+    })
 }
 
 async function performRuntimeLocalWorktreeCreate<T>(
   args: RuntimeLocalWorktreeCreateArgs<T>,
-  pathClaim: WorktreeCreatePathClaim
+  pathClaim: WorktreeCreatePathClaim,
+  poolPathClaim: WorktreeCreatePathClaim
 ) {
   const { request, repo, store } = args
   const hostSettings = store.getSettings()
@@ -188,6 +195,11 @@ async function performRuntimeLocalWorktreeCreate<T>(
   if (eligibleRecycle && repo.worktreeRecycle?.enabled) {
     await baseRefRefresh.finish()
   }
+  const isParentPath = (path: string) =>
+    Boolean(
+      args.parentWorktreeId &&
+      worktreeIdsEqual(args.parentWorktreeId, composeWorktreeId(repo.id, path))
+    )
   const recycle = await reserveHostRecycledCheckout({
     store,
     repo,
@@ -197,11 +209,15 @@ async function performRuntimeLocalWorktreeCreate<T>(
     baseRef: base.remoteTrackingBase?.ref ?? base.baseBranch,
     branchIntent: request.branchIntent,
     supportedCreate: eligibleRecycle,
-    pathClaim
+    pathClaim: poolPathClaim,
+    acceptsPath: (path) => !isParentPath(path)
   })
   const worktreePath = recycle?.path ?? candidate.worktreePath
   let releaseInFlightHold: (() => void) | undefined
   try {
+    if (isParentPath(worktreePath)) {
+      throw new Error('A worktree cannot parent itself.')
+    }
     releaseInFlightHold = await holdInFlightWorktreeCreate(
       repo.id,
       worktreePath,

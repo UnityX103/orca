@@ -116,7 +116,13 @@ export const ToolCallerParams = lazyZodSchema(() =>
 
 // Why optional: only a host advertising the workspace-sleep-mark capability is sent `markAsleep`.
 export const SleepWorkspaceParams = lazyZodSchema(() =>
-  z.object({ workspaceId: z.string().min(1), markAsleep: z.literal(true).optional() }).strict()
+  z
+    .object({
+      workspaceId: z.string().min(1),
+      expectedInstanceId: z.string().min(1).max(128).optional(),
+      markAsleep: z.literal(true).optional()
+    })
+    .strict()
 )
 
 export const AcknowledgeAttentionParams = lazyZodSchema(() =>

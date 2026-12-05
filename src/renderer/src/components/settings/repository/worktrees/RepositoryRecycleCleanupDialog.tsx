@@ -1,6 +1,7 @@
 import { formatBytes } from '../../../../../../shared/text/format-bytes'
 import {
   WORKTREE_RECYCLE_ESTIMATE_LIMIT,
+  type WorktreePoolView,
   type WorktreePoolSelection
 } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 import { useTranslate } from '@/i18n/use-translate'
@@ -22,13 +23,13 @@ export type RecycleCleanupConfirmation = {
 }
 
 export async function estimateRecycleCleanup(
-  repoId: string,
+  readPool: (selected: WorktreePoolSelection[]) => Promise<WorktreePoolView>,
   { preview, selected }: RecycleCleanupConfirmation
 ): Promise<number | null> {
   if (selected.length > WORKTREE_RECYCLE_ESTIMATE_LIMIT) {
     return null
   }
-  const view = await window.api.worktrees.recyclePool(repoId, selected)
+  const view = await readPool(selected)
   const sizes = view.directories.flatMap((row) =>
     row.estimatedBytes === undefined ? [] : [row.estimatedBytes]
   )

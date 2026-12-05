@@ -33,6 +33,7 @@ const ownerUnresolved = (): Error => new Error(getFileExplorerOwnerUnresolvedMes
 export type FileExplorerOperationRoute = {
   target: RuntimeClientTarget
   connectionId?: string
+  expectedInstanceId?: string
   expectedExecutionHostId?: 'local' | `ssh:${string}`
   expectedSshTargetId?: string
   expectedSshConnectionGeneration?: number
@@ -217,8 +218,12 @@ export function captureFileExplorerOperationGuard(
   if (operationHost.kind === 'ssh' && expectedSshConnectionGeneration === undefined) {
     throw ownerUnresolved()
   }
+  const readInstance = () =>
+    useAppStore.getState().getKnownWorktreeById?.(worktreeId, operationHost.id)?.instanceId
+  const expectedInstanceId = readInstance()
   const guardedRoute: FileExplorerOperationRoute = {
     ...route,
+    ...(expectedInstanceId ? { expectedInstanceId } : {}),
     expectedExecutionHostId: operationHost.kind === 'ssh' ? operationHost.id : 'local',
     ...(operationHost.kind === 'ssh' ? { expectedSshTargetId: operationHost.targetId } : {}),
     ...(expectedSshConnectionGeneration === undefined ? {} : { expectedSshConnectionGeneration })
@@ -228,8 +233,9 @@ export function captureFileExplorerOperationGuard(
     assertCurrent: () => {
       generationGuard.assertCurrent()
       if (
+        readInstance() !== expectedInstanceId ||
         getExpectedSshConnectionGeneration(useAppStore.getState(), operationRoute) !==
-        expectedSshConnectionGeneration
+          expectedSshConnectionGeneration
       ) {
         throw ownerUnresolved()
       }

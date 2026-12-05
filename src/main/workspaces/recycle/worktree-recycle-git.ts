@@ -65,30 +65,35 @@ export async function pinRecycleCheckout(
   checkout: RecycleCheckout
   git: Awaited<ReturnType<typeof readWorktreeList>>[number]
 }> {
-  const listing = await readWorktreeList(scope.repoPath)
+  const [listing, physicalRoot, requestedRealPath] = await Promise.all([
+    readWorktreeList(scope.repoPath),
+    realpath(scope.root),
+    realpath(requestedPath)
+  ])
   const git = getRegisteredDeletableWorktree(
     scope.repoPath,
-    requestedPath,
+    listing.find((row) => areWorktreePathsEqual(row.path, requestedPath))?.path ??
+      requestedRealPath,
     listing,
     CLIENT_REMOVAL_HOME
   )
   const path = git.path
   const paths = getPathOps(scope.root, path)
-  if (!containsPath(scope.root, path, paths) || areWorktreePathsEqual(scope.root, path)) {
+  const listedRoot = containsPath(scope.root, path, paths) ? scope.root : physicalRoot
+  if (!containsPath(listedRoot, path, paths) || areWorktreePathsEqual(listedRoot, path)) {
     throw new Error('The workspace is outside the current workspace root.')
   }
-  const [physicalRoot, physicalPath, root, entry, marker, gitDirectory, commonDirectory] =
-    await Promise.all([
-      realpath(scope.root),
-      realpath(path),
-      directoryIdentity(scope.root),
-      directoryIdentity(path),
-      readCheckoutMarkerState(path),
-      recycleGit(path, ['rev-parse', '--absolute-git-dir']),
-      recycleGit(scope.repoPath, ['rev-parse', '--git-common-dir'])
-    ])
+  const [physicalPath, root, entry, marker, gitDirectory, commonDirectory] = await Promise.all([
+    realpath(path),
+    directoryIdentity(scope.root),
+    directoryIdentity(path),
+    readCheckoutMarkerState(path),
+    recycleGit(path, ['rev-parse', '--absolute-git-dir']),
+    recycleGit(scope.repoPath, ['rev-parse', '--git-common-dir'])
+  ])
   if (
-    !areWorktreePathsEqual(physicalPath, join(physicalRoot, relative(scope.root, path))) ||
+    !areWorktreePathsEqual(physicalPath, requestedRealPath) ||
+    !areWorktreePathsEqual(physicalPath, join(physicalRoot, relative(listedRoot, path))) ||
     root.device !== entry.device ||
     marker.kind !== 'file'
   ) {
@@ -149,6 +154,30 @@ export async function verifyRecycleCheckout(
   }
 }
 
+export async function verifyExistingRecycleCheckoutAge(
+  checkout: RecycleCheckout,
+  orcaCreatedAt: number
+): Promise<void> {
+  const stamps = await Promise.all(
+    [join(checkout.physicalPath, '.git'), join(checkout.admin, 'gitdir')].map((path) =>
+      lstat(toHostFilesystemPath(path))
+    )
+  )
+  if (
+    !Number.isFinite(orcaCreatedAt) ||
+    checkout.createdAt <= 0 ||
+    checkout.createdAt >= orcaCreatedAt + 1 ||
+    stamps.some(
+      (stamp) =>
+        !stamp.isFile() ||
+        stamp.birthtimeMs <= 0 ||
+        Math.max(stamp.birthtimeMs, stamp.ctimeMs, stamp.mtimeMs) >= orcaCreatedAt + 1
+    )
+  ) {
+    throw new Error('The registered Git checkout cannot be tied to its original Orca creation.')
+  }
+}
+
 export async function recycleLockMatches(
   checkout: RecycleCheckout,
   reason: string
@@ -162,6 +191,18 @@ export async function recycleLockMatches(
   })
   return Boolean(
     info?.isFile() && info.size <= 128 && (await readFile(lock, 'utf8')) === `${reason}\n`
+  )
+}
+
+export async function recycleLockAbsent(checkout: RecycleCheckout): Promise<boolean> {
+  return lstat(toHostFilesystemPath(join(checkout.admin, 'locked'))).then(
+    () => false,
+    (error: unknown) => {
+      if (getErrorCode(error) === 'ENOENT') {
+        return true
+      }
+      throw error
+    }
   )
 }
 
@@ -193,11 +234,8 @@ export async function resolveRecycleCommit(repoPath: string, ref: string): Promi
   return commit
 }
 
-export async function readRecycleGitPaths(
-  checkout: RecycleCheckout,
-  baseCommit: string
-): Promise<[string[], string[]]> {
-  const [status, index, base] = await Promise.all([
+export async function readRecycleGitPaths(checkout: RecycleCheckout, baseCommit: string) {
+  const [status, index, submodules, base] = await Promise.all([
     recycleGit(checkout.path, [
       'status',
       '--porcelain=v1',
@@ -206,7 +244,8 @@ export async function readRecycleGitPaths(
       '--ignore-submodules=none'
     ]),
     recycleGit(checkout.path, ['ls-files', '-v', '-z']),
-    recycleGit(checkout.path, ['ls-tree', '-r', '--name-only', '-z', baseCommit])
+    recycleGit(checkout.path, ['ls-files', '--stage', '-z']),
+    recycleGit(checkout.path, ['ls-tree', '-r', '-z', baseCommit])
   ])
   if (status.stdout) {
     throw new Error('Commit or remove tracked changes before recycling this workspace.')
@@ -242,5 +281,23 @@ export async function readRecycleGitPaths(
       }
       return path.slice(2)
     })
-  return [indexed, base.stdout.split('\0').filter(Boolean)]
+  const splitEntry = (record: string) => {
+    const tab = record.indexOf('\t')
+    return { fields: record.slice(0, tab).split(' '), path: record.slice(tab + 1) }
+  }
+  const tree = base.stdout.split('\0').filter(Boolean).map(splitEntry)
+  const baseLinks = new Map(
+    tree.filter(({ fields }) => fields[0] === '160000').map(({ path, fields }) => [path, fields[2]])
+  )
+  const indexLinks = submodules.stdout
+    .split('\0')
+    .filter((record) => record.startsWith('160000 '))
+    .map(splitEntry)
+  if (indexLinks.some(({ path, fields }) => baseLinks.get(path) !== fields[1])) {
+    throw new Error('The selected base changes an existing Git submodule.')
+  }
+  return {
+    groups: [indexed, tree.map(({ path }) => path)],
+    gitlinks: indexLinks.map(({ path }) => path)
+  }
 }

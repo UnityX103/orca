@@ -2,6 +2,7 @@ import { lstat, opendir, realpath, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
 import { removeHostTree, toHostFilesystemPath } from '../../filesystem/host-tree-removal'
+import type { readRecycleGitPaths } from './worktree-recycle-git'
 
 import {
   folded,
@@ -96,9 +97,10 @@ async function inspectCleanTree(
 export async function buildRecyclePlan(
   scope: AuditScope,
   manifest: RecycleManifest,
-  gitPaths: readonly (readonly string[])[]
+  gitPaths: Awaited<ReturnType<typeof readRecycleGitPaths>>
 ): Promise<RecyclePlan> {
-  const { tracked, directories } = trackedPaths(gitPaths, manifest)
+  const { tracked, directories } = trackedPaths(gitPaths.groups, manifest)
+  const gitlinks = new Set(gitPaths.gitlinks.map(folded))
   const root = await realpath(scope.worktreePath)
   const { dev } = await lstat(root, { bigint: true })
   const keep: ClassifiedPath[] = []
@@ -149,7 +151,13 @@ export async function buildRecyclePlan(
           await inspectCleanTree(root, path, dev, spend)
         }
         ;(retained ? keep : clean).push(item)
-      } else if (tracked.has(key) && !entry.isDirectory()) {
+      } else if (tracked.has(key) && (!entry.isDirectory() || gitlinks.has(key))) {
+        if (gitlinks.has(key)) {
+          if (!entry.isDirectory()) {
+            throw new Error(`Unexpected Git submodule boundary: ${path}`)
+          }
+          await inspectPath(root, path, dev)
+        }
         continue
       } else if (entry.isDirectory() && (directories.has(key) || declarationAncestors.has(key))) {
         await inspectPath(root, path, dev)
@@ -197,20 +205,6 @@ export async function applyRecyclePlan(
       await unlink(toHostFilesystemPath(target))
     } else {
       await removeHostTree(target, { beforeAttempt: verify })
-    }
-  }
-}
-
-export async function verifyRecycleCacheRemoval(
-  worktreePath: string,
-  plan: RecyclePlan
-): Promise<void> {
-  const root = await realpath(worktreePath)
-  const { dev } = await lstat(root, { bigint: true })
-  const spend = walkBudget()
-  for (const item of plan.keep) {
-    if (!item.linked) {
-      await inspectCleanTree(root, item.path, dev, spend)
     }
   }
 }

@@ -124,6 +124,7 @@ export const STRUCTURED_AGENT_SESSION_METHODS = [
     params: SleepWorkspaceParams,
     handler: async (params, ctx) => {
       requireStructuredCapability(ctx)
+      ctx.runtime.assertWorkspaceLocatorInstance?.(params.workspaceId, params.expectedInstanceId)
       if (params.markAsleep) {
         return (await requireInstalledHost(ctx)).sleepWorkspace(params.workspaceId, true)
       }

@@ -54,6 +54,7 @@ export async function renameFileOnDisk(args: RenameFileArgs): Promise<void> {
     connectionId: operationRoute.connectionId,
     expectedExecutionHostId: operationRoute.expectedExecutionHostId,
     expectedSshTargetId: operationRoute.expectedSshTargetId,
+    expectedInstanceId: operationRoute.expectedInstanceId,
     expectedSshConnectionGeneration: operationRoute.expectedSshConnectionGeneration
   }
 

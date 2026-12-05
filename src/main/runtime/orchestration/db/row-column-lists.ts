@@ -127,7 +127,8 @@ export const WORKER_TERMINAL_RESOURCE_COLUMNS = [
   'auto_release_dispatch_id',
   'created_at',
   'updated_at',
-  'resume_session'
+  'resume_session',
+  'workspace_instance_id'
 ] as const satisfies readonly (keyof WorkerTerminalResourceRow)[]
 
 export const ATTEMPT_OBSERVATION_FACT_COLUMNS = [

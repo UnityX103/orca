@@ -179,6 +179,10 @@ export abstract class OrcaRuntimeWithCreateManagedWorktree extends OrcaRuntimeWi
       repo,
       store: this.requireStore(),
       createdWithAgent: effectiveCreatedWithAgent,
+      parentWorktreeId:
+        lineageResolution.kind === 'lineage' && lineageResolution.parent.type === 'worktree'
+          ? lineageResolution.parent.worktree.id
+          : undefined,
       hostedReviewExecutionContext: this.getHostedReviewExecutionOptions(repo),
       resolveRemoteTrackingBase: (path, base, ...options) =>
         this.resolveRemoteTrackingBase(path, base, ...options),

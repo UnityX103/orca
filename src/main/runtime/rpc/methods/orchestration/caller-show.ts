@@ -22,6 +22,7 @@ import type { RpcContext } from '../../core'
 import { defineOrchestrationMethod } from './access/orchestration-method-access'
 import { openClosedWorkerTerminal } from './worker/follow-up/closed-worker-terminal'
 import { ensureStructuredHostInstalled } from '../structured-sessions/creation/structured-agent-session-gate'
+import { workerWorkspaceIsCurrent } from '../../../orchestration/db/worker-dispatch/worker-workspace-instance'
 
 async function locateParty(
   params: z.infer<typeof PartyLocationParams>,
@@ -35,10 +36,18 @@ async function locateParty(
     // Terminal routing remains usable when chat records cannot be installed.
   }
   const { runtime } = ctx
+  const db = runtime.getOrchestrationDb()
+  if (
+    db &&
+    params.address.startsWith('dispatch:') &&
+    !workerWorkspaceIsCurrent(runtime, db, params.address.slice('dispatch:'.length))
+  ) {
+    return { location: null, lost: 'terminal' }
+  }
   return locateOrchestrationParty(
     params.address,
     {
-      db: runtime.getOrchestrationDb(),
+      db,
       records,
       terminalPaneKey: (handle) => runtime.getTerminalPaneKey(handle),
       terminalHandleForPaneKey: (paneKey) => runtime.getTerminalHandleForPaneKey(paneKey)

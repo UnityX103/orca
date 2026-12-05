@@ -1,4 +1,5 @@
 import type { OrcaRuntimeService } from '../../../runtime/orca-runtime'
+import { retireActiveRecyclePath } from '../../../workspaces/recycle/worktree-recycle-host'
 import { getLocalPtyProvider } from '../../pty/provider/registry'
 import { clearProviderPtyState } from '../../pty/provider/state-cleanup'
 import { killAllProcessesForWorktree } from '../../../runtime/workspaces/removal/lazy-worktree-teardown'
@@ -115,19 +116,20 @@ export function removeWorktreeMetadataAndTransientState(
 }
 
 /** The purge for removals that deleted the checkout; also drops the workspace trust Orca wrote for it. */
-export function removeDeletedCheckoutMetadataAndTransientState(
+export async function removeDeletedCheckoutMetadataAndTransientState(
   context: Parameters<typeof removeWorktreeMetadataAndTransientState>[0],
   worktreeId: string,
   hostId?: ExecutionHostId,
   snapshotPruneBatchId?: string
 ): Promise<void> {
-  return removeWorktreeMetadataAndTransientState(
-    context,
-    worktreeId,
-    hostId,
-    snapshotPruneBatchId,
-    {
-      dropAgentTrust: true
-    }
-  )
+  const instanceId =
+    hostId === 'local'
+      ? context.store.getWorktreeMetaForHost(worktreeId, hostId)?.instanceId
+      : undefined
+  await removeWorktreeMetadataAndTransientState(context, worktreeId, hostId, snapshotPruneBatchId, {
+    dropAgentTrust: true
+  })
+  if (instanceId) {
+    await retireActiveRecyclePath(context.store, worktreeId, instanceId)
+  }
 }

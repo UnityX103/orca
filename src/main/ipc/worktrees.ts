@@ -29,6 +29,7 @@ const WORKTREE_RECYCLE_CHANNELS = [
   'worktrees:recycleSettings',
   'worktrees:recycleRule',
   'worktrees:approveRecycleRule',
+  'worktrees:reconcileRecyclePool',
   'worktrees:recycle',
   'worktrees:evictRecyclePool'
 ] as const

@@ -19,11 +19,13 @@ const RESTART_RESUME_REOPEN_CONCURRENCY = 3
 export type TerminalWorkerRestartResumeDeps = {
   getDb: () => OrchestrationDb | null
   resumeWorkOnRestart: () => boolean
+  workspaceCurrent?: (dispatchId: string) => boolean
   /** Resumes the conversation in a new terminal of the workspace; null when it cannot. */
   reopen: (
     worktreeId: string,
     session: WorkerResumeSession,
-    mutationId: string
+    mutationId: string,
+    expectedInstanceId?: string
   ) => Promise<{ handle: string } | null>
   terminalAuthority: (
     handle: string
@@ -122,12 +124,22 @@ export abstract class RestartResumeHolds {
   private reopenNow(dispatchId: string, worker: HeldWorker): Promise<boolean> {
     const db = this.deps.getDb()
     // Stopped, released or dismissed while it waited: nothing starts, and today's outcome settles it.
-    if (this.held.get(dispatchId) !== worker || !db || !isWorkerRestartResumeOpen(db, dispatchId)) {
+    if (
+      this.held.get(dispatchId) !== worker ||
+      !db ||
+      !isWorkerRestartResumeOpen(db, dispatchId) ||
+      this.deps.workspaceCurrent?.(dispatchId) === false
+    ) {
       this.giveUp(dispatchId)
       return Promise.resolve(false)
     }
-    const { worktreeId, session } = worker.claim
-    const reopened = this.deps.reopen(worktreeId, session, `${dispatchId}:restart-resume`)
+    const { worktreeId, session, workspaceInstanceId } = worker.claim
+    const reopened = this.deps.reopen(
+      worktreeId,
+      session,
+      `${dispatchId}:restart-resume`,
+      workspaceInstanceId
+    )
     let timedOut: (() => void) | undefined
     const timer = this.deps.setTimer(() => {
       console.warn('[orchestration] resuming a terminal worker after a restart timed out', {

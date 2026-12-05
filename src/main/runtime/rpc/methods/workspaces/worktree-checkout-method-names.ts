@@ -4,5 +4,7 @@ export const WORKTREE_CHECKOUT_METHOD_NAMES = [
   'worktree.recycle',
   'worktree.recyclePool',
   'worktree.recycleRule',
+  'worktree.approveRecycleRule',
+  'worktree.reconcileRecyclePool',
   'worktree.evictRecyclePool'
 ] as const

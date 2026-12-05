@@ -1161,9 +1161,11 @@ import {
 import { WorktreeAdoptProvisionedRoot } from './workspaces/worktree-provisioned-root-params'
 import {
   WorktreeRecycle,
+  WorktreeRecycleApproval,
   WorktreeRecycleEviction,
   WorktreeRecyclePool,
-  WorktreeRecyclePoolStatus
+  WorktreeRecyclePoolStatus,
+  WorktreeRecycleRecovery
 } from './workspaces/worktree-recycle-params'
 import { RepoIconDataUrlsParams } from '../sidebar-list/catalog/repo-icon-data-urls-contract'
 import { SidebarInputsReadParams } from '../sidebar-list/feed/sidebar-inputs-feed-contract'
@@ -2412,6 +2414,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'workspacePorts.scanHost': WorkspacePortScanHostParams,
   'worktree.activate': WorktreeActivate,
   'worktree.adoptProvisionedRoot': WorktreeAdoptProvisionedRoot,
+  'worktree.approveRecycleRule': WorktreeRecycleApproval,
   'worktree.archive': WorktreeArchive,
   'worktree.autoName.availability': WorktreeAutoNameParams,
   'worktree.autoName.dismiss': WorktreeAutoNameParams,
@@ -2428,6 +2431,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'worktree.prefetchCreateBase': WorktreePrefetchCreateBase,
   'worktree.previewNestedRemoval': WorktreePreviewNestedRemoval,
   'worktree.ps': WorktreePsParams,
+  'worktree.reconcileRecyclePool': WorktreeRecycleRecovery,
   'worktree.recycle': WorktreeRecycle,
   'worktree.recyclePool': WorktreeRecyclePoolStatus,
   'worktree.recycleRule': WorktreeRecyclePool,

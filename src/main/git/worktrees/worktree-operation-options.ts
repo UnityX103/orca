@@ -57,6 +57,8 @@ export type RemoveWorktreeOptions = GitWorktreeExecOptions & {
   beforeCheckoutDelete?: () => Promise<void>
   expectedMarker?: string
   forbidAnyMarker?: boolean
+  /** Pool eviction uses host deletion so retained directory symlinks are unlinked in place. */
+  removePinnedCheckoutOnHost?: { marker: string; root: string }
 }
 
 // Bound stalled checkouts; this default also sets the floor for ORCA_WORKTREE_ADD_TIMEOUT_MS.

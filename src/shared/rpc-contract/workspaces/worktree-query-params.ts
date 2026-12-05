@@ -128,7 +128,9 @@ export const MatchFolderWorkspaces = lazyZodSchema(() => z.literal(true).optiona
 
 export const WorktreeShow = lazyZodSchema(() =>
   WorktreeSelector.extend({
-    matchFolderWorkspaces: MatchFolderWorkspaces
+    matchFolderWorkspaces: MatchFolderWorkspaces,
+    expectedInstanceId: OptionalString,
+    verifyWorkspaceInstance: z.literal(true).optional()
   })
 )
 
