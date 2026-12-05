@@ -15,6 +15,12 @@ import { withProjectWorktreeCreate } from '../../../workspaces/creation/worktree
 import { getExplicitWorktreeIdSelector } from '../catalog/runtime-worktree-selection'
 import { createdWorktreeLifecycleIdentity } from '../lifecycle/worktree-lifecycle-event'
 import { RuntimeNestedWorktreeRemoval } from '../removal/runtime-nested-worktree-removal'
+import {
+  assertRecycleInstance,
+  refreshRestoredRecycleProof
+} from '../../../workspaces/recycle/worktree-recycle-host'
+import { getLocalProjectWorktreeGitOptions } from '../../../workspaces/execution-host/project-runtime-git-options'
+import { queueWorkspaceRestore } from '../lifecycle/workspace-lifecycle-commands'
 
 export type ArchiveManagedWorktreeResult = {
   worktreeId: string
@@ -51,7 +57,7 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
   /** Delete the checkout through the normal removal refusals, keeping the branch and every workspace record. */
   async archiveManagedWorktree(
     worktreeSelector: string,
-    options: { hostId?: string } = {}
+    options: { hostId?: string; expectedInstanceId?: string } = {}
   ): Promise<ArchiveManagedWorktreeResult> {
     const store = this.requireStore()
     const requiredHostId = parseExecutionHostId(options.hostId)?.id
@@ -63,6 +69,7 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
         unmarkArchiveIfCheckoutRemains
       } = await import('./workspace-archive-checkout')
       const { hostId } = await resolveArchivableCheckout(store, target, requiredHostId)
+      assertRecycleInstance(store, target.id, hostId, options.expectedInstanceId)
       let warning: string | undefined
       let replacementCheckoutAtPath = false
       try {
@@ -74,6 +81,7 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
           runHooks: true,
           deleteBranch: false,
           waitForBackgroundRemoval: true,
+          expectedInstanceId: options.expectedInstanceId,
           ...(options.hostId ? { hostId: options.hostId } : {})
         })
         if (removal.replacementCheckoutAtPath) {
@@ -106,15 +114,17 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
   /** Recreate an archived workspace's checkout at its old path from its kept branch. */
   async restoreArchivedWorktree(
     worktreeSelector: string,
-    options: { hostId?: string; setupDecision?: SetupDecision } = {}
+    options: { hostId?: string; setupDecision?: SetupDecision; expectedInstanceId?: string } = {}
   ): Promise<RestoreArchivedWorktreeResult> {
     const worktreeId = getExplicitWorktreeIdSelector(worktreeSelector) ?? worktreeSelector
     const parsed = splitWorktreeId(worktreeId)
     if (!parsed) {
       throw new Error('selector_not_found')
     }
-    return this.exclusiveArchiveOperation(worktreeId, () =>
-      this.restoreArchivedCheckout(worktreeId, parsed.repoId, parsed.worktreePath, options)
+    return queueWorkspaceRestore(this, worktreeId, options.hostId, () =>
+      this.exclusiveArchiveOperation(worktreeId, () =>
+        this.restoreArchivedCheckout(worktreeId, parsed.repoId, parsed.worktreePath, options)
+      )
     )
   }
 
@@ -122,7 +132,7 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
     worktreeId: string,
     repoId: string,
     path: string,
-    options: { hostId?: string; setupDecision?: SetupDecision }
+    options: { hostId?: string; setupDecision?: SetupDecision; expectedInstanceId?: string }
   ): Promise<RestoreArchivedWorktreeResult> {
     const store = this.requireStore()
     const [
@@ -146,7 +156,9 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
     }
     const repo = owner.repo
     const hostId = getRepoExecutionHostId(repo)
-    const archived = readWorktreeMetaForHost(store, worktreeId, hostId)?.archivedCheckout
+    assertRecycleInstance(store, worktreeId, hostId, options.expectedInstanceId)
+    const meta = readWorktreeMetaForHost(store, worktreeId, hostId)
+    const archived = meta?.archivedCheckout
     if (!archived) {
       throw new Error('This workspace is not archived.')
     }
@@ -170,6 +182,13 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
       store.setWorktreeMeta(hostWorktreeTarget({ id: worktreeId, hostId }), {
         isArchived: false,
         archivedCheckout: undefined,
+        recycleCheckoutProof: await refreshRestoredRecycleProof(
+          store,
+          repo,
+          path,
+          meta?.instanceId,
+          getLocalProjectWorktreeGitOptions(store, repo)
+        ),
         lastActivityAt: Date.now()
       })
       // Archive ran the teardown hook, so setup runs on every restore; no terminal here, so in-process.

@@ -51,11 +51,14 @@ export type ReopenedWorker = {
 
 /** Resume a closed terminal worker's conversation in a new background tab; never a shell. Null: start a fresh agent. */
 export async function reopenWorkerTerminal(
-  runtime: Pick<OrcaRuntimeService, 'resumeAgentSessionInWorkspace'>,
+  runtime: Pick<OrcaRuntimeService, 'resumeAgentSessionInWorkspace'> &
+    Partial<Pick<OrcaRuntimeService, 'assertWorkspaceLocatorInstance'>>,
   worktreeId: string,
   session: WorkerResumeSession,
-  dispatchId: string
+  dispatchId: string,
+  expectedInstanceId?: string
 ): Promise<ReopenedWorker | null> {
+  runtime.assertWorkspaceLocatorInstance?.(worktreeId, expectedInstanceId, 'local')
   const resumed = await runtime.resumeAgentSessionInWorkspace(worktreeId, {
     ...session,
     // Why always a recipe: without its own note the worker resumes unrecorded, never with another pane's.

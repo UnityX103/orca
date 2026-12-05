@@ -1,3 +1,7 @@
+export {
+  agentSessionScopeKey,
+  agentSessionExecutionLocationsEqual
+} from './records/agent-session-workspace-location'
 import { isOptionalUsageLimitContinueCancel } from './stopping/agent-session-usage-limit-continue'
 import type { AgentSessionDeathEvidence } from './leases/agent-session-death-evidence'
 import {
@@ -59,6 +63,7 @@ export type AgentSessionExecutionLocation = {
   /** Distro name when the provider runs inside WSL; null for native and remote hosts. */
   wslDistro: string | null
   workspaceId: string
+  workspaceInstanceId?: string
   workspaceKind: AgentSessionWorkspaceKind
 }
 
@@ -181,21 +186,6 @@ export const isAgentSessionId = (value: unknown): value is string =>
 
 /** NUL cannot occur in a host id, distro name, or workspace id, so no component can forge a join. */
 
-/** Separate native/WSL/SSH workspace copies so one host cannot adjudicate another's lease. */
-export function agentSessionScopeKey(location: AgentSessionExecutionLocation): string {
-  return [location.executionHostId, location.wslDistro ?? '', location.workspaceId].join('\u0000')
-}
-
-export function agentSessionExecutionLocationsEqual(
-  left: AgentSessionExecutionLocation,
-  right: AgentSessionExecutionLocation
-): boolean {
-  return (
-    agentSessionScopeKey(left) === agentSessionScopeKey(right) &&
-    left.workspaceKind === right.workspaceKind
-  )
-}
-
 export function isAgentSessionExecutionLocation(
   value: unknown
 ): value is AgentSessionExecutionLocation {
@@ -207,6 +197,8 @@ export function isAgentSessionExecutionLocation(
     isBoundedString(location.executionHostId, MAX_ID_LENGTH) &&
     (location.wslDistro === null || isBoundedString(location.wslDistro, MAX_ID_LENGTH)) &&
     isBoundedString(location.workspaceId, MAX_ID_LENGTH) &&
+    (location.workspaceInstanceId === undefined ||
+      isBoundedString(location.workspaceInstanceId, MAX_ID_LENGTH)) &&
     (location.workspaceKind === 'git-worktree' || location.workspaceKind === 'folder')
   )
 }

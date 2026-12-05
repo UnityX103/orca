@@ -4,7 +4,8 @@ import type { RuntimeWorktreeTerminalSleepResult } from '../../../../shared/term
 import type {
   WorkspaceSleepNotice,
   WorkspaceSleepOutcome,
-  WorkspaceSleepRequest
+  WorkspaceSleepRequest,
+  WorkspaceSleepTarget
 } from '../../../../shared/workspace/lifecycle/workspace-sleep'
 import { WorkspaceSleepCoordinator } from './workspace-sleep-runtime'
 import type { WorkspaceChatStopAdmission } from '../../../native-chat/agent-session-wire/termination/structured-agent-session-workspace-sleep'
@@ -24,6 +25,11 @@ import { parseExecutionHostId } from '../../../../shared/execution-host/executio
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../../shared/workspace-layout/layout-owner-switch'
 import { worktreeIdsEqual } from '../../../../shared/worktree/id'
 import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../../shared/sidebar-list/feed/sidebar-inputs-switch'
+import {
+  assertRecycleInstance,
+  recycleRequestInstance
+} from '../../../workspaces/recycle/worktree-recycle-host'
+import { withRecycleScopedWorkspaceAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
 import type {
   RecipeWorkspaceRemoval,
   RecipeWorkspaceRemoveParams
@@ -38,7 +44,10 @@ export type RecipeWorkspaceRemovalHooks = {
 
 export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRestoreStructuredAgentSessionTabsOnce {
   // Switch point: only a build where main produces the sidebar's inputs queues lifecycle commands.
-  readonly workspaceLifecycle = ORCA_SIDEBAR_INPUTS_IS_MAIN ? new WorkspaceLifecycleQueue() : null
+  readonly workspaceLifecycle =
+    ORCA_SIDEBAR_INPUTS_IS_MAIN || process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1'
+      ? new WorkspaceLifecycleQueue()
+      : null
   private recipeWorkspaceRemoval: RecipeWorkspaceRemovalHooks | null = null
 
   setRecipeWorkspaceRemoval(hooks: RecipeWorkspaceRemovalHooks): void {
@@ -110,10 +119,69 @@ export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRes
   /** `worktree.sleep` from a phone or the CLI: this host's own workspace, its chats included. */
   async sleepManagedWorktree(
     worktreeSelector: string,
-    opts: { replyOnAcceptance?: boolean; markChatsAsleep?: boolean } = {}
+    opts: {
+      replyOnAcceptance?: boolean
+      markChatsAsleep?: boolean
+      expectedInstanceId?: string
+    } = {}
   ): Promise<{ worktreeId: string } & Partial<WorkspaceSleepOutcome>> {
     const worktree = await this.resolveWorkspaceSelector(worktreeSelector)
-    return this.workspaceSleep.sleepOwnWorktree(worktree.id, opts)
+    const expectedInstanceId = recycleRequestInstance(
+      worktreeSelector,
+      worktree,
+      opts.expectedInstanceId
+    )
+    if (this.store) {
+      assertRecycleInstance(this.store, worktree.id, worktree.hostId, expectedInstanceId)
+    }
+    return this.workspaceSleep.sleepOwnWorktree(worktree.id, { ...opts, expectedInstanceId })
+  }
+
+  assertOwnWorkspaceSleepInstance(target: WorkspaceSleepTarget): void {
+    this.assertWorkspaceLocatorInstance(target.worktreeId, target.expectedInstanceId)
+  }
+
+  assertWorkspaceLocatorInstance(
+    worktreeId: string,
+    expectedInstanceId: string | undefined,
+    hostId?: string
+  ): void {
+    if (this.store) {
+      assertRecycleInstance(this.store, worktreeId, hostId, expectedInstanceId)
+    }
+  }
+
+  async assertTerminalWorkspaceInstance(
+    selector: string | undefined,
+    expectedInstanceId: string | undefined
+  ): Promise<void> {
+    if (selector && this.store?.getProfileStorageDirectory) {
+      const worktree = await this.resolveWorkspaceSelector(selector)
+      assertRecycleInstance(
+        this.store,
+        worktree.id,
+        worktree.hostId,
+        recycleRequestInstance(selector, worktree, expectedInstanceId)
+      )
+    }
+  }
+
+  async runWorkspaceInstanceAction<T>(
+    selector: string | undefined,
+    expectedInstanceId: string | undefined,
+    action: () => Promise<T>
+  ): Promise<T> {
+    if (!selector || !this.store?.getProfileStorageDirectory) {
+      return action()
+    }
+    const worktree = await this.resolveWorkspaceSelector(selector)
+    return withRecycleScopedWorkspaceAction(
+      this.store,
+      worktree,
+      selector,
+      expectedInstanceId,
+      action
+    )
   }
 
   /** A phone's wake, queued: it waits out a sleep still running, and a delete cancels it. Never rejects. */

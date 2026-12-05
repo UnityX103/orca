@@ -24,6 +24,15 @@ const WORKTREE_CREATE_CHANNELS = [
   'worktrees:adoptProvisionedRoot'
 ] as const
 const WORKTREE_PREFETCH_CHANNELS = ['worktrees:prefetchCreateBase'] as const
+const WORKTREE_RECYCLE_CHANNELS = [
+  'worktrees:recyclePool',
+  'worktrees:recycleSettings',
+  'worktrees:recycleRule',
+  'worktrees:approveRecycleRule',
+  'worktrees:reconcileRecyclePool',
+  'worktrees:recycle',
+  'worktrees:evictRecyclePool'
+] as const
 const WORKTREE_REVIEW_BASE_CHANNELS = [
   'worktrees:resolvePrBase',
   'worktrees:resolveMrBase'
@@ -68,6 +77,7 @@ const WORKTREE_HANDLER_CHANNELS = [
   'worktrees:cancelListDetected',
   'worktrees:scanStartingWslDistro',
   ...WORKTREE_CREATE_CHANNELS,
+  ...WORKTREE_RECYCLE_CHANNELS,
   ...WORKTREE_PREFETCH_CHANNELS,
   ...WORKTREE_REVIEW_BASE_CHANNELS,
   ...WORKTREE_REMOVAL_CHANNELS,
@@ -133,6 +143,11 @@ export function registerWorktreeHandlers(
     const { registerReviewBaseHandlers } =
       await import('./worktrees/create/register-review-base-handlers')
     registerReviewBaseHandlers(context, ipc)
+  })
+  registerLazyIpcHandleGroup(WORKTREE_RECYCLE_CHANNELS, async (ipc) => {
+    const { registerWorktreeRecycleHandlers } =
+      await import('./worktrees/recycle/register-worktree-recycle-handlers')
+    registerWorktreeRecycleHandlers(context, ipc)
   })
   registerLazyIpcHandleGroup(WORKTREE_REMOVAL_CHANNELS, async (ipc) => {
     const { registerWorktreeRemovalHandlers } =

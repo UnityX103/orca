@@ -61,14 +61,16 @@ export function persistWorktreeMeta(
   worktreeId: string,
   updates: Partial<WorktreeMeta> & WorkspaceAttachmentMutation,
   executionHostId?: ExecutionHostId,
-  identityKey?: string
+  identityKey?: string,
+  expectedInstanceId?: string
 ): Promise<void> {
   const operation = persistWorktreeMetaUntracked(
     target,
     worktreeId,
     updates,
     executionHostId,
-    identityKey
+    identityKey,
+    expectedInstanceId
   )
   if (!('displayName' in updates)) {
     return operation
@@ -90,11 +92,13 @@ async function persistWorktreeMetaUntracked(
   worktreeId: string,
   updates: Partial<WorktreeMeta> & WorkspaceAttachmentMutation,
   executionHostId?: ExecutionHostId,
-  identityKey?: string
+  identityKey?: string,
+  expectedInstanceId?: string
 ): Promise<void> {
   if (target.kind === 'local') {
     await window.api.worktrees.updateMeta({
       worktreeId,
+      ...(expectedInstanceId ? { expectedInstanceId } : {}),
       ...(executionHostId ? { executionHostId } : {}),
       updates: updates
     })
@@ -176,6 +180,7 @@ async function persistWorktreeMetaUntracked(
     'worktree.set',
     {
       worktree: identityKey ? `identity:${identityKey}` : toRuntimeWorktreeSelector(worktreeId),
+      ...(expectedInstanceId ? { expectedInstanceId } : {}),
       ...encodePushTargetClearForRuntimeRpc(compatibleUpdates)
     },
     { timeoutMs: 15_000 }

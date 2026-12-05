@@ -46,6 +46,10 @@ export const TERMINAL_LIFECYCLE_METHODS = [
     params: TerminalCreateParams,
     handler: async (params, context) => {
       const { runtime, pairedDeviceId, clientId, clientKind } = context
+      const { worktree, expectedInstanceId, tabId, leafId } = params
+      await runtime.assertTerminalWorkspaceInstance?.(worktree, expectedInstanceId)
+      const runInWorkspace = <T>(start: () => Promise<T>): Promise<T> =>
+        runtime.runWorkspaceInstanceAction?.(worktree, expectedInstanceId, start) ?? start()
       // Paired viewers create in the background; only caller-local session-tab navigation may select it, never the host renderer.
       const pairedViewer = clientKind !== undefined
       const focus = pairedViewer ? false : params.focus === true
@@ -57,35 +61,25 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         // Only transport-proven local IPC owns these host tabs; paired viewers create tabs on their own hosts.
         if (
           context.caller?.kind !== 'desktop' ||
-          !params.worktree?.startsWith('id:') ||
-          !params.tabId ||
-          !params.leafId
+          !worktree?.startsWith('id:') ||
+          !tabId ||
+          !leafId
         ) {
           throw new Error('host_not_owned')
         }
-        const started = runtime.startWindowTabTerminal(
-          params.worktree.slice('id:'.length),
-          { tabId: params.tabId, leafId: params.leafId },
-          {
-            command: params.command,
-            ...(params.cwd ? { cwd: params.cwd } : {}),
-            ...(params.shell ? { shellOverride: params.shell } : {}),
-            startupCommandDelivery: params.startupCommandDelivery,
-            env: params.env,
-            envToDelete: params.envToDelete,
-            ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
-            ...(params.resumeProviderSession
-              ? { resumeProviderSession: params.resumeProviderSession }
-              : {}),
-            ...(params.launchToken ? { launchToken: params.launchToken } : {}),
-            ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
-            ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {}),
-            ...windowTabStartOptions(params),
-            terminalImageViewerSupported: terminalImageViewerSupported(context)
-          }
-        )
         // One call writes the tab and starts it: its refusal or failed start answers with a frame.
-        return windowTabCreateReply(started)
+        return runInWorkspace(() =>
+          windowTabCreateReply(
+            runtime.startWindowTabTerminal(
+              worktree.slice('id:'.length),
+              { tabId, leafId },
+              {
+                ...windowTabStartOptions(params),
+                terminalImageViewerSupported: terminalImageViewerSupported(context)
+              }
+            )
+          )
+        )
       }
       const terminal = await runtime.dedupeTerminalCreate(
         pairedDeviceId ?? clientId ?? 'local',
@@ -93,43 +87,45 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         params.clientMutationId,
         params.reconcileExisting === true,
         (canonicalWorktreeSelector, preAllocatedHandle) =>
-          runtime.createTerminal(canonicalWorktreeSelector, {
-            // A CLI command (typed or an agent's) or a window's create is the user's act.
-            wslUserAct: true,
-            command: params.command,
-            terminalImageViewerSupported: terminalImageViewerSupported(context),
-            ...(params.shell ? { shellOverride: params.shell } : {}),
-            startupCommandDelivery: params.startupCommandDelivery,
-            env: params.env,
-            envToDelete: params.envToDelete,
-            ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
-            ...(params.resumeProviderSession
-              ? { resumeProviderSession: params.resumeProviderSession }
-              : {}),
-            ...(params.resumeOrigin ? { resumeOrigin: params.resumeOrigin } : {}),
-            ...(params.launchToken ? { launchToken: params.launchToken } : {}),
-            ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
-            ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {}),
-            ...(params.terminalKittyKeyboardProtocol === true
-              ? { terminalKittyKeyboardProtocol: true }
-              : {}),
-            ...(params.terminalColorQueryReplies
-              ? {
-                  terminalColorQueryReplies: params.terminalColorQueryReplies,
-                  terminalViewAttributes: params.terminalViewAttributes
-                }
-              : {}),
-            title: params.title,
-            focus,
-            activate,
-            presentation,
-            tabId: params.tabId,
-            leafId: params.leafId,
-            ...(params.spawnIntent ? { spawnIntent: params.spawnIntent } : {}),
-            // A paired window starts its mounted panes here, activation spawns included, and can't tell them apart.
-            ...(clientKind === 'runtime' ? { reopensPane: true as const } : {}),
-            ...(preAllocatedHandle ? { preAllocatedHandle } : {})
-          }),
+          runInWorkspace(() =>
+            runtime.createTerminal(canonicalWorktreeSelector, {
+              // A CLI command (typed or an agent's) or a window's create is the user's act.
+              wslUserAct: true,
+              command: params.command,
+              terminalImageViewerSupported: terminalImageViewerSupported(context),
+              ...(params.shell ? { shellOverride: params.shell } : {}),
+              startupCommandDelivery: params.startupCommandDelivery,
+              env: params.env,
+              envToDelete: params.envToDelete,
+              ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
+              ...(params.resumeProviderSession
+                ? { resumeProviderSession: params.resumeProviderSession }
+                : {}),
+              ...(params.resumeOrigin ? { resumeOrigin: params.resumeOrigin } : {}),
+              ...(params.launchToken ? { launchToken: params.launchToken } : {}),
+              ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
+              ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {}),
+              ...(params.terminalKittyKeyboardProtocol === true
+                ? { terminalKittyKeyboardProtocol: true }
+                : {}),
+              ...(params.terminalColorQueryReplies
+                ? {
+                    terminalColorQueryReplies: params.terminalColorQueryReplies,
+                    terminalViewAttributes: params.terminalViewAttributes
+                  }
+                : {}),
+              title: params.title,
+              focus,
+              activate,
+              presentation,
+              tabId,
+              leafId,
+              ...(params.spawnIntent ? { spawnIntent: params.spawnIntent } : {}),
+              // A paired window starts its mounted panes here, activation spawns included, and can't tell them apart.
+              ...(clientKind === 'runtime' ? { reopensPane: true as const } : {}),
+              ...(preAllocatedHandle ? { preAllocatedHandle } : {})
+            })
+          ),
         { wslUserAct: true }
       )
       // Switch point. A CLI start is work in the workspace; a window or phone tab is a person opening one.

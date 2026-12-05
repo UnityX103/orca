@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { checkIgnoredPaths } from '../../source-control/ignores/check-ignored-paths'
 import type { GitRuntimeOptions } from '../../command-runner/git-runtime-options'
-import { loadHooks } from '../../../workspace-hooks/hooks'
+import { loadHooks, loadHooksAsync } from '../../../workspace-hooks/hooks'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import { mapWithConcurrency } from '../../../../shared/concurrency/map-with-concurrency'
 
@@ -46,6 +46,13 @@ export function getWorktreeSharedLinkPaths(repo: Pick<Repo, 'path' | 'symlinkPat
   return Array.from(
     new Set([...(repo.symlinkPaths ?? []), ...getConfiguredWorktreeSharedDirectories(repo.path)])
   )
+}
+
+export async function getWorktreeSharedLinkPathsAsync(
+  repo: Pick<Repo, 'path' | 'symlinkPaths'>
+): Promise<string[]> {
+  const configured = (await loadHooksAsync(repo.path))?.worktree?.sharedDirectories ?? []
+  return Array.from(new Set([...(repo.symlinkPaths ?? []), ...configured]))
 }
 
 /** Share only existing gitignored directories; failures return [] so sharing cannot block creation. */

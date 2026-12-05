@@ -181,6 +181,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
       db,
       dispatchId: started.dispatch.id,
       worktreeId: resolvedWorktree.id,
+      workspaceInstanceId: resolvedWorktree.instanceId,
       terminalHandle,
       setup: setupReceipt,
       effects
@@ -221,6 +222,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
         handle,
         ...terminalAuthority,
         worktreeId: placement.worktree.id,
+        workspaceInstanceId: placement.worktree.instanceId,
         effects,
         setupState: setupReceipt.state,
         terminalOwnership: external ? 'external' : 'created',

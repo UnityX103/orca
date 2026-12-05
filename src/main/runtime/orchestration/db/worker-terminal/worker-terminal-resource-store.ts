@@ -63,6 +63,7 @@ export function createWorkerTerminalResourceStatement(
   params: {
     dispatchId: string
     worktreeId: string | null
+    workspaceInstanceId?: string
     terminalHandle: string
     paneKey: string | null
     processIncarnation: string | null
@@ -78,8 +79,8 @@ export function createWorkerTerminalResourceStatement(
       `INSERT INTO worker_terminal_resources (
          id, origin_dispatch_id, owner_dispatch_id, worktree_id, terminal_handle,
          pane_key, process_incarnation, endpoint_id, endpoint_incarnation, host_scope, ownership_state, release_state,
-         retained_reason
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_requested', ?)`
+         retained_reason, workspace_instance_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'not_requested', ?, ?)`
     )
     .run(
       id,
@@ -93,7 +94,8 @@ export function createWorkerTerminalResourceStatement(
       params.endpointIncarnation ?? params.processIncarnation,
       params.hostScope ?? null,
       params.ownership,
-      params.ownership === 'external' ? 'external_terminal' : null
+      params.ownership === 'external' ? 'external_terminal' : null,
+      params.workspaceInstanceId ?? null
     )
   return this.getWorkerTerminalResource(id) as WorkerTerminalResourceRow
 }

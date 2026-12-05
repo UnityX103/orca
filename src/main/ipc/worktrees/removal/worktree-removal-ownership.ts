@@ -1,10 +1,12 @@
 import type { OrcaRuntimeService } from '../../../runtime/orca-runtime'
+import { retireActiveRecyclePath } from '../../../workspaces/recycle/worktree-recycle-host'
 import { getLocalPtyProvider } from '../../pty/provider/registry'
 import { clearProviderPtyState } from '../../pty/provider/state-cleanup'
 import { killAllProcessesForWorktree } from '../../../runtime/workspaces/removal/lazy-worktree-teardown'
 import type { Store } from '../../../persistence/loading-store/store'
 import {
   getRepoExecutionHostId,
+  LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
 
@@ -12,7 +14,10 @@ import type { Repo } from '../../../../shared/repository/repo-types'
 import { hasWorktreeRemovalRepoOwnerOnOtherHost } from '../../../workspaces/removal/worktree-removal-repo-owner'
 import { getRepoIdFromWorktreeId } from '../../../../shared/worktree/id'
 import { agentHookServer } from '../../../agent-hooks/server/agent-hook-server'
-import { removeWorktreeMetaRow } from '../../../persistence/host-qualified-worktree-meta'
+import {
+  readWorktreeMetaForHost,
+  removeWorktreeMetaRow
+} from '../../../persistence/host-qualified-worktree-meta'
 import { pruneWorktreePRRefreshAliases } from '../../../github/pull-requests/refresh/pr-refresh-coordinator'
 import { dropOrcaCreatedAgentTrustForRemovedWorktree } from '../../../runtime/workspaces/removal/worktree-removal-agent-trust-cleanup'
 import {
@@ -115,19 +120,20 @@ export function removeWorktreeMetadataAndTransientState(
 }
 
 /** The purge for removals that deleted the checkout; also drops the workspace trust Orca wrote for it. */
-export function removeDeletedCheckoutMetadataAndTransientState(
+export async function removeDeletedCheckoutMetadataAndTransientState(
   context: Parameters<typeof removeWorktreeMetadataAndTransientState>[0],
   worktreeId: string,
   hostId?: ExecutionHostId,
   snapshotPruneBatchId?: string
 ): Promise<void> {
-  return removeWorktreeMetadataAndTransientState(
-    context,
-    worktreeId,
-    hostId,
-    snapshotPruneBatchId,
-    {
-      dropAgentTrust: true
-    }
-  )
+  const instanceId =
+    hostId === LOCAL_EXECUTION_HOST_ID
+      ? readWorktreeMetaForHost(context.store, worktreeId, hostId)?.instanceId
+      : undefined
+  await removeWorktreeMetadataAndTransientState(context, worktreeId, hostId, snapshotPruneBatchId, {
+    dropAgentTrust: true
+  })
+  if (instanceId) {
+    await retireActiveRecyclePath(context.store, worktreeId, instanceId)
+  }
 }

@@ -48,6 +48,7 @@ export function useFileDuplicate({
           connectionId: operationGuard.route.connectionId,
           expectedExecutionHostId: operationGuard.route.expectedExecutionHostId,
           expectedSshTargetId: operationGuard.route.expectedSshTargetId,
+          expectedInstanceId: operationGuard.route.expectedInstanceId,
           expectedSshConnectionGeneration: operationGuard.route.expectedSshConnectionGeneration
         }
         // Find an available copy name; the exclusive copy below handles concurrent creation races.

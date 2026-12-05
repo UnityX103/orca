@@ -28,6 +28,16 @@ export const worktreesApi = {
   scanStartingWslDistro: (args) => ipcRenderer.invoke('worktrees:scanStartingWslDistro', args),
 
   create: (args) => ipcRenderer.invoke('worktrees:create', args),
+  recyclePool: (repoId, estimate) => ipcRenderer.invoke('worktrees:recyclePool', repoId, estimate),
+  recycleSettings: (repoId, settings) =>
+    ipcRenderer.invoke('worktrees:recycleSettings', repoId, settings),
+  recycleRule: (repoId) => ipcRenderer.invoke('worktrees:recycleRule', repoId),
+  approveRecycleRule: (repoId, hash) =>
+    ipcRenderer.invoke('worktrees:approveRecycleRule', repoId, hash),
+  reconcileRecyclePool: (repoId, selection) =>
+    ipcRenderer.invoke('worktrees:reconcileRecyclePool', repoId, selection),
+  recycle: (args) => ipcRenderer.invoke('worktrees:recycle', args),
+  evictRecyclePool: (args) => ipcRenderer.invoke('worktrees:evictRecyclePool', args),
 
   adoptProvisionedRoot: (args) => ipcRenderer.invoke('worktrees:adoptProvisionedRoot', args),
 

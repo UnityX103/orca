@@ -128,7 +128,9 @@ export const MatchFolderWorkspaces = lazyZodSchema(() => z.literal(true).optiona
 
 export const WorktreeShow = lazyZodSchema(() =>
   WorktreeSelector.extend({
-    matchFolderWorkspaces: MatchFolderWorkspaces
+    matchFolderWorkspaces: MatchFolderWorkspaces,
+    expectedInstanceId: OptionalString,
+    verifyWorkspaceInstance: z.literal(true).optional()
   })
 )
 
@@ -141,6 +143,7 @@ export const WorktreeRunApprovedSetup = lazyZodSchema(() =>
 // Why optional: an older host strips the unknown field and marks its chats asleep as before.
 export const WorktreeSleepParams = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: OptionalString,
     markChatsAsleep: z.boolean().optional()
   })
 )
@@ -161,6 +164,7 @@ export const WorktreeAutoNameWaitParams = lazyZodSchema(() =>
 
 export const WorktreeActivate = lazyZodSchema(() =>
   WorktreeSelector.extend({
+    expectedInstanceId: OptionalString,
     notifyClients: OptionalBoolean,
     navigation: z.enum(RUNTIME_NAVIGATION_TARGETS).optional()
   })

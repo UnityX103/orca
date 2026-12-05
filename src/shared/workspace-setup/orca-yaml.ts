@@ -245,6 +245,7 @@ export function parseOrcaYaml(content: string): OrcaHooks | null {
   const scriptsRecord = asRecord(record.scripts)
   const setup = scriptsRecord ? asTrimmedString(scriptsRecord.setup) : undefined
   const archive = scriptsRecord ? asTrimmedString(scriptsRecord.archive) : undefined
+  const recycle = scriptsRecord ? asTrimmedString(scriptsRecord.recycle) : undefined
   const setupAgentStartupPolicy =
     record.setupAgentStartupPolicy === 'start-immediately' ||
     record.setupAgentStartupPolicy === 'wait-for-setup'
@@ -263,6 +264,7 @@ export function parseOrcaYaml(content: string): OrcaHooks | null {
   if (
     !setup &&
     !archive &&
+    !recycle &&
     !issueCommand &&
     !setupAgentStartupPolicy &&
     defaultTabs.length === 0 &&
@@ -275,6 +277,7 @@ export function parseOrcaYaml(content: string): OrcaHooks | null {
 
   return {
     scripts: {
+      ...(recycle ? { recycle } : {}),
       ...(setup ? { setup } : {}),
       ...(archive ? { archive } : {})
     },

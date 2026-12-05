@@ -3,6 +3,11 @@ import type { SettingsSearchEntry } from '../../search/settings-search'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { searchKeywordTranslator } from '../../search/settings-search-keywords'
+import { getRepositoryWorkspaceCleanupSearchEntry } from '../workspace-cleanup/repository-workspace-cleanup-search'
+import {
+  getRepositoryRecycleHost,
+  getRepositoryRecycleSearchEntry
+} from './repository-recycle-settings'
 
 function getRepositoryGitWorktreeSearchParts(repo: Repo, t: Translate = translate) {
   const translateSearchKeyword = searchKeywordTranslator(t)
@@ -156,13 +161,18 @@ export function getRepositoryGitWorktreeSearchEntries(
   t: Translate = translate
 ): SettingsSearchEntry[] {
   const entries = getRepositoryGitWorktreeSearchParts(repo, t)
-  return [
+  const searchEntries: SettingsSearchEntry[] = [
     entries.externalWorktrees,
     entries.base,
     entries.location,
     entries.sparsePresets,
-    entries.sharedPaths
+    entries.sharedPaths,
+    getRepositoryWorkspaceCleanupSearchEntry(repo, t)
   ]
+  if (repo.worktreeRecycle && getRepositoryRecycleHost(repo)) {
+    searchEntries.push(getRepositoryRecycleSearchEntry(t))
+  }
+  return searchEntries
 }
 
 export function getRepositoryGitWorktreeSearchMetadata(repo: Repo, t: Translate = translate) {

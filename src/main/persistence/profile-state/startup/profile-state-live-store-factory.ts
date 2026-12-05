@@ -1,3 +1,4 @@
+import { dirname } from 'node:path'
 import type { OnboardingAgentSurfaceCohort } from '../../../../shared/telemetry/telemetry-settings-types'
 import { Store } from '../../loading-store/store'
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../../shared/workspace-layout/layout-owner-switch'
@@ -33,7 +34,9 @@ export async function createLiveProfileStateStore(
     workerOptions
   )
   try {
-    await authority.ready
+    const { loadRecycleJournal } =
+      await import('../../../workspaces/recycle/worktree-recycle-journal')
+    await Promise.all([authority.ready, loadRecycleJournal(dirname(options.dataFile))])
     // COMPAT(layout-owner): profile copy before the layout repairs at load; remove one release after the window-owned path is deleted.
     const skipLayoutOwnerLoadRepairs =
       ORCA_LAYOUT_OWNER_IS_MAIN &&
@@ -49,24 +52,37 @@ export async function createLiveProfileStateStore(
     const initialAuthorityState = initial.takeParsedState
       ? { authority, takeParsedState: () => parsed }
       : { authority, serializedState }
-    return {
-      ...prepared,
-      store: new Store({
-        dataFile: options.dataFile,
-        storageAuthority: options.storageAuthority,
-        initializeHomeWorkspace: options.initializeHomeWorkspace,
-        assignOnboardingAgentSurfaceCohort:
-          prepared.classification === 'neither'
-            ? options.assignOnboardingAgentSurfaceCohort
-            : undefined,
-        profileStateAuthority: authority,
-        skipLayoutOwnerLoadRepairs,
-        initialAuthorityState: {
-          ...initialAuthorityState,
-          unboundPaneAliases: initial.unboundPaneAliases
-        }
-      })
+    const store = new Store({
+      dataFile: options.dataFile,
+      storageAuthority: options.storageAuthority,
+      initializeHomeWorkspace: options.initializeHomeWorkspace,
+      assignOnboardingAgentSurfaceCohort:
+        prepared.classification === 'neither'
+          ? options.assignOnboardingAgentSurfaceCohort
+          : undefined,
+      profileStateAuthority: authority,
+      skipLayoutOwnerLoadRepairs,
+      initialAuthorityState: {
+        ...initialAuthorityState,
+        unboundPaneAliases: initial.unboundPaneAliases
+      }
+    })
+    if (
+      process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1' &&
+      (process.platform === 'win32' || process.platform === 'darwin')
+    ) {
+      const [{ recoverRecycleTransactions }, { recycleInstanceReader }] = await Promise.all([
+        import('../../../workspaces/recycle/worktree-recycle-recovery'),
+        import('../../../workspaces/recycle/worktree-recycle-host')
+      ])
+      await recoverRecycleTransactions(
+        store.getProfileStorageDirectory(),
+        recycleInstanceReader(store)
+      ).catch((error: unknown) =>
+        console.warn('[worktree-recycle] Could not recover the pool journal', error)
+      )
     }
+    return { ...prepared, store }
   } catch (error) {
     try {
       await authority.close()

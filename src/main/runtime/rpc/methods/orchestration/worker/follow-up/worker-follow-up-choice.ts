@@ -34,6 +34,7 @@ import {
   observeChatAssignee
 } from '../../../../../orchestration/workers/lifecycle/chat-assignee'
 import { completeWorkerTerminalRelease } from '../release/worker-release-completion'
+import { workerWorkspaceIsCurrent } from '../../../../../orchestration/db/worker-dispatch/worker-workspace-instance'
 
 const RELEASE_SETTLE_WAIT_MS = 15_000
 
@@ -76,7 +77,7 @@ export async function chooseWorkerFollowUpPlacement(
   // A tab that appears during lookup may belong to the user; only a previously open tab can be reused.
   const wasOpen = structured && !released(found) && chatTabOpen(db, found)
   const workspace = await runtime.showManagedTerminalWorkspace(`id:${worktreeId}`).catch(() => null)
-  if (!workspace) {
+  if (!workspace || !workerWorkspaceIsCurrent(runtime, db, found?.owner_dispatch_id ?? latest.id)) {
     throw new OrchestrationError(
       'worker_workspace_gone',
       `The workspace Dispatch ${latest.id}'s worker ran in was removed; start a new worker with worker-start. No effects were applied.`,
@@ -86,6 +87,12 @@ export async function chooseWorkerFollowUpPlacement(
   const options = parseStartOptions(worker.start_options)
   const resource = found && (releaseInProgress(found) ? await settledRelease(db, found) : found)
   assertWorkerFollowUpUnclaimed(db, latest.id)
+  if (!workerWorkspaceIsCurrent(runtime, db, found?.owner_dispatch_id ?? latest.id)) {
+    throw new OrchestrationError(
+      'worker_workspace_gone',
+      'The worker’s workspace instance changed.'
+    )
+  }
   if (resource && chat) {
     refuseUnsettledWorkerTerminalRelease(resource)
     // Orca never reopens a chat it only borrowed.
@@ -133,7 +140,14 @@ export async function chooseWorkerFollowUpPlacement(
           worktreeId,
           agent: session.agent,
           earlierWork: earlierWork(db, latest),
-          reopen: (dispatchId) => reopenWorkerTerminal(runtime, worktreeId, session, dispatchId)
+          reopen: (dispatchId) =>
+            reopenWorkerTerminal(
+              runtime,
+              worktreeId,
+              session,
+              dispatchId,
+              resource?.workspace_instance_id ?? undefined
+            )
         }
   }
   if (!options.agent) {

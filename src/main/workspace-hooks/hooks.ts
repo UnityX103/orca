@@ -1,7 +1,8 @@
 import { readFileSync, existsSync } from 'node:fs'
-import { access } from 'node:fs/promises'
+import { access, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseOrcaYaml } from '../../shared/workspace-setup/orca-yaml'
+import { MAX_ORCA_YAML_BYTES } from '../../shared/workspace-setup/orca-yaml-file-limit'
 import { resolveHookCommandSourcePolicy } from '../../shared/workspace-setup/hooks/hook-command-source-policy'
 import { getEffectiveHooksFromConfig } from './effective-hook-config'
 import { getHookRuntimeTarget, getHookWslContext } from './hook-runtime-target'
@@ -117,6 +118,26 @@ export function loadHooks(repoPath: string): OrcaHooks | null {
     return parseOrcaYaml(content)
   } catch {
     return null
+  }
+}
+
+export async function loadHooksAsync(repoPath: string): Promise<OrcaHooks | null> {
+  const handle = await open(orcaYamlPath(repoPath), 'r').catch(() => null)
+  if (!handle) {
+    return null
+  }
+  try {
+    const stats = await handle.stat()
+    if (!stats.isFile() || stats.size > MAX_ORCA_YAML_BYTES) {
+      return null
+    }
+    const buffer = Buffer.alloc(stats.size + 1)
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    return bytesRead === stats.size ? parseOrcaYaml(buffer.toString('utf8', 0, bytesRead)) : null
+  } catch {
+    return null
+  } finally {
+    await handle.close()
   }
 }
 

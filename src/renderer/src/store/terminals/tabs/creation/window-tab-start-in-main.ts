@@ -132,6 +132,7 @@ export function createWindowTabInMain(
     'terminal.create',
     {
       worktree: `id:${tab.worktreeId}`,
+      expectedInstanceId: state.getKnownWorktreeById?.(tab.worktreeId, 'local')?.instanceId,
       windowTab: true,
       tabId: tab.id,
       leafId,

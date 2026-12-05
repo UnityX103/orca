@@ -1,3 +1,5 @@
+import { toast } from 'sonner'
+import { translate } from '@/i18n/i18n'
 import { showWorktreeCreateWarningToast } from './worktree-create-warning-toast'
 import { reviewSetupTrustMismatch } from './created-worktree-setup-trust'
 import { runtimeRpcTargetForAuthorityKey } from '@/runtime/rpc/targets/runtime-client-target'
@@ -203,6 +205,9 @@ export function createCreateWorktree(
             holdCreatedSidebarWorkspace({ worktree: created })
           }
           const { result } = outcome
+          if (result.reusedFromPool) {
+            toast.success(translate('worktree.recycle.reused', 'Workspace directory reused'))
+          }
           showWorktreeCreateWarningToast(result.warning)
           reviewSetupTrustMismatch(
             get,

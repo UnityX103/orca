@@ -9,6 +9,13 @@ export const WORKTREE_SHOW_METHOD = defineMethod({
     const worktree = await runtime.showManagedWorktree(params.worktree, undefined, {
       matchFolders: params.matchFolderWorkspaces === true
     })
+    if (params.verifyWorkspaceInstance || params.expectedInstanceId) {
+      runtime.assertWorkspaceLocatorInstance(
+        worktree.id,
+        params.expectedInstanceId,
+        worktree.hostId
+      )
+    }
     return {
       worktree,
       ...(runtime.readBotWorkspacePlace(worktree.id, worktree.hostId) !== null

@@ -81,6 +81,9 @@ export function projectSessionWorker(
     host: worker.host.kind,
     ...(worker.host.kind === 'remote' ? { hostEnvironmentId: worker.host.id } : {}),
     worktreeId: durable.worktreeId ?? structured?.worktreeId ?? null,
+    ...(resource?.workspace_instance_id
+      ? { workspaceInstanceId: resource.workspace_instance_id }
+      : {}),
     address: durable.agentTerminalHandle ?? null,
     paneKey: structured ? null : durable.paneKey,
     chatSessionId,

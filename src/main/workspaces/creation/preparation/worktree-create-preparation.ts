@@ -9,6 +9,8 @@ import { mkdir } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
 import type { ProjectRuntimeResolutionStore } from '../../execution-host/local-project-runtime-resolution'
 import type { Repo } from '../../../../shared/repository/repo-types'
+import { recycledCheckoutAvailable } from '../../recycle/worktree-recycle-host'
+import type { RuntimeStore } from '../../../runtime/construction/runtime-store-contract'
 import { isFolderRepo } from '../../../../shared/repository/repo-kind'
 import { isWindowsAbsolutePathLike } from '../../../../shared/file-access/cross-platform-path'
 import type {
@@ -87,13 +89,14 @@ function timePhase<T>(
   return args.timing ? args.timing.time(phase, operation) : operation()
 }
 
-export type WorktreePreparationStore = Omit<ProjectRuntimeResolutionStore, 'getSettings'> & {
-  getSettings(): Pick<
-    Parameters<typeof getWorktreePathSettings>[1],
-    'workspaceDir' | 'nestWorkspaces'
-  > &
-    ReturnType<NonNullable<ProjectRuntimeResolutionStore['getSettings']>>
-}
+export type WorktreePreparationStore = Omit<ProjectRuntimeResolutionStore, 'getSettings'> &
+  Pick<RuntimeStore, 'getProfileStorageDirectory'> & {
+    getSettings(): Pick<
+      Parameters<typeof getWorktreePathSettings>[1],
+      'workspaceDir' | 'nestWorkspaces'
+    > &
+      ReturnType<NonNullable<ProjectRuntimeResolutionStore['getSettings']>>
+  }
 
 export function prepareWorktreeCreateForRepo(
   store: WorktreePreparationStore,
@@ -121,11 +124,18 @@ async function prepareWorktreeCreateInBackground(
     repo.path,
     getWorktreePathSettings(repo, store.getSettings(), getWorktreeMirrorDistro(store, repo))
   )
-  const canonicalBase = await canonicalBaseRef(repo.path, baseBranch, options)
+  const recycleAvailable = () =>
+    recycledCheckoutAvailable({
+      store,
+      repo: store.getRepo?.(repo.id) ?? repo,
+      root: workspaceRoot,
+      options
+    })
   // Project removal already released this repo's checkouts; arming one now would orphan it.
-  if (store.getRepo && !store.getRepo(repo.id)) {
+  if (recycleAvailable() || (store.getRepo && !store.getRepo(repo.id))) {
     return
   }
+  const canonicalBase = await canonicalBaseRef(repo.path, baseBranch, options)
   return startPreparation({
     repoPath: repo.path,
     workspaceRoot,
@@ -133,7 +143,7 @@ async function prepareWorktreeCreateInBackground(
     canonicalBase,
     options,
     beforeMaterialization,
-    canPrepare: () => !store.getRepo || Boolean(store.getRepo(repo.id))
+    canPrepare: () => (!store.getRepo || Boolean(store.getRepo(repo.id))) && !recycleAvailable()
   })
 }
 

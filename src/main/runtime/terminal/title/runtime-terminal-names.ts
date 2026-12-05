@@ -3,9 +3,9 @@ import type {
   RuntimeTerminalSetPaneTitle
 } from '../../../../shared/terminal/runtime/runtime-terminal-contracts'
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../../shared/workspace-layout/layout-owner-switch'
-import { RuntimeWorkspaceArchive } from '../../workspaces/archive/runtime-workspace-archive'
+import { RuntimeWorkspaceRecycle } from '../../workspaces/recycle/runtime-workspace-recycle'
 
-export abstract class RuntimeTerminalNames extends RuntimeWorkspaceArchive {
+export abstract class RuntimeTerminalNames extends RuntimeWorkspaceRecycle {
   async renameTerminal(handle: string, title: string | null): Promise<RuntimeTerminalRename> {
     // Switch point: a terminal main owns is renamed in main's layout, with or without a window.
     const mainRename = ORCA_LAYOUT_OWNER_IS_MAIN

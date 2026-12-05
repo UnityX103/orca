@@ -97,6 +97,8 @@ export const WORKTREE_METHODS = [
     handler: async (params, { runtime, clientKind }) =>
       // Only mobile activation wakes host-renderer slept agents; preserve web/desktop behavior.
       runtime.activateManagedWorktree(params.worktree, {
+        checkRecycleInstance: true,
+        expectedInstanceId: params.expectedInstanceId,
         notifyClients: params.notifyClients !== false,
         clientKind,
         navigation: resolveRuntimeNavigationTarget({

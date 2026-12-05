@@ -35,10 +35,12 @@ export function withSshMutationExpectation<T extends object>(
   expectedExecutionHostId: 'local' | `ssh:${string}`
   expectedSshTargetId?: string
   expectedSshConnectionGeneration?: number
+  expectedInstanceId?: string
 } {
   const sshTargetId = context.expectedSshTargetId ?? context.connectionId
   return {
     ...params,
+    ...(context.expectedInstanceId ? { expectedInstanceId: context.expectedInstanceId } : {}),
     expectedExecutionHostId:
       context.expectedExecutionHostId ??
       (sshTargetId ? `ssh:${encodeURIComponent(sshTargetId)}` : 'local'),

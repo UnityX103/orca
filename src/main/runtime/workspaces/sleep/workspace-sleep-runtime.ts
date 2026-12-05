@@ -15,14 +15,14 @@ import { toRuntimeExecutionHostId } from '../../../../shared/execution-host/exec
 import type {
   WorkspaceSleepNotice,
   WorkspaceSleepOutcome,
-  WorkspaceSleepRequest
+  WorkspaceSleepRequest,
+  WorkspaceSleepTarget
 } from '../../../../shared/workspace/lifecycle/workspace-sleep'
 import { getStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import type { RemoteWorkspaceCall } from './remote-workspace-terminal-sleep'
 import type { WorkspaceSleepDeps, WorkspaceSleepQueue } from './workspace-sleep-execution'
 import { sleepWorkspaces } from './workspace-sleep-batch'
 import type { WorkspaceChatStopAdmission } from '../../../native-chat/agent-session-wire/termination/structured-agent-session-workspace-sleep'
-import type { WorkspaceSleepPlatform } from './workspace-sleep-platform'
+import { environmentSleepCall, type WorkspaceSleepPlatform } from './workspace-sleep-platform'
 import type { LaunchHostRepo } from '../catalog/worktree-launch-host-repo'
 import type { WorkspaceLifecycleQueue } from '../lifecycle/workspace-lifecycle-queue'
 import { WORKSPACE_DELETED_ERROR } from '../lifecycle/workspace-lifecycle-command'
@@ -48,6 +48,7 @@ export type WorkspaceSleepRuntime = {
     opts: { requireFreshPtyLiveness?: boolean }
   ) => Promise<unknown>
   sleepTerminalsForWorktree: (selector: string) => Promise<RuntimeWorktreeTerminalSleepResult>
+  assertOwnWorkspaceSleepInstance: (target: WorkspaceSleepTarget) => void
   ensureStructuredAgentSessionHost: () => Promise<void>
   notifyWorkspaceSleep: (notice: WorkspaceSleepNotice) => void
   wakeRecordsForWorktree: (worktreeId: string) => SleepingAgentSessionRecord[]
@@ -58,24 +59,6 @@ export type WorkspaceSleepRuntime = {
   ) => Promise<StartedPty | null>
   /** The window's wake of its own completed-agent hibernation, which main does not hold. */
   wakeWindowHibernatedAgents: (worktreeId: string) => void
-}
-
-/** The paired server's answer, as a call that throws its refusal with the code kept. */
-function environmentCall(platform: WorkspaceSleepPlatform | null, environmentId: string) {
-  const call: RemoteWorkspaceCall = async (method, params, timeoutMs) => {
-    if (!platform) {
-      throw Object.assign(new Error('This host has no paired servers.'), {
-        code: 'runtime_environment_unavailable'
-      })
-    }
-    const response = await platform.callEnvironment(environmentId, method, params, timeoutMs)
-    if (response.ok) {
-      return response.result
-    }
-    // The code survives, so an older server's method_not_found takes the legacy sleep.
-    throw Object.assign(new Error(response.error.message), { code: response.error.code })
-  }
-  return call
 }
 
 /** A sleep that kept the workspace open, left a chat unconfirmed, or left its VM running. */
@@ -108,11 +91,18 @@ export class WorkspaceSleepCoordinator {
   /** A phone is answered on acceptance: it ignores the result and chat stops can outlast its request timeout. */
   async sleepOwnWorktree(
     worktreeId: string,
-    opts: { replyOnAcceptance?: boolean; markChatsAsleep?: boolean }
+    opts: { replyOnAcceptance?: boolean; markChatsAsleep?: boolean; expectedInstanceId?: string }
   ): Promise<{ worktreeId: string } & Partial<WorkspaceSleepOutcome>> {
     const self = { kind: 'self' } as const
     const sleeping = this.sleep({
-      targets: [{ worktreeId, terminalHost: self, chatHosts: [self] }],
+      targets: [
+        {
+          worktreeId,
+          terminalHost: self,
+          chatHosts: [self],
+          expectedInstanceId: opts.expectedInstanceId
+        }
+      ],
       markChatsAsleep: opts.markChatsAsleep !== false
     }).then((outcomes) => {
       // The phone cannot report sleep failures, so notify the desktop.
@@ -284,8 +274,9 @@ export class WorkspaceSleepCoordinator {
     const platform = runtime.workspaceSleepPlatform
     return {
       notify: (notice) => runtime.notifyWorkspaceSleep(notice),
+      assertOwnInstance: (target) => runtime.assertOwnWorkspaceSleepInstance(target),
       sleepOwnTerminals: (worktreeId) => runtime.sleepTerminalsForWorktree(`id:${worktreeId}`),
-      callEnvironment: (environmentId) => environmentCall(platform, environmentId),
+      callEnvironment: (environmentId) => environmentSleepCall(platform, environmentId),
       stopOwnChats: async (worktreeId, markAsleep, admit) => {
         await runtime.ensureStructuredAgentSessionHost()
         const host = getStructuredAgentSessionHost()
@@ -324,7 +315,7 @@ export class WorkspaceSleepCoordinator {
         const host = target.terminalHost
         const selector = `id:${target.worktreeId}`
         if (host.kind === 'environment') {
-          const call = environmentCall(runtime.workspaceSleepPlatform, host.environmentId)
+          const call = environmentSleepCall(runtime.workspaceSleepPlatform, host.environmentId)
           const key = environmentKey(host.environmentId, target.worktreeId)
           return runWorkspaceLifecycleCommand(runtime.workspaceLifecycle, key, {
             ...command,

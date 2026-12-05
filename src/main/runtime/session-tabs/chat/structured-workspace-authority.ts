@@ -32,6 +32,7 @@ import {
 import { scanRuntimeWorktreesUntilNotOvertaken } from '../../workspaces/catalog/runtime-witnessed-worktree-scan'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type { RuntimeWorktreeScanResult } from '../../workspaces/catalog/repo-worktree-resolution-scan'
+import { assertRecycleInstance } from '../../../workspaces/recycle/worktree-recycle-host'
 
 export class StructuredWorkspaceUnavailable extends Error {
   constructor(
@@ -160,6 +161,17 @@ export async function prepareStructuredWorkspaceAuthority(
         )
       }) ?? workspaceId
     const metaNow = () => readWorktreeMetaForHost(store, metaId, executionHostId)
+    const hasCurrentInstance = () => {
+      try {
+        assertRecycleInstance(store, metaId, executionHostId, location.workspaceInstanceId)
+        return true
+      } catch {
+        return false
+      }
+    }
+    if (!hasCurrentInstance()) {
+      throw new StructuredWorkspaceUnavailable('removed', 'git-worktree')
+    }
     const occupant = metaNow()
     affirmative = !!occupant
     if (
@@ -175,6 +187,7 @@ export async function prepareStructuredWorkspaceAuthority(
         .filter((row) => row.id === owner.id && getRepoExecutionHostId(row) === executionHostId)
       const meta = metaNow()
       return (
+        hasCurrentInstance() &&
         current.length === 1 &&
         workspacePathsMatch(current[0].path, owner.path, executionHostId, location.wslDistro) &&
         isFolderRepo(current[0]) === isFolderRepo(owner) &&

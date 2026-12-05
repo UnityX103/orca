@@ -135,7 +135,7 @@ export function findWorktreeOnConfirmedHost(
   get: WorktreeSliceGet,
   worktreeId: string,
   requiredExecutionHostId: ExecutionHostId | null
-): PreservedBranchWorktree {
+): Worktree | undefined {
   const repoId = getRepoIdFromWorktreeId(worktreeId)
   return get()
     .allWorktrees()

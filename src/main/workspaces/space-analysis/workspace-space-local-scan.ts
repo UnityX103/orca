@@ -51,18 +51,25 @@ function parseDuOutput(stdout: string): Map<string, number> {
 async function scanLocalEntry(
   entryPath: string,
   name: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sameDevice?: number
 ): Promise<WorkspaceSpaceEntryScan> {
   return scanWorkspaceSpaceEntryTree<Dirent>({
     rootPath: entryPath,
     rootName: name,
-    concurrency: LOCAL_FS_CONCURRENCY,
+    concurrency: sameDevice === undefined ? LOCAL_FS_CONCURRENCY : 4,
+    ...(sameDevice === undefined
+      ? {}
+      : { limits: { maxEntries: 5_000, maxRetainedBytes: 4 * 1024 * 1024 } }),
     signal,
     entryName: (entry) => entry.name,
     joinPath: joinWorkspaceFilesystemPath,
     classifyEntry: async (path) => {
       const stats = await lstat(path)
       throwIfWorkspaceSpaceScanAborted(signal)
+      if (sameDevice !== undefined && stats.dev !== sameDevice) {
+        return { kind: 'symlink', sizeBytes: 0 }
+      }
       if (stats.isSymbolicLink()) {
         return { kind: 'symlink', sizeBytes: stats.size }
       }
@@ -75,6 +82,15 @@ async function scanLocalEntry(
     createCancellationError: () => new WorkspaceSpaceScanCancelledError(),
     isCancellationError: (error) => error instanceof WorkspaceSpaceScanCancelledError
   })
+}
+
+export async function estimateLocalWorkspaceSize(
+  path: string,
+  signal: AbortSignal
+): Promise<number | undefined> {
+  const { dev } = await lstat(path)
+  const root = await scanLocalEntry(path, basenameWorkspaceFilesystemPath(path), signal, dev)
+  return root.kind === 'directory' && root.skippedEntryCount === 0 ? root.sizeBytes : undefined
 }
 
 async function scanLocalTopLevelEntry(

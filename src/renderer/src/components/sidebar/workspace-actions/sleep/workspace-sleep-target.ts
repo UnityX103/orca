@@ -65,8 +65,13 @@ export function workspaceSleepTarget(
   if (owner.kind === 'refused') {
     return { refused: owner.reason }
   }
+  const terminalHostId = owner.runtimeEnvironmentId
+    ? toRuntimeExecutionHostId(owner.runtimeEnvironmentId)
+    : LOCAL_EXECUTION_HOST_ID
+  const expectedInstanceId = state.getKnownWorktreeById(worktreeId, terminalHostId)?.instanceId
   return {
     worktreeId,
+    ...(expectedInstanceId ? { expectedInstanceId } : {}),
     terminalHost: owner.runtimeEnvironmentId
       ? { kind: 'environment', environmentId: owner.runtimeEnvironmentId }
       : { kind: 'self' },

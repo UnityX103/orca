@@ -5,10 +5,8 @@ import type {
 import type { WorktreeBaseStatusEvent } from '../../../shared/worktree/base-refs/base-ref-drift-types'
 import type { WorktreeMeta } from '../../../shared/worktree/meta-types'
 import type { GitPushTarget } from '../../../shared/worktree/types'
-import {
-  persistRuntimeManagedWorktreeSortOrder,
-  updateRuntimeManagedWorktreeMetadata
-} from './metadata/runtime-managed-worktree-metadata'
+import { updateRuntimeManagedWorktreeMetadata } from './metadata/runtime-managed-worktree-metadata'
+import { persistRuntimeManagedWorktreeSortOrder } from './metadata/runtime-managed-worktree-sort-order'
 import type { CrossStoreParentRef } from '../../../shared/worktree/lineage-types'
 import { RuntimeWorktreeReviewBase } from './metadata/runtime-worktree-review-base'
 import type { WorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
@@ -94,7 +92,8 @@ export abstract class RuntimeWorkspaceMetadata extends RuntimeWorktreeReviewBase
         crossStoreParentIsBotHome?: true
         noParent?: boolean
       }
-    }
+    },
+    expectedInstanceId?: string
   ) {
     if (!this.store) {
       throw new Error('runtime_unavailable')
@@ -115,6 +114,7 @@ export abstract class RuntimeWorkspaceMetadata extends RuntimeWorktreeReviewBase
     return updateRuntimeManagedWorktreeMetadata({
       selector: worktreeSelector,
       updates,
+      expectedInstanceId,
       store: this.store,
       ports: {
         resolveWorktree: (selector) => this.resolveGitWorktreeSelector(selector),

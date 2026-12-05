@@ -44,8 +44,8 @@ import {
 import { resolveCreateBranchName } from '../../../git/worktrees/creation/resolve-create-branch-name'
 import { runtimePathExists } from '../catalog/runtime-worktree-filesystem'
 import { assertNoPendingWorktreeRemovalConflict } from '../../../workspaces/removal/worktree-removal-table'
-import { isWorktreePathReserved } from '../../../workspaces/creation/reserved-worktree-path'
 import type { WorktreeCreatePathClaim } from '../../../workspaces/creation/worktree-create-in-flight'
+import { isReservedWorktreeCreatePath } from '../../../workspaces/recycle/worktree-recycle-host'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type { HostedReviewExecutionOptions } from '../../../source-control/hosted-review-git-options'
 import type { RemoteTrackingBase } from '../../repositories/runtime-remote-fetch-controller'
@@ -135,7 +135,7 @@ export async function resolveRuntimeLocalWorktreeCreateCandidate(args: {
     )
     // Orca owns the path until background removal settles, and while it is archived.
     return (
-      !isWorktreePathReserved(args.store, args.repo, worktreePath) &&
+      !isReservedWorktreeCreatePath(args.store, args.repo, worktreePath) &&
       !(await runtimePathExists(worktreePath)) &&
       args.pathClaim.claim(worktreePath)
     )

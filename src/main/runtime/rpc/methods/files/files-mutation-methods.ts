@@ -1,4 +1,5 @@
 import { defineMethod } from '../../core'
+import type { OrcaRuntimeService } from '../../../orca-runtime'
 import { FILE_REPLACE_WITH_UPLOAD_METHOD } from '../../../../../shared/file-write/file-bytes-write'
 import {
   FileCommitUpload,
@@ -37,6 +38,16 @@ function sshMutationArguments(
   ]
 }
 
+function runFileMutation<T>(
+  runtime: Pick<OrcaRuntimeService, 'runFileWorkspaceInstanceAction'>,
+  params: { worktree: string; expectedInstanceId?: string },
+  action: () => Promise<T>
+): Promise<T> {
+  return runtime.runFileWorkspaceInstanceAction
+    ? runtime.runFileWorkspaceInstanceAction(params.worktree, params.expectedInstanceId, action)
+    : action()
+}
+
 export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.formatText',
@@ -55,11 +66,13 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileWrite,
     handler: async (params, { runtime }) =>
-      runtime.writeFileExplorerFile(
-        params.worktree,
-        params.relativePath,
-        params.content,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.writeFileExplorerFile(
+          params.worktree,
+          params.relativePath,
+          params.content,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -67,14 +80,16 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileWriteIfUnchanged,
     handler: async (params, { runtime }) =>
-      runtime.writeFileExplorerFile(
-        params.worktree,
-        params.relativePath,
-        params.content,
-        params.expectedSshConnectionGeneration,
-        params.expectedSshTargetId,
-        params.expectedExecutionHostId,
-        params.diskPrecondition
+      runFileMutation(runtime, params, () =>
+        runtime.writeFileExplorerFile(
+          params.worktree,
+          params.relativePath,
+          params.content,
+          params.expectedSshConnectionGeneration,
+          params.expectedSshTargetId,
+          params.expectedExecutionHostId,
+          params.diskPrecondition
+        )
       )
   }),
   defineMethod({
@@ -82,11 +97,13 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileWriteBase64,
     handler: async (params, { runtime }) =>
-      runtime.writeFileExplorerFileBase64(
-        params.worktree,
-        params.relativePath,
-        params.contentBase64,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.writeFileExplorerFileBase64(
+          params.worktree,
+          params.relativePath,
+          params.contentBase64,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -94,12 +111,14 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileWriteBase64Chunk,
     handler: async (params, { runtime }) =>
-      runtime.writeFileExplorerFileBase64Chunk(
-        params.worktree,
-        params.relativePath,
-        params.contentBase64,
-        params.append === true,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.writeFileExplorerFileBase64Chunk(
+          params.worktree,
+          params.relativePath,
+          params.contentBase64,
+          params.append === true,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -107,10 +126,12 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileMutationOpen,
     handler: async (params, { runtime }) =>
-      runtime.createFileExplorerFile(
-        params.worktree,
-        params.relativePath,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.createFileExplorerFile(
+          params.worktree,
+          params.relativePath,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -118,10 +139,12 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileMutationOpen,
     handler: async (params, { runtime }) =>
-      runtime.createFileExplorerDir(
-        params.worktree,
-        params.relativePath,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.createFileExplorerDir(
+          params.worktree,
+          params.relativePath,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -129,10 +152,12 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileMutationOpen,
     handler: async (params, { runtime }) =>
-      runtime.createFileExplorerDirNoClobber(
-        params.worktree,
-        params.relativePath,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.createFileExplorerDirNoClobber(
+          params.worktree,
+          params.relativePath,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -140,11 +165,13 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileCommitUpload,
     handler: async (params, { runtime }) =>
-      runtime.commitFileExplorerUpload(
-        params.worktree,
-        params.tempRelativePath,
-        params.finalRelativePath,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.commitFileExplorerUpload(
+          params.worktree,
+          params.tempRelativePath,
+          params.finalRelativePath,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -152,12 +179,14 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileReplaceWithUpload,
     handler: async (params, { runtime }) =>
-      runtime.replaceFileExplorerFileWithUpload(
-        params.worktree,
-        params.tempRelativePath,
-        params.finalRelativePath,
-        params.bytesPrecondition,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.replaceFileExplorerFileWithUpload(
+          params.worktree,
+          params.tempRelativePath,
+          params.finalRelativePath,
+          params.bytesPrecondition,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -165,11 +194,13 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileRename,
     handler: async (params, { runtime }) =>
-      runtime.renameFileExplorerPath(
-        params.worktree,
-        params.oldRelativePath,
-        params.newRelativePath,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.renameFileExplorerPath(
+          params.worktree,
+          params.oldRelativePath,
+          params.newRelativePath,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -177,11 +208,13 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileCopy,
     handler: async (params, { runtime }) =>
-      runtime.copyFileExplorerPath(
-        params.worktree,
-        params.sourceRelativePath,
-        params.destinationRelativePath,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.copyFileExplorerPath(
+          params.worktree,
+          params.sourceRelativePath,
+          params.destinationRelativePath,
+          ...sshMutationArguments(params)
+        )
       )
   }),
   defineMethod({
@@ -189,11 +222,13 @@ export const FILE_MUTATION_METHODS = [
     permission: 'workspace',
     params: FileDelete,
     handler: async (params, { runtime }) =>
-      runtime.deleteFileExplorerPath(
-        params.worktree,
-        params.relativePath,
-        params.recursive,
-        ...sshMutationArguments(params)
+      runFileMutation(runtime, params, () =>
+        runtime.deleteFileExplorerPath(
+          params.worktree,
+          params.relativePath,
+          params.recursive,
+          ...sshMutationArguments(params)
+        )
       )
   })
 ]

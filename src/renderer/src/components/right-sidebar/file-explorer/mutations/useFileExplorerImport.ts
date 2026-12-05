@@ -126,6 +126,7 @@ export function useFileExplorerImport({
                 connectionId: guard.route.connectionId,
                 expectedExecutionHostId: guard.route.expectedExecutionHostId,
                 expectedSshTargetId: guard.route.expectedSshTargetId,
+                expectedInstanceId: guard.route.expectedInstanceId,
                 expectedSshConnectionGeneration: guard.route.expectedSshConnectionGeneration
               },
               prepared.paths,

@@ -30,6 +30,7 @@ import {
 import type { WorktreeCreateTimingRecorder } from '../../../workspaces/creation/worktree-create-timing'
 import { exactNameLateCollision } from '../../../workspaces/creation/worktree-create-exact-name'
 import { runtimePathExists } from '../catalog/runtime-worktree-filesystem'
+import type { RecycledCheckoutClaim } from '../../../workspaces/recycle/worktree-recycle-claim'
 
 export type RuntimeLocalBaseRefRefresh = {
   /** Awaits the deferred refresh started before naming, if any. */
@@ -92,6 +93,7 @@ export async function createRuntimeLocalGitWorktree(args: {
   workspaceRoot: string
   branchName: string
   worktreePath: string
+  recycle?: RecycledCheckoutClaim
   effectiveSanitizedName?: string
   checkoutExistingBranch: boolean
   localWorktreeGitOptions: LocalGitExecOptions
@@ -137,10 +139,15 @@ export async function createRuntimeLocalGitWorktree(args: {
     isGeneratedWorktreeCreateName(args.effectiveSanitizedName!)
   const exactName = args.request.branchIntent === 'create-exact'
   let addResult: AddWorktreeResult
+  let recycledGit: GitWorktreeInfo | undefined
   try {
     // The mutation's trailing invalidation drops scans started before the new worktree appeared.
     addResult = await runOrcaWorktreeMutation(args.repo.id, () =>
       args.timing.time('git_worktree_add', async () => {
+        if (args.recycle) {
+          recycledGit = await args.recycle.checkout()
+          return {}
+        }
         // Exact mode skips prepared checkouts so the final write is a non-forcing `worktree add -b`.
         if (
           sparseDirectories.length > 0 ||
@@ -235,13 +242,15 @@ export async function createRuntimeLocalGitWorktree(args: {
       : preparedPushTarget
   const { created, worktrees, listingComplete } = await args.timing.time(
     'list_created_worktree',
-    () =>
-      resolveCreatedWorktree(
-        args.repo.path,
-        args.worktreePath,
-        args.branchName,
-        args.localWorktreeGitOptions
-      )
+    async () =>
+      recycledGit
+        ? { created: recycledGit, worktrees: [], listingComplete: false }
+        : resolveCreatedWorktree(
+            args.repo.path,
+            args.worktreePath,
+            args.branchName,
+            args.localWorktreeGitOptions
+          )
   )
   if (listingComplete) {
     args.timing.recordWorktreeCount(worktrees.length)

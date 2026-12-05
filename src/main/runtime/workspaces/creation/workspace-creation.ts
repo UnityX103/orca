@@ -179,6 +179,10 @@ export abstract class OrcaRuntimeWithCreateManagedWorktree extends OrcaRuntimeWi
       repo,
       store: this.requireStore(),
       createdWithAgent: effectiveCreatedWithAgent,
+      parentWorktreeId:
+        lineageResolution.kind === 'lineage' && lineageResolution.parent.type === 'worktree'
+          ? lineageResolution.parent.worktree.id
+          : undefined,
       hostedReviewExecutionContext: this.getHostedReviewExecutionOptions(repo),
       resolveRemoteTrackingBase: (path, base, ...options) =>
         this.resolveRemoteTrackingBase(path, base, ...options),
@@ -205,6 +209,11 @@ export abstract class OrcaRuntimeWithCreateManagedWorktree extends OrcaRuntimeWi
       worktreePath,
       settings: createSettings,
       runtimeTarget: this.getLocalGitExecutionOptionArgs(repo)[0],
+      identity: {
+        worktreeId: worktree.id,
+        branch: worktree.branch.replace(/^refs\/heads\//, ''),
+        createMode: localCreate.reusedFromPool ? 'reused' : 'fresh'
+      },
       shouldUseSetupRunner: this.canUseSetupRunner(effectiveStartup),
       warning:
         [includeCopyWarning, addResult.upstreamWarning].filter(Boolean).join(' ') || undefined
@@ -252,6 +261,7 @@ export abstract class OrcaRuntimeWithCreateManagedWorktree extends OrcaRuntimeWi
       ...createdWorktreeLifecycleIdentity(worktree)
     })
     return {
+      ...(localCreate.reusedFromPool ? { reusedFromPool: true } : {}),
       worktree: {
         ...worktree,
         parentWorktreeId: lineage?.parentWorktreeId ?? null,

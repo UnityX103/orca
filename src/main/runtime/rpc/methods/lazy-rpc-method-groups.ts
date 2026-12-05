@@ -1,3 +1,4 @@
+import { WORKTREE_CHECKOUT_METHOD_NAMES } from './workspaces/worktree-checkout-method-names'
 import { ORCAD_TERMINAL_CENSUS_METHOD } from '../../../../shared/remote-runtime/orcad-lifecycle/orcad-terminal-census'
 import { ACCOUNT_STREAMING_METHOD_NAMES } from './accounts/account-streaming-method-names'
 import { AUTO_NAME_RPC_METHODS } from '../../../../shared/worktree/branch-auto-rename-attempt'
@@ -151,7 +152,7 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
   prefixRpcMethodGroup(
     [],
     async () => (await import('./workspaces/worktree-archive-methods')).WORKTREE_ARCHIVE_METHODS,
-    { exactNames: ['worktree.archive', 'worktree.restore'] }
+    { exactNames: WORKTREE_CHECKOUT_METHOD_NAMES }
   ),
   prefixRpcMethodGroup(
     ['orcad.migration.'],

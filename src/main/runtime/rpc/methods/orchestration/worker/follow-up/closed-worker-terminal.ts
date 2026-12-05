@@ -8,6 +8,7 @@ import type { OrchestrationDb } from '../../../../../orchestration/db/orchestrat
 import { readWorkerResumeSession } from '../../../../../orchestration/db/dispatch-context/worker-follow-up-lineage'
 import { userTabHoldingSession } from './worker-follow-up-choice'
 import { reopenWorkerTerminal } from './worker-follow-up-placement'
+import { workerWorkspaceIsCurrent } from '../../../../../orchestration/db/worker-dispatch/worker-workspace-instance'
 
 // A resume that failed may still have spawned; its retry keeps the request id so it reconciles that pane.
 // Taken before any await, so opens that overlap (desktop and phone) share one request and get one terminal.
@@ -25,6 +26,7 @@ export async function openClosedWorkerTerminal(
     !resource?.worktree_id ||
     !session ||
     !isResumableTuiAgent(session.agent) ||
+    !workerWorkspaceIsCurrent(runtime, db, resource.owner_dispatch_id) ||
     (resource.ownership_state !== 'released' && resource.release_state !== 'released') ||
     // An issued handle outlives its pane; only a connected PTY means the terminal is still there.
     runtime.getLiveTerminalPaneKey(handle) !== null
@@ -39,7 +41,13 @@ export async function openClosedWorkerTerminal(
     uncertain.delete(resource.id)
     return { kind: 'terminal', handle: held }
   }
-  const reopened = await reopenWorkerTerminal(runtime, resource.worktree_id, session, mutationId)
+  const reopened = await reopenWorkerTerminal(
+    runtime,
+    resource.worktree_id,
+    session,
+    mutationId,
+    resource.workspace_instance_id ?? undefined
+  )
   uncertain.delete(resource.id)
   return reopened ? { kind: 'terminal', handle: reopened.handle } : null
 }

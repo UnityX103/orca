@@ -81,8 +81,11 @@ export async function removeWorktree(
     if ((await readCheckoutMarkerState(worktreePath, options)).kind !== 'absent') {
       throw differentCheckoutAtPathError(worktreePath)
     }
-  } else if (usesNativeWindowsRemoval(worktreePath, options)) {
-    await assertWindowsCheckoutMissing(worktreePath)
+  } else if (
+    usesNativeWindowsRemoval(worktreePath, options) ||
+    options.removePinnedCheckoutOnHost
+  ) {
+    await assertHostCheckoutMissing(worktreePath)
   }
   return result
 }
@@ -139,18 +142,25 @@ async function performRemoveWorktree(
       await removeMarkerlessWorktreeDirectly(repoPath, targetPath, cleanupOptions)
       return
     }
-    if (usesNativeWindowsRemoval(worktreePath, options)) {
-      await removeWindowsCheckout(repoPath, worktreePath, force, {
-        ...options,
-        knownRemovedWorktree: removedWorktree
-      })
+    if (options.removePinnedCheckoutOnHost || usesNativeWindowsRemoval(worktreePath, options)) {
+      const pinned = options.removePinnedCheckoutOnHost
+      await (pinned
+        ? removeUnregisteredHostCheckout(worktreePath, options.checkoutDeleteSignal, {
+            expectedMarker: pinned.marker,
+            expectedRoot: pinned.root,
+            requireMarker: true
+          })
+        : removeWindowsCheckout(repoPath, worktreePath, force, {
+            ...options,
+            knownRemovedWorktree: removedWorktree
+          }))
       // Release only this administrative entry, and never override a newly acquired Git lock.
       if (
         (await listWorktreesStrict(repoPath, options)).some((row) =>
           areWorktreePathsEqual(row.path, worktreePath)
         )
       ) {
-        await assertWindowsCheckoutMissing(worktreePath)
+        await assertHostCheckoutMissing(worktreePath)
         await removeMissingWorktreeRegistration(repoPath, worktreePath, { ...options, force })
       }
     } else {
@@ -184,7 +194,7 @@ async function performRemoveWorktree(
   return deleteBranchOfRemovedWorktree(repoPath, branchName, branchHead, options)
 }
 
-async function assertWindowsCheckoutMissing(worktreePath: string): Promise<void> {
+async function assertHostCheckoutMissing(worktreePath: string): Promise<void> {
   if (!(await isWorktreePathMissing(worktreePath))) {
     throw new Error(`Worktree path appeared during deletion: ${worktreePath}. Retry deletion.`)
   }

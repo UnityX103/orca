@@ -1,5 +1,15 @@
 import type { DiffCommentBaseMutation } from '../../../shared/file-review/diff-comment-mutation'
 import type {
+  WorktreePoolView,
+  WorktreePoolCleanup,
+  WorktreePoolCleanupResult,
+  WorktreePoolSelection,
+  WorktreeRecycleRequest,
+  WorktreeRecycleResult,
+  WorktreeRecycleRuleSource,
+  WorktreeRecycleSettings
+} from '../../../shared/worktree/recycle/worktree-recycle-types'
+import type {
   FolderWorkspaceCreateInput,
   FolderWorkspaceCreateResult
 } from '../../../shared/folder-workspaces/folder-workspace-create'
@@ -86,6 +96,16 @@ export type WorktreeApi = {
   /** Local creates report progress by creationId; remote/runtime creates emit nothing. */
   onCreateProgress: (callback: (data: CreateWorktreeProgressEvent) => void) => () => void
   prefetchCreateBase: (args: { repoId: string; baseBranch?: string }) => Promise<void>
+  recyclePool: (repoId: string, estimate?: WorktreePoolSelection[]) => Promise<WorktreePoolView>
+  recycleSettings: (repoId: string, settings: WorktreeRecycleSettings) => Promise<WorktreePoolView>
+  recycleRule: (repoId: string) => Promise<WorktreeRecycleRuleSource | null>
+  approveRecycleRule: (repoId: string, hash: string) => Promise<void>
+  reconcileRecyclePool: (
+    repoId: string,
+    selection: WorktreePoolSelection
+  ) => Promise<WorktreePoolView>
+  recycle: (args: WorktreeRecycleRequest) => Promise<WorktreeRecycleResult>
+  evictRecyclePool: (args: WorktreePoolCleanup) => Promise<WorktreePoolCleanupResult>
   resolvePrBase: (args: {
     repoId: string
     prNumber: number
@@ -123,6 +143,7 @@ export type WorktreeApi = {
   remove: (args: {
     worktreeId: string
     hostId?: ExecutionHostId
+    expectedInstanceId?: string
     force?: boolean
     approvedNestedWorktrees?: NestedWorktreeRemovalApproval[]
     // Only explicit Force Delete waives PTY-stop proof; force merely skips dirty-file prompts.
@@ -146,6 +167,7 @@ export type WorktreeApi = {
   }) => Promise<ForceDeleteWorktreeBranchResult>
   updateMeta: (args: {
     worktreeId: string
+    expectedInstanceId?: string
     executionHostId?: ExecutionHostId
     updates: Partial<WorktreeMeta> & DiffCommentBaseMutation
   }) => Promise<Worktree | null>

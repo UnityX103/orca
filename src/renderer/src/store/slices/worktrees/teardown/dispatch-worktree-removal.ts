@@ -19,6 +19,7 @@ import { worktreeRemovalReplyTimeoutMs } from '../../../../../../shared/worktree
 export async function dispatchWorktreeRemoval(args: {
   worktreeId: string
   hostId: ExecutionHostId | undefined
+  expectedInstanceId?: string
   force: boolean | undefined
   skipArchive: boolean
   get: WorktreeSliceGet
@@ -48,7 +49,7 @@ export async function dispatchWorktreeRemoval(args: {
 async function requestWorktreeRemoval(
   args: Parameters<typeof dispatchWorktreeRemoval>[0]
 ): Promise<RemoveWorktreeResult> {
-  const { worktreeId, hostId, force, skipArchive, target, options } = args
+  const { worktreeId, hostId, force, skipArchive, target, options, expectedInstanceId } = args
   const forgetLocalOnly = options?.mode === 'forget-local'
   const snapshotPruneBatch = options?.snapshotPruneBatchId
     ? { snapshotPruneBatchId: options.snapshotPruneBatchId }
@@ -65,6 +66,7 @@ async function requestWorktreeRemoval(
     return window.api.worktrees.remove({
       worktreeId,
       hostId,
+      ...(expectedInstanceId ? { expectedInstanceId } : {}),
       force,
       ...(options?.approvedNestedWorktrees
         ? { approvedNestedWorktrees: options.approvedNestedWorktrees }
@@ -82,6 +84,7 @@ async function requestWorktreeRemoval(
     'worktree.rm',
     {
       worktree: toRuntimeWorktreeSelector(worktreeId),
+      ...(expectedInstanceId ? { expectedInstanceId } : {}),
       ...(effectiveHostId ? { hostId: effectiveHostId } : {}),
       force,
       allowUnverifiedPtyStop: options?.allowUnverifiedPtyStop === true,

@@ -11,6 +11,7 @@ import {
   paneLiveSessions
 } from '../orchestration/workers/restart-resume/pane-runs-conversation'
 import { OrcaRuntimeWithWindowlessTerminalActivity } from '../sidebar-inputs/temporal/orca-runtime-windowless-terminal-activity'
+import { workerWorkspaceIsCurrent } from '../orchestration/db/worker-dispatch/worker-workspace-instance'
 
 type RestartResumeRuntime = Pick<
   OrcaRuntimeService,
@@ -24,6 +25,7 @@ type RestartResumeRuntime = Pick<
   | 'waitForFreshWorkerComposer'
   | 'sendTerminalAgentPrompt'
   | 'getExistingOrchestrationDb'
+  | 'assertWorkspaceLocatorInstance'
   | 'subscribeAgentProviderSessionChangesFn'
   | 'closeTerminal'
 >
@@ -75,12 +77,16 @@ function createTerminalWorkerRestartResume(
   const resume = new TerminalWorkerRestartResume({
     ...owners,
     getDb: () => runtime.getExistingOrchestrationDb(),
+    workspaceCurrent: (dispatchId) => {
+      const db = runtime.getExistingOrchestrationDb()
+      return !db || workerWorkspaceIsCurrent(runtime, db, dispatchId)
+    },
     closeTerminal: (handle) => runtime.closeTerminal(handle),
     setTimer: unrefTimer,
-    reopen: async (worktreeId, session, mutationId) => {
+    reopen: async (worktreeId, session, mutationId, expectedInstanceId) => {
       const { reopenWorkerTerminal } =
         await import('../rpc/methods/orchestration/worker/follow-up/worker-follow-up-placement')
-      return reopenWorkerTerminal(runtime, worktreeId, session, mutationId)
+      return reopenWorkerTerminal(runtime, worktreeId, session, mutationId, expectedInstanceId)
     },
     terminalAuthority: (handle) => {
       const authority = runtime.getOrchestrationDispatchAuthority(handle)

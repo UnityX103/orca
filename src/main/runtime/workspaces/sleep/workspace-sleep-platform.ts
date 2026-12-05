@@ -1,5 +1,6 @@
 import type { RuntimeRpcResponse } from '../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import type { EphemeralVmRuntimeRecord } from '../../../../shared/remote-runtime/ephemeral-vm-store/ephemeral-vm-runtimes'
+import type { RemoteWorkspaceCall } from './remote-workspace-terminal-sleep'
 
 /** Desktop access to paired hosts and VM suspend/resume; headless servers refuse those portions. */
 export type WorkspaceSleepPlatform = {
@@ -25,3 +26,22 @@ export type WorkspaceSleepPlatform = {
  *  reconnect a host the user held disconnected then (`sshHeld`), nor one they disconnected while
  *  the wake waited or ran (a later `sshUserDisconnects`). */
 export type VmWakeRequest = { sshHeld: boolean; sshUserDisconnects: number }
+
+/** Keep the paired server's error code so legacy hosts can use the supported fallback. */
+export function environmentSleepCall(
+  platform: WorkspaceSleepPlatform | null,
+  environmentId: string
+): RemoteWorkspaceCall {
+  return async (method, params, timeoutMs) => {
+    if (!platform) {
+      throw Object.assign(new Error('This host has no paired servers.'), {
+        code: 'runtime_environment_unavailable'
+      })
+    }
+    const response = await platform.callEnvironment(environmentId, method, params, timeoutMs)
+    if (response.ok) {
+      return response.result
+    }
+    throw Object.assign(new Error(response.error.message), { code: response.error.code })
+  }
+}
