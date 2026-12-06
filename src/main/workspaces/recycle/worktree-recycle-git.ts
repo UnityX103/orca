@@ -26,11 +26,16 @@ export type RecycleCheckout = {
   createdAt: number
 }
 
-export function recycleGit(cwd: string, args: string[], timeout = 30_000) {
+export function recycleGit(
+  cwd: string,
+  args: string[],
+  options: { timeout?: number; maxBuffer?: number } = {}
+) {
   return gitExecFileAsync([...windowsLongPathGitArgs(cwd), ...args], {
     cwd,
     hostGit: true,
-    timeout,
+    timeout: options.timeout ?? 30_000,
+    maxBuffer: options.maxBuffer,
     terminationBarrier: process.platform === 'win32' ? true : 'wait-for-posix-group'
   })
 }
@@ -235,6 +240,7 @@ export async function resolveRecycleCommit(repoPath: string, ref: string): Promi
 }
 
 export async function readRecycleGitPaths(checkout: RecycleCheckout, baseCommit: string) {
+  const pathReadOptions = { maxBuffer: 64 * 1024 * 1024 }
   const [status, index, submodules, base] = await Promise.all([
     recycleGit(checkout.path, [
       'status',
@@ -243,9 +249,9 @@ export async function readRecycleGitPaths(checkout: RecycleCheckout, baseCommit:
       '-uno',
       '--ignore-submodules=none'
     ]),
-    recycleGit(checkout.path, ['ls-files', '-v', '-z']),
-    recycleGit(checkout.path, ['ls-files', '--stage', '-z']),
-    recycleGit(checkout.path, ['ls-tree', '-r', '-z', baseCommit])
+    recycleGit(checkout.path, ['ls-files', '-v', '-z'], pathReadOptions),
+    recycleGit(checkout.path, ['ls-files', '--stage', '-z'], pathReadOptions),
+    recycleGit(checkout.path, ['ls-tree', '-r', '-z', baseCommit], pathReadOptions)
   ])
   if (status.stdout) {
     throw new Error('Commit or remove tracked changes before recycling this workspace.')

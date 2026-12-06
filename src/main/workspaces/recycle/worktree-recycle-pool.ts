@@ -244,7 +244,7 @@ export function parkWorkspaceForRecycle(args: {
           baseCommit,
           '--'
         ],
-        180_000
+        { timeout: 180_000 }
       )
       await verifyIdleRecycleEntry(entry)
       const clean = await inspect()

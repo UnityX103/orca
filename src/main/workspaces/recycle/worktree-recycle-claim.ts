@@ -159,7 +159,7 @@ async function createClaim(
             commit,
             '--'
           ],
-          180_000
+          { timeout: 180_000 }
         )
         return { ...(await verify()), locked: false, lockReason: undefined }
       }),
