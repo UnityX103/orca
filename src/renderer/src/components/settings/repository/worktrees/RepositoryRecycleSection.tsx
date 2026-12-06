@@ -115,14 +115,65 @@ export function RepositoryRecycleControls({
   const [target, setTarget] = useState<{ worktreeId: string; expectedInstanceId: string }>()
   const [confirmCleanup, setConfirmCleanup] = useState<RecycleCleanupConfirmation>()
 
-  const run = (action: () => Promise<void>): void => {
+  const trackAction = (action: Promise<unknown>): void => {
     setBusy(true)
     setError('')
-    void action()
+    void action
       .catch((failure: unknown) => {
         setError(failure instanceof Error ? failure.message : String(failure))
       })
       .finally(() => setBusy(false))
+  }
+  const openRecycleDialog = async () => {
+    const expectedInstanceId = active?.instanceId
+    if (!expectedInstanceId) {
+      return
+    }
+    const resolved = await actions.readRule()
+    if (!resolved) {
+      throw new Error(
+        t(
+          'components.settings.repository.recycle.missingRule',
+          'Configure paths or a recycle script first.'
+        )
+      )
+    }
+    setRule(resolved)
+    setTarget({ worktreeId: active.id, expectedInstanceId })
+  }
+  const reconcileEntry = async (id: string, generation: number) => {
+    await actions.reconcile({ id, generation }).finally(readPool)
+  }
+  const confirmRecycle = async () => {
+    if (!target) {
+      return
+    }
+    const approvedRuleHash = rule?.source === 'yaml' ? rule.hash : undefined
+    if (approvedRuleHash) {
+      await actions.approveRule(approvedRuleHash)
+    }
+    await actions.recycle({ ...target, approvedRuleHash, expectedRuleHash: rule?.hash })
+    purgeRecycledWorkspaceState(hostId, target)
+    setTarget(undefined)
+    await readPool()
+  }
+  const confirmEviction = async () => {
+    if (!confirmCleanup || confirmCleanup.preview !== pool?.preview) {
+      return
+    }
+    const result = await actions
+      .evict({
+        repoId: repo.id,
+        selected: confirmCleanup.selected,
+        preview: confirmCleanup.preview
+      })
+      .finally(() => {
+        setConfirmCleanup(undefined)
+        return readPool()
+      })
+    if (result.failures.length) {
+      setError(result.failures.map(({ path, reason }) => `${path} — ${reason}`).join('\n'))
+    }
   }
   const controlsEnabled = status?.hostGate === 'enabled' && pool?.available && !readFailed
   const actionsEnabled = controlsEnabled && (!settingsReadOnly || showScriptEditor)
@@ -214,24 +265,7 @@ export function RepositoryRecycleControls({
             size="sm"
             variant="secondary"
             disabled={busy || saving}
-            onClick={() => {
-              const expectedInstanceId = active.instanceId
-              if (expectedInstanceId) {
-                run(async () => {
-                  const resolved = await actions.readRule()
-                  if (!resolved) {
-                    throw new Error(
-                      t(
-                        'components.settings.repository.recycle.missingRule',
-                        'Configure paths or a recycle script first.'
-                      )
-                    )
-                  }
-                  setRule(resolved)
-                  setTarget({ worktreeId: active.id, expectedInstanceId })
-                })
-              }
-            }}
+            onClick={() => trackAction(openRecycleDialog())}
           >
             {label}
           </Button>
@@ -282,13 +316,7 @@ export function RepositoryRecycleControls({
                   variant="outline"
                   size="sm"
                   disabled={busy || saving}
-                  onClick={() =>
-                    run(async () => {
-                      await actions
-                        .reconcile({ id: row.id, generation: row.generation })
-                        .finally(readPool)
-                    })
-                  }
+                  onClick={() => trackAction(reconcileEntry(row.id, row.generation))}
                 >
                   {t('components.settings.repository.recycle.recheck', 'Recheck')}
                 </Button>
@@ -334,21 +362,7 @@ export function RepositoryRecycleControls({
         busy={busy || saving}
         error={error}
         onCancel={() => setTarget(undefined)}
-        onConfirm={() =>
-          run(async () => {
-            if (!target) {
-              return
-            }
-            const approvedRuleHash = rule?.source === 'yaml' ? rule.hash : undefined
-            if (approvedRuleHash) {
-              await actions.approveRule(approvedRuleHash)
-            }
-            await actions.recycle({ ...target, approvedRuleHash, expectedRuleHash: rule?.hash })
-            purgeRecycledWorkspaceState(hostId, target)
-            setTarget(undefined)
-            await readPool()
-          })
-        }
+        onConfirm={() => trackAction(confirmRecycle())}
       />
       {pool ? (
         <RepositoryRecycleCleanupDialog
@@ -356,27 +370,7 @@ export function RepositoryRecycleControls({
           preview={pool.preview}
           busy={busy}
           onCancel={() => setConfirmCleanup(undefined)}
-          onConfirm={() =>
-            run(async () => {
-              if (!confirmCleanup || confirmCleanup.preview !== pool.preview) {
-                return
-              }
-              const request = {
-                repoId: repo.id,
-                selected: confirmCleanup.selected,
-                preview: confirmCleanup.preview
-              }
-              const result = await actions.evict(request).finally(() => {
-                setConfirmCleanup(undefined)
-                return readPool()
-              })
-              if (result.failures.length) {
-                setError(
-                  result.failures.map(({ path, reason }) => `${path} — ${reason}`).join('\n')
-                )
-              }
-            })
-          }
+          onConfirm={() => trackAction(confirmEviction())}
         />
       ) : null}
     </>
