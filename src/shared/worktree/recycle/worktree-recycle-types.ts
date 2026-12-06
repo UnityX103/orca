@@ -1,14 +1,23 @@
+export type WorktreeRecyclePaths = { keep: string[]; clean: string[] }
+
 export type WorktreeRecycleSettings = {
   enabled: boolean
   idleLimit: number
   cleanupOrder: 'oldest' | 'newest'
   ruleScript: string
+  paths?: WorktreeRecyclePaths
+}
+
+export type WorktreeRecycleHostStatus = {
+  gate: 'enabled' | 'disabled' | 'unsupported'
+  source: 'profile' | 'environment' | 'default'
 }
 
 export type WorktreeRecycleAvailability = {
   hostGate: 'enabled' | 'disabled' | 'unsupported'
   projectEnabled: boolean
   idleLimit: number
+  scriptFallback?: 'local' | 'yaml' | 'none' | 'unknown'
 }
 
 export function worktreeRecycleSettings(
@@ -19,7 +28,8 @@ export function worktreeRecycleSettings(
     enabled: settings?.enabled === true,
     idleLimit: typeof limit === 'number' && Number.isSafeInteger(limit) && limit >= 0 ? limit : 2,
     cleanupOrder: settings?.cleanupOrder === 'newest' ? 'newest' : 'oldest',
-    ruleScript: typeof settings?.ruleScript === 'string' ? settings.ruleScript.trim() : ''
+    ruleScript: typeof settings?.ruleScript === 'string' ? settings.ruleScript.trim() : '',
+    ...(settings?.paths !== undefined ? { paths: settings.paths } : {})
   }
 }
 
@@ -74,6 +84,7 @@ export type WorktreeRecycleRequest = {
   hostId?: string
   expectedInstanceId: string
   approvedRuleHash?: string
+  expectedRuleHash: string
 }
 
 export type WorktreeRecycleResult = {
@@ -83,5 +94,6 @@ export type WorktreeRecycleResult = {
 }
 
 export type WorktreeRecycleRuleSource =
-  | { source: 'local'; script: string }
+  | { source: 'paths'; paths: WorktreeRecyclePaths; hash: string }
+  | { source: 'local'; script: string; hash: string }
   | { source: 'yaml'; script: string; hash: string }

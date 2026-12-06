@@ -45,6 +45,7 @@ const checkoutEntryShape = lazyZodSchema(() =>
     branch: z.string(),
     baseCommit: z.string().regex(/^(?:[a-f\d]{40}|[a-f\d]{64})$/),
     keep: z.array(z.string()),
+    declared: z.boolean().optional(),
     phase: transactionPhase,
     nextInstanceId: z.string().optional(),
     nextBranch: z.string().optional(),

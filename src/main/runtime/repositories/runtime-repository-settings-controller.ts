@@ -1,4 +1,5 @@
 import { isFolderRepo } from '../../../shared/repository/repo-kind'
+import { stripRepoRecycleFields } from '../../workspaces/recycle/repo-recycle-fields'
 import { isRepoHidden } from '../../../shared/project/catalog/hidden-projects'
 import type { Repo } from '../../../shared/repository/repo-types'
 import { getRepoExecutionHostId } from '../../../shared/execution-host/execution-host'
@@ -127,7 +128,7 @@ export class RuntimeRepositorySettingsController {
     const repo = await this.deps.resolveRepo(repoSelector)
     assertWslMoveRepoWritable(store, repo)
     const { setupAgentStartupPolicy, ...rowUpdates } = updates
-    const sanitizedUpdates = omitUndefined(rowUpdates)
+    const sanitizedUpdates = omitUndefined(stripRepoRecycleFields(rowUpdates))
     if ('worktreeBasePath' in updates && updates.worktreeBasePath === undefined) {
       sanitizedUpdates.worktreeBasePath = undefined
     }

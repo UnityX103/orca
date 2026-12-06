@@ -29,6 +29,9 @@ export const worktreesApi = {
 
   create: (args) => ipcRenderer.invoke('worktrees:create', args),
   recycleAvailability: (repoId) => ipcRenderer.invoke('worktrees:recycleAvailability', repoId),
+  recycleHostStatus: () => ipcRenderer.invoke('worktrees:recycleHostStatus'),
+  setRecycleHostEnabled: (enabled) =>
+    ipcRenderer.invoke('worktrees:setRecycleHostEnabled', enabled),
   recyclePool: (repoId, estimate) => ipcRenderer.invoke('worktrees:recyclePool', repoId, estimate),
   recycleSettings: (repoId, settings) =>
     ipcRenderer.invoke('worktrees:recycleSettings', repoId, settings),

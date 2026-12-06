@@ -137,6 +137,7 @@ export function parkWorkspaceForRecycle(args: {
   orcaCreatedAt?: number
   baseRef: string
   approvedRuleHash?: string
+  expectedRuleHash?: string
   authorize: () => Promise<void>
   quiesce: () => Promise<{ finish: (retired: boolean) => Promise<void> }>
   retire: () => Promise<void>
@@ -212,6 +213,7 @@ export function parkWorkspaceForRecycle(args: {
         baseCommit,
         branch: git.branch.slice('refs/heads/'.length),
         approvedRuleHash: args.approvedRuleHash,
+        expectedRuleHash: args.expectedRuleHash,
         profileDirectory: directory
       })
       const auditScope = await recycleAuditScope(repo, checkout.physicalPath)
@@ -257,7 +259,7 @@ export function parkWorkspaceForRecycle(args: {
       ) {
         throw new Error('Local recycle targets changed during checkout.')
       }
-      entry = { ...entry, keep: manifest.keep }
+      entry = { ...entry, keep: manifest.keep, declared: manifest.declared }
       await save('cleaning')
       await applyRecyclePlan(checkout.physicalPath, clean, verify)
       await save('retiring')

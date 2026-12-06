@@ -8,6 +8,7 @@ import {
   getRepositoryRecycleSearchEntry
 } from '../worktrees/repository-recycle-settings'
 import { RepositoryWorkspaceCleanupSection } from './RepositoryWorkspaceCleanupSection'
+import { getRepoHostIdentity } from '../../../../../../shared/repository/repo-host-identity'
 
 export function RepositoryWorkspaceLifecycleSections(
   props: ComponentProps<typeof RepositoryWorkspaceCleanupSection>
@@ -21,7 +22,12 @@ export function RepositoryWorkspaceLifecycleSections(
     <>
       <RepositoryWorkspaceCleanupSection {...props} />
       {recycleHost && (forceVisible || matchesSettingsSearch(query, recycleEntry)) ? (
-        <RepositoryRecycleSection repo={repo} host={recycleHost} searchEntry={recycleEntry} />
+        <RepositoryRecycleSection
+          key={getRepoHostIdentity(repo)}
+          repo={repo}
+          host={recycleHost}
+          searchEntry={recycleEntry}
+        />
       ) : null}
     </>
   )

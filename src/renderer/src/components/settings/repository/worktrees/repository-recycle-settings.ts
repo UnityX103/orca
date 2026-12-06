@@ -8,8 +8,28 @@ import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { Translate } from '@/i18n/use-translate'
 import type { SettingsSearchEntry } from '../../search/settings-search'
 import { searchKeywordTranslator } from '../../search/settings-search-keywords'
+import type { WorktreeRecycleAvailability } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 
 export type RepositoryRecycleHost = Extract<ParsedExecutionHost, { kind: 'local' | 'runtime' }>
+
+export function repositoryRecycleHostGateLabel(
+  t: Translate,
+  status: Pick<WorktreeRecycleAvailability, 'hostGate'> | null | undefined
+): string {
+  if (!status) {
+    return status === undefined
+      ? t('settings.customExtensions.recycle.checking', 'Checking status…')
+      : t('settings.customExtensions.recycle.unknown', 'Status unavailable')
+  }
+  switch (status.hostGate) {
+    case 'enabled':
+      return t('settings.customExtensions.recycle.enabled', 'Enabled')
+    case 'disabled':
+      return t('settings.customExtensions.recycle.disabled', 'Off')
+    case 'unsupported':
+      return t('settings.customExtensions.recycle.unsupported', 'Unsupported for this checkout')
+  }
+}
 
 export function getRepositoryRecycleHost(repo: Repo): RepositoryRecycleHost | null {
   if (isFolderRepo(repo) || repo.connectionId) {
@@ -41,7 +61,14 @@ export function getRepositoryRecycleSearchEntry(t: Translate): SettingsSearchEnt
       ...translateSearchKeyword('components.settings.repository.recycle.keywordCache', 'cache', {
         aliases: ['缓存']
       }),
-      t('components.settings.repository.recycle.enabled', 'Reuse idle worktrees')
+      t('components.settings.repository.recycle.enabled', 'Reuse idle worktrees'),
+      ...translateSearchKeyword('settings.customExtensions.recycle.keepPaths', 'Keep paths'),
+      ...translateSearchKeyword('settings.customExtensions.recycle.cleanPaths', 'Clean paths'),
+      ...translateSearchKeyword('settings.customExtensions.recycle.ruleMode', 'Recycle rule'),
+      ...translateSearchKeyword(
+        'components.settings.repository.recycle.limit',
+        'Maximum idle checkouts'
+      )
     ],
     targetSectionId: 'repository-workspace-recycle'
   }

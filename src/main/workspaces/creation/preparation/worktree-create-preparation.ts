@@ -10,6 +10,7 @@ import { posix, win32 } from 'node:path'
 import type { ProjectRuntimeResolutionStore } from '../../execution-host/local-project-runtime-resolution'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import { recycledCheckoutAvailable } from '../../recycle/worktree-recycle-host'
+import type { RecycleHostSettings } from '../../recycle/worktree-recycle-host-setting'
 import type { RuntimeStore } from '../../../runtime/construction/runtime-store-contract'
 import { isFolderRepo } from '../../../../shared/repository/repo-kind'
 import { isWindowsAbsolutePathLike } from '../../../../shared/file-access/cross-platform-path'
@@ -95,6 +96,7 @@ export type WorktreePreparationStore = Omit<ProjectRuntimeResolutionStore, 'getS
       Parameters<typeof getWorktreePathSettings>[1],
       'workspaceDir' | 'nestWorkspaces'
     > &
+      RecycleHostSettings &
       ReturnType<NonNullable<ProjectRuntimeResolutionStore['getSettings']>>
   }
 

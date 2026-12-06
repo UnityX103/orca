@@ -13,6 +13,10 @@ export function registerWorktreeRecycleHandlers(
   { runtime, mainWindow }: WorktreeIpcContext,
   ipc: IpcHandleRegistrar
 ): void {
+  ipc.handle('worktrees:recycleHostStatus', () => runtime.getNativeWorktreeRecycleStatus())
+  ipc.handle('worktrees:setRecycleHostEnabled', (_event, enabled: boolean) =>
+    runtime.setNativeWorktreeRecycleEnabled(enabled)
+  )
   ipc.handle('worktrees:recycleAvailability', (_event, repoId: string) =>
     runtime.getWorktreeRecycleAvailability(repoId)
   )

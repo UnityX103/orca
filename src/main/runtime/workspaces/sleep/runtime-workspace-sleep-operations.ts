@@ -30,6 +30,7 @@ import {
   recycleRequestInstance
 } from '../../../workspaces/recycle/worktree-recycle-host'
 import { withRecycleScopedWorkspaceAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
+import { supportsNativeWorktreeRecycle } from '../../../workspaces/recycle/worktree-recycle-host-setting'
 import type {
   RecipeWorkspaceRemoval,
   RecipeWorkspaceRemoveParams
@@ -43,9 +44,9 @@ export type RecipeWorkspaceRemovalHooks = {
 }
 
 export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRestoreStructuredAgentSessionTabsOnce {
-  // Switch point: only a build where main produces the sidebar's inputs queues lifecycle commands.
+  // Native hosts need the same lifecycle fence before and after a live settings change.
   readonly workspaceLifecycle =
-    ORCA_SIDEBAR_INPUTS_IS_MAIN || process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1'
+    ORCA_SIDEBAR_INPUTS_IS_MAIN || supportsNativeWorktreeRecycle()
       ? new WorkspaceLifecycleQueue()
       : null
   private recipeWorkspaceRemoval: RecipeWorkspaceRemovalHooks | null = null

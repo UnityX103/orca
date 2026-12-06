@@ -80,7 +80,8 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   const recycleCheckoutProof = await createdRecycleCheckoutProof(
     repo,
     localWorktreeGitOptions,
-    created.path
+    created.path,
+    store.getSettings()
   )
   const meta = timing.timeSync('persist_metadata', () =>
     store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), {

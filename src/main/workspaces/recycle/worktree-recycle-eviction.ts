@@ -31,11 +31,13 @@ import {
 export function evictRecycledWorktrees(args: {
   directory: string
   getRepo: () => Repo
+  assertAvailable: () => void
   selected: WorktreePoolSelection[]
   preview: string
   assertUnused: (path: string) => Promise<void>
 }): Promise<{ pool: WorktreePoolStatus; failures: { path: string; reason: string }[] }> {
   return withRecycleJournal(args.directory, async () => {
+    args.assertAvailable()
     const repo = args.getRepo()
     const status = recyclePoolStatus(args.directory, repo)
     if (
@@ -73,15 +75,17 @@ export function evictRecycledWorktrees(args: {
         continue
       }
       try {
+        args.assertAvailable()
         await args.assertUnused(checkout.path)
         const listing = await readWorktreeList(scope.repoPath)
         assertWorktreeDoesNotContainRegisteredWorktree(checkout.path, listing)
         await buildRecyclePlan(
           await recycleAuditScope(repo, checkout.physicalPath),
-          { keep: entry.keep, clean: [] },
+          { keep: entry.keep, clean: [], declared: entry.declared },
           await readRecycleGitPaths(checkout, entry.baseCommit)
         )
         await verifyIdleRecycleEntry(entry)
+        args.assertAvailable()
         await writeRecycleEntry(args.directory, operation)
         evicting = true
         await removeWorktree(scope.repoPath, checkout.path, true, {
@@ -98,6 +102,7 @@ export function evictRecycledWorktrees(args: {
             const current = await readWorktreeList(scope.repoPath)
             assertWorktreeDoesNotContainRegisteredWorktree(checkout.path, current)
             await verifyIdleRecycleEntry(entry)
+            args.assertAvailable()
             await releaseRecycleLock(checkout, recycleLockReason(entry))
             await verifyRecycleCheckout(scope, checkout)
           }

@@ -11,7 +11,8 @@ export const WorktreeRecycle = lazyZodSchema(() =>
     approvedRuleHash: z
       .string()
       .regex(/^[0-9a-f]{64}$/)
-      .optional()
+      .optional(),
+    expectedRuleHash: z.string().regex(/^[0-9a-f]{64}$/)
   })
 )
 
