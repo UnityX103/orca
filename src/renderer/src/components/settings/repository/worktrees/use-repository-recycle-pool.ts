@@ -11,7 +11,7 @@ export function useRepositoryRecyclePool(
   actions: Pick<ReturnType<typeof projectWorktreeRecycleActions>, 'readPool'>,
   { enabled, idleLimit, cleanupOrder }: WorktreeRecycleSettings,
   listenForLocalChanges: boolean,
-  hostRevision?: string
+  hostRevision?: boolean
 ) {
   const [pool, setPool] = useState<WorktreePoolView>()
   const [readFailed, setReadFailed] = useState(false)

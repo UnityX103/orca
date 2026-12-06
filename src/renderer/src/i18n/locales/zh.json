@@ -57,7 +57,7 @@
         "sourceLocal": "本地回收脚本",
         "sourceYaml": "仓库 orca.yaml 脚本",
         "sourceNone": "未配置规则",
-        "idleDetail": "默认值为 2。设为 0 可暂停回收。活跃工作区不计入空闲上限。",
+        "idleDetail": "默认值为 2。设为 0 会暂停回收和复用，已有空闲检出仍保留在磁盘上。活跃工作区不计入空闲上限。",
         "ruleMode": "回收规则",
         "currentSource": "已保存的来源：{{source}}",
         "legacyMode": "使用现有脚本（如已配置）",
@@ -74,6 +74,7 @@
         "excess": "超出上限的空闲检出数：{{excess}}。可查看所选目录并确认清理。保存设置会保留磁盘中的目录。",
         "excessReadOnly": "超出上限的空闲检出数：{{excess}}。",
         "confirmPaths": "清理列出的路径，将选定的缓存留在磁盘上。当前 Git 分支会保留。",
+        "confirmNoCleanPaths": "未指定要清理的本地路径。只有其他文件都包含在保留路径内时才能回收。当前 Git 分支会保留。",
         "computerSwitch": "在本机启用回收",
         "computerDetail": "适用于本机原生 Windows 或 macOS 上的 Git 检出。",
         "computerStatus": "已保存的本机状态",
@@ -92,7 +93,7 @@
         "unknown": "无法确认状态",
         "checking": "正在检查状态…",
         "unsupported": "此检出不受支持",
-        "paused": "已启用，空闲上限为 0，已暂停回收",
+        "paused": "已暂停回收和复用（空闲上限为 0）",
         "readOnly": "如需更改项目回收设置，请在执行宿主上打开 Orca。"
       }
     },

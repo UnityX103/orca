@@ -108,7 +108,6 @@ export function WorkspaceRecycleExtension({
           host={host}
           draft={drafts[key] ?? {}}
           setDraft={(draft) => setDrafts((current) => ({ ...current, [key]: draft }))}
-          hostRevision={host.kind === 'local' && !webClient ? hostStatus?.gate : undefined}
         />
       ) : repo ? (
         <p

@@ -6,16 +6,29 @@ import {
   WorktreeRecycleApproval,
   WorktreeRecycleRecovery
 } from '../../../../../shared/rpc-contract/workspaces/worktree-recycle-params'
-import { defineMethod } from '../../core'
+import { defineMethod, type RpcContext } from '../../core'
 import { resolvePairedCallerHostId } from '../pairing/paired-caller-host-id'
+
+function requireRecycleOwner(context: RpcContext): void {
+  if (
+    context.caller?.kind === 'paired-device' ||
+    (context.callerScope && context.callerScope.kind !== 'owner')
+  ) {
+    throw Object.assign(new Error('Manage workspace recycling on the execution host.'), {
+      code: 'forbidden'
+    })
+  }
+}
 
 export const WORKTREE_RECYCLE_METHODS = [
   defineMethod({
     name: 'worktree.recycle',
     permission: 'workspace',
     params: WorktreeRecycle,
-    handler: (params, { runtime }) =>
-      runtime.recycleManagedWorktree({
+    handler: (params, context) => {
+      requireRecycleOwner(context)
+      const { runtime } = context
+      return runtime.recycleManagedWorktree({
         ...params,
         hostId: resolvePairedCallerHostId(
           () => runtime.listRepos(),
@@ -23,6 +36,7 @@ export const WORKTREE_RECYCLE_METHODS = [
           params.hostId
         )
       })
+    }
   }),
   defineMethod({
     name: 'worktree.recycleAvailability',
@@ -34,7 +48,12 @@ export const WORKTREE_RECYCLE_METHODS = [
     name: 'worktree.recyclePool',
     permission: 'workspace',
     params: WorktreeRecyclePoolStatus,
-    handler: (params, { runtime }) => runtime.getWorktreeRecyclePool(params.repoId, params.estimate)
+    handler: (params, context) => {
+      if (params.estimate?.length) {
+        requireRecycleOwner(context)
+      }
+      return context.runtime.getWorktreeRecyclePool(params.repoId, params.estimate)
+    }
   }),
   defineMethod({
     name: 'worktree.recycleRule',
@@ -42,26 +61,34 @@ export const WORKTREE_RECYCLE_METHODS = [
     params: WorktreeRecyclePool,
     handler: async (params, { runtime }) => {
       const rule = await runtime.getWorktreeRecycleRule(params.repoId)
-      return rule?.source === 'local' ? { source: 'local' as const, script: '' } : rule
+      return rule?.source === 'local' ? { ...rule, script: '' } : rule
     }
   }),
   defineMethod({
     name: 'worktree.approveRecycleRule',
     permission: 'workspace',
     params: WorktreeRecycleApproval,
-    handler: (params, { runtime }) => runtime.approveWorktreeRecycleRule(params.repoId, params.hash)
+    handler: (params, context) => {
+      requireRecycleOwner(context)
+      return context.runtime.approveWorktreeRecycleRule(params.repoId, params.hash)
+    }
   }),
   defineMethod({
     name: 'worktree.evictRecyclePool',
     permission: 'workspace',
     params: WorktreeRecycleEviction,
-    handler: (params, { runtime }) => runtime.evictWorktreeRecyclePool(params)
+    handler: (params, context) => {
+      requireRecycleOwner(context)
+      return context.runtime.evictWorktreeRecyclePool(params)
+    }
   }),
   defineMethod({
     name: 'worktree.reconcileRecyclePool',
     permission: 'workspace',
     params: WorktreeRecycleRecovery,
-    handler: (params, { runtime }) =>
-      runtime.reconcileWorktreeRecyclePool(params.repoId, params.selection)
+    handler: (params, context) => {
+      requireRecycleOwner(context)
+      return context.runtime.reconcileWorktreeRecyclePool(params.repoId, params.selection)
+    }
   })
 ]

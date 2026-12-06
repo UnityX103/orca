@@ -41,10 +41,15 @@ export function RepositoryRecycleConfirmDialog({
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription>
             {rule?.source === 'paths'
-              ? t(
-                  'settings.customExtensions.recycle.confirmPaths',
-                  'Clean the listed paths and keep the selected caches on disk. The current Git branch is preserved.'
-                )
+              ? rule.paths.clean.length > 0
+                ? t(
+                    'settings.customExtensions.recycle.confirmPaths',
+                    'Clean the listed paths and keep the selected caches on disk. The current Git branch is preserved.'
+                  )
+                : t(
+                    'settings.customExtensions.recycle.confirmNoCleanPaths',
+                    'No local paths are marked for cleanup. Recycling proceeds only if all extra files are covered by the keep paths. The current Git branch is preserved.'
+                  )
               : t(
                   'components.settings.repository.recycle.confirm',
                   'Run the project rule and delete the files it lists. The current branch and declared caches stay on disk.'

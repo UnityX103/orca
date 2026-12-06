@@ -233,7 +233,18 @@ describe('durable recycle ownership with real Git worktrees', () => {
       join(b, 'cache', 'nested'),
       process.platform === 'win32' ? 'junction' : 'dir'
     )
-    const request = { directory, getRepo: () => repo, selected: [chosen], assertUnused: authorize }
+    let hostEnabled = true
+    const request = {
+      directory,
+      getRepo: () => repo,
+      selected: [chosen],
+      assertUnused: authorize,
+      assertAvailable: () => {
+        if (!hostEnabled) {
+          throw new Error('host recycling disabled')
+        }
+      }
+    }
     await expect(
       evictRecycledWorktrees({ ...request, preview: recycleEvictionPreview(pool) })
     ).rejects.toThrow('capacity changed')
@@ -246,6 +257,17 @@ describe('durable recycle ownership with real Git worktrees', () => {
     })
     expect(busy.failures).toMatchObject([{ reason: 'fixture busy' }])
     expect(busy.pool.directories.find((row) => row.id === chosen.id)?.state).toBe('idle')
+    const disabled = await evictRecycledWorktrees({
+      ...request,
+      preview: recycleEvictionPreview(newest),
+      assertUnused: async () => {
+        hostEnabled = false
+      }
+    })
+    expect(disabled.failures).toMatchObject([{ reason: 'host recycling disabled' }])
+    expect(disabled.pool.directories.find((row) => row.id === chosen.id)?.state).toBe('idle')
+    expect(await readFile(join(b, 'cache', 'original.txt'), 'utf8')).toBe('task-b')
+    hostEnabled = true
     const result = await evictRecycledWorktrees({
       ...request,
       preview: recycleEvictionPreview(newest)

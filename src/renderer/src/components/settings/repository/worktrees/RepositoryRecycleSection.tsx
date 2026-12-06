@@ -7,6 +7,7 @@ import {
   type WorktreeRecycleRuleSource
 } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 import { useActiveWorktree } from '@/store/workspaces/selection/use-selected-worktree'
+import { useAppStore } from '@/store'
 import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { Button } from '../../../ui/button'
@@ -62,25 +63,26 @@ export function RepositoryRecycleControls({
   host,
   draft,
   setDraft,
-  hostRevision,
   showScriptEditor = false
 }: {
   repo: Repo
   host: RepositoryRecycleHost
   draft: RecycleDraft
   setDraft: (draft: RecycleDraft) => void
-  hostRevision?: string
   showScriptEditor?: boolean
 }): React.JSX.Element {
   const t = useTranslate()
   const active = useActiveWorktree()
   const hostId = host.id
   const environmentId = host.kind === 'runtime' ? host.environmentId : undefined
+  const settingsReadOnly = Boolean(environmentId) || isWebClientLocation()
+  const hostRevision = useAppStore((state) =>
+    settingsReadOnly ? undefined : state.settings?.nativeWorktreeRecycleEnabled
+  )
   const actions = useMemo(
     () => projectWorktreeRecycleActions(repo.id, environmentId),
     [repo.id, environmentId]
   )
-  const settingsReadOnly = Boolean(environmentId) || isWebClientLocation()
   const persisted = worktreeRecycleSettings(repo.worktreeRecycle)
   const { pool, selected, setSelected, readPool, readFailed } = useRepositoryRecyclePool(
     repo.id,
@@ -145,14 +147,14 @@ export function RepositoryRecycleControls({
     await actions.reconcile({ id, generation }).finally(readPool)
   }
   const confirmRecycle = async () => {
-    if (!target) {
+    if (!target || !rule || settingsReadOnly) {
       return
     }
-    const approvedRuleHash = rule?.source === 'yaml' ? rule.hash : undefined
+    const approvedRuleHash = rule.source === 'yaml' ? rule.hash : undefined
     if (approvedRuleHash) {
       await actions.approveRule(approvedRuleHash)
     }
-    await actions.recycle({ ...target, approvedRuleHash, expectedRuleHash: rule?.hash })
+    await actions.recycle({ ...target, approvedRuleHash, expectedRuleHash: rule.hash })
     purgeRecycledWorkspaceState(hostId, target)
     setTarget(undefined)
     await readPool()
@@ -175,8 +177,8 @@ export function RepositoryRecycleControls({
       setError(result.failures.map(({ path, reason }) => `${path} — ${reason}`).join('\n'))
     }
   }
-  const controlsEnabled = status?.hostGate === 'enabled' && pool?.available && !readFailed
-  const actionsEnabled = controlsEnabled && (!settingsReadOnly || showScriptEditor)
+  const controlsEnabled = status?.hostGate === 'enabled' && pool?.available === true && !readFailed
+  const actionsEnabled = controlsEnabled && !settingsReadOnly
   const canRecycle =
     actionsEnabled &&
     pool?.enabled &&
@@ -191,7 +193,10 @@ export function RepositoryRecycleControls({
     : !status.projectEnabled
       ? t('settings.customExtensions.recycle.disabled', 'Off')
       : status.idleLimit === 0
-        ? t('settings.customExtensions.recycle.paused', 'Enabled, paused by idle limit (0)')
+        ? t(
+            'settings.customExtensions.recycle.paused',
+            'Recycling and reuse paused (idle limit: 0)'
+          )
         : status.hostGate === 'enabled'
           ? t('settings.customExtensions.recycle.enabled', 'Enabled')
           : t(
@@ -241,7 +246,8 @@ export function RepositoryRecycleControls({
           setDraft={setDraft}
           status={status ?? undefined}
           disabled={!controlsEnabled || settingsReadOnly || busy || saving}
-          showScriptEditor={showScriptEditor}
+          readOnly={settingsReadOnly}
+          showScriptEditor={showScriptEditor && !settingsReadOnly}
           onSave={async (settings) => {
             if (host.kind !== 'local' || settingsReadOnly) {
               return
@@ -357,14 +363,14 @@ export function RepositoryRecycleControls({
         </p>
       ) : null}
       <RepositoryRecycleConfirmDialog
-        open={Boolean(target)}
+        open={Boolean(target) && actionsEnabled}
         rule={rule}
         busy={busy || saving}
         error={error}
         onCancel={() => setTarget(undefined)}
         onConfirm={() => trackAction(confirmRecycle())}
       />
-      {pool ? (
+      {pool && actionsEnabled ? (
         <RepositoryRecycleCleanupDialog
           confirmation={confirmCleanup}
           preview={pool.preview}

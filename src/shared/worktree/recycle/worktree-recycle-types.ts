@@ -84,7 +84,7 @@ export type WorktreeRecycleRequest = {
   hostId?: string
   expectedInstanceId: string
   approvedRuleHash?: string
-  expectedRuleHash?: string
+  expectedRuleHash: string
 }
 
 export type WorktreeRecycleResult = {
@@ -95,5 +95,5 @@ export type WorktreeRecycleResult = {
 
 export type WorktreeRecycleRuleSource =
   | { source: 'paths'; paths: WorktreeRecyclePaths; hash: string }
-  | { source: 'local'; script: string; hash?: string }
+  | { source: 'local'; script: string; hash: string }
   | { source: 'yaml'; script: string; hash: string }

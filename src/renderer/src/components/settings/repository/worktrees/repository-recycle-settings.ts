@@ -61,7 +61,14 @@ export function getRepositoryRecycleSearchEntry(t: Translate): SettingsSearchEnt
       ...translateSearchKeyword('components.settings.repository.recycle.keywordCache', 'cache', {
         aliases: ['缓存']
       }),
-      t('components.settings.repository.recycle.enabled', 'Reuse idle worktrees')
+      t('components.settings.repository.recycle.enabled', 'Reuse idle worktrees'),
+      ...translateSearchKeyword('settings.customExtensions.recycle.keepPaths', 'Keep paths'),
+      ...translateSearchKeyword('settings.customExtensions.recycle.cleanPaths', 'Clean paths'),
+      ...translateSearchKeyword('settings.customExtensions.recycle.ruleMode', 'Recycle rule'),
+      ...translateSearchKeyword(
+        'components.settings.repository.recycle.limit',
+        'Maximum idle checkouts'
+      )
     ],
     targetSectionId: 'repository-workspace-recycle'
   }

@@ -26,6 +26,7 @@ import { commitProvenRepoKindChange } from '../../workspaces/catalog/folder-repo
 import { normalizeDictationTerms } from '../../../shared/speech/dictation/dictation-dictionary'
 import { invalidateAuthorizedRootsCache } from '../worktrees/removal/registered-worktree-roots-cache'
 import { notifyReposChanged } from './repos-changed-notification'
+import { stripRepoRecycleFields } from '../../workspaces/recycle/repo-recycle-fields'
 import {
   assertWslMoveProjectWritable,
   isWslMoveSourceHost
@@ -86,7 +87,7 @@ export function registerRepoUpdateHandler(
         assertWslMoveProjectWritable(store, { repoId: args.repoId })
       }
       // Invalid preferences would silently resolve to auto; discard only the malformed field.
-      const updates = { ...args.updates }
+      const updates = stripRepoRecycleFields(args.updates)
       if (
         'issueSourcePreference' in updates &&
         updates.issueSourcePreference !== undefined &&

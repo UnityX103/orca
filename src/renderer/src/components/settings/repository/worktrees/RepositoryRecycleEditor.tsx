@@ -38,12 +38,14 @@ function RecyclePathList({
   label,
   rows,
   onChange,
-  disabled
+  disabled,
+  readOnly
 }: {
   label: string
   rows: PathRow[]
   onChange: (rows: PathRow[]) => void
   disabled: boolean
+  readOnly: boolean
 }) {
   const t = useTranslate()
   const id = useId()
@@ -51,15 +53,17 @@ function RecyclePathList({
     <div data-settings-row="" className="space-y-2 py-3" role="group" aria-labelledby={id}>
       <div className="flex items-center justify-between gap-2">
         <Label id={id}>{label}</Label>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          onClick={() => onChange([...rows, { id: createNonSecureContextUuid(), value: '' }])}
-        >
-          <Plus />
-          {t('settings.customExtensions.recycle.addPath', 'Add path')}
-        </Button>
+        {readOnly ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => onChange([...rows, { id: createNonSecureContextUuid(), value: '' }])}
+          >
+            <Plus />
+            {t('settings.customExtensions.recycle.addPath', 'Add path')}
+          </Button>
+        )}
       </div>
       {rows.map(({ id: rowId, value }, index) => (
         <div key={rowId} className="flex items-center gap-2">
@@ -76,15 +80,17 @@ function RecyclePathList({
               )
             }
           />
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={`${t('settings.customExtensions.recycle.removePath', 'Remove path')} ${label} ${index + 1}`}
-            disabled={disabled}
-            onClick={() => onChange(rows.filter((row) => row.id !== rowId))}
-          >
-            <X />
-          </Button>
+          {readOnly ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`${t('settings.customExtensions.recycle.removePath', 'Remove path')} ${label} ${index + 1}`}
+              disabled={disabled}
+              onClick={() => onChange(rows.filter((row) => row.id !== rowId))}
+            >
+              <X />
+            </Button>
+          )}
         </div>
       ))}
     </div>
@@ -97,6 +103,7 @@ export function RepositoryRecycleEditor({
   setDraft,
   status,
   disabled,
+  readOnly,
   showScriptEditor,
   onSave
 }: {
@@ -105,6 +112,7 @@ export function RepositoryRecycleEditor({
   setDraft: (draft: RecycleDraft) => void
   status?: WorktreeRecycleAvailability
   disabled: boolean
+  readOnly: boolean
   showScriptEditor: boolean
   onSave: (settings: WorktreeRecycleSettings) => Promise<void>
 }) {
@@ -171,7 +179,7 @@ export function RepositoryRecycleEditor({
         label={t('components.settings.repository.recycle.limit', 'Maximum idle checkouts')}
         description={t(
           'settings.customExtensions.recycle.idleDetail',
-          'Default: 2. Use 0 to pause recycling. Active workspaces do not count toward this limit.'
+          'Default: 2. Use 0 to pause both recycling and reuse. Existing idle checkouts stay on disk. Active workspaces do not count toward this limit.'
         )}
         control={
           <Input
@@ -261,12 +269,14 @@ export function RepositoryRecycleEditor({
             label={t('settings.customExtensions.recycle.keepPaths', 'Keep paths')}
             rows={paths.keep}
             disabled={disabled}
+            readOnly={readOnly}
             onChange={(keep) => edit({ paths: { ...paths, keep } })}
           />
           <RecyclePathList
             label={t('settings.customExtensions.recycle.cleanPaths', 'Clean paths')}
             rows={paths.clean}
             disabled={disabled}
+            readOnly={readOnly}
             onChange={(clean) => edit({ paths: { ...paths, clean } })}
           />
         </>
@@ -290,29 +300,31 @@ export function RepositoryRecycleEditor({
           />
         </div>
       ) : null}
-      <div data-settings-row="" className="space-y-2 py-3">
-        <Button
-          size="sm"
-          disabled={disabled || !draft.edits || !validLimit}
-          onClick={() => void save()}
-        >
-          {t('components.settings.repository.recycle.save', 'Save settings')}
-        </Button>
-        {!validLimit || draft.result === 'error' ? (
-          <p role="alert" className="text-settings-detail text-destructive">
-            {!validLimit
-              ? t(
-                  'settings.customExtensions.recycle.invalidLimit',
-                  'Enter a non-negative whole number.'
-                )
-              : draft.error}
-          </p>
-        ) : draft.result === 'saved' ? (
-          <p role="status" className="text-settings-detail text-muted-foreground">
-            {t('settings.customExtensions.recycle.saved', 'Project settings saved.')}
-          </p>
-        ) : null}
-      </div>
+      {readOnly ? null : (
+        <div data-settings-row="" className="space-y-2 py-3">
+          <Button
+            size="sm"
+            disabled={disabled || !draft.edits || !validLimit}
+            onClick={() => void save()}
+          >
+            {t('components.settings.repository.recycle.save', 'Save settings')}
+          </Button>
+          {!validLimit || draft.result === 'error' ? (
+            <p role="alert" className="text-settings-detail text-destructive">
+              {!validLimit
+                ? t(
+                    'settings.customExtensions.recycle.invalidLimit',
+                    'Enter a non-negative whole number.'
+                  )
+                : draft.error}
+            </p>
+          ) : draft.result === 'saved' ? (
+            <p role="status" className="text-settings-detail text-muted-foreground">
+              {t('settings.customExtensions.recycle.saved', 'Project settings saved.')}
+            </p>
+          ) : null}
+        </div>
+      )}
     </>
   )
 }

@@ -23,11 +23,10 @@ export function getCustomExtensionsEntries(t: Translate, includeCnb: boolean) {
       ...recycle,
       keywords: [
         ...(recycle.keywords ?? []),
-        t('settings.customExtensions.recycle.computerSwitch', 'Enable recycling on this computer'),
-        t('components.settings.repository.recycle.limit', 'Maximum idle checkouts'),
-        t('settings.customExtensions.recycle.keepPaths', 'Keep paths'),
-        t('settings.customExtensions.recycle.cleanPaths', 'Clean paths'),
-        t('settings.customExtensions.recycle.ruleMode', 'Recycle rule')
+        ...translateSearchKeyword(
+          'settings.customExtensions.recycle.computerSwitch',
+          'Enable recycling on this computer'
+        )
       ],
       targetSectionId: 'custom-extensions-recycle'
     },
