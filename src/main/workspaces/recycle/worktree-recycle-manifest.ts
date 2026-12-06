@@ -66,7 +66,7 @@ function walkBudget() {
   }
 }
 
-async function inspectCleanTree(
+async function inspectDeclaredTree(
   root: string,
   tree: string,
   device: bigint,
@@ -82,15 +82,13 @@ async function inspectCleanTree(
     spend(depth)
     const key = folded(entry.name)
     if (!safeSegments(entry.name) || entry.name.includes('*') || siblings.has(key)) {
-      throw new Error(
-        `Unsafe or ambiguous entry in recycle clean directory: ${join(tree, entry.name)}`
-      )
+      throw new Error(`Unsafe or ambiguous entry in recycle directory: ${join(tree, entry.name)}`)
     }
     siblings.add(key)
     const child = `${tree}/${entry.name}`
     await inspectPath(root, child, device)
     if (entry.isDirectory()) {
-      await inspectCleanTree(root, child, device, spend, depth + 1)
+      await inspectDeclaredTree(root, child, device, spend, depth + 1)
     }
   }
 }
@@ -146,10 +144,10 @@ export async function buildRecyclePlan(
           root,
           path,
           dev,
-          shareKeys.has(key) ? join(scope.repoPath, path) : undefined
+          !manifest.declared && shareKeys.has(key) ? join(scope.repoPath, path) : undefined
         )
-        if (erased && !item.linked) {
-          await inspectCleanTree(root, path, dev, spend)
+        if ((erased || manifest.declared) && !item.linked) {
+          await inspectDeclaredTree(root, path, dev, spend)
         }
         ;(retained ? keep : clean).push(item)
       } else if (tracked.has(key) && (!entry.isDirectory() || gitlinks.has(key))) {
@@ -196,7 +194,7 @@ export async function applyRecyclePlan(
         throw new Error(`Recycle clean target was replaced: ${item.path}`)
       }
       if (!item.linked) {
-        await inspectCleanTree(root, item.path, dev, spend)
+        await inspectDeclaredTree(root, item.path, dev, spend)
       }
       return true
     }

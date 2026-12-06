@@ -3813,11 +3813,6 @@
         "neverHeading_other": "Never saved for {{count}} sites"
       }
     },
-    "customExtensions": {
-      "recycle": {
-        "hostInstructions": "For native Windows or macOS Git projects, set <code>ORCA_EXPERIMENTAL_WORKTREE_RECYCLE=1</code> in the environment that starts Orca or the Orca server on the project's execution host, then restart that process."
-      }
-    },
     "deleteAccount": {
       "confirmEmailLabel": "Type <email>{{email}}</email> to confirm",
       "dialogDescription": "This permanently deletes your Orca account (<email>{{email}}</email>) and its cloud data. You can’t undo it.",

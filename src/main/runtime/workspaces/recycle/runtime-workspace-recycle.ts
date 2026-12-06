@@ -1,14 +1,10 @@
-import {
-  LOCAL_EXECUTION_HOST_ID,
-  getRepoExecutionHostId
-} from '../../../../shared/execution-host/execution-host'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import { splitWorktreeId, worktreeIdsEqual } from '../../../../shared/worktree/id'
-import {
-  worktreeRecycleSettings,
-  type WorktreeRecycleRequest,
-  type WorktreeRecycleResult,
-  type WorktreeRecycleSettings,
-  type WorktreePoolSelection
+import type {
+  WorktreeRecycleRequest,
+  WorktreeRecycleResult,
+  WorktreeRecycleSettings,
+  WorktreePoolSelection
 } from '../../../../shared/worktree/recycle/worktree-recycle-types'
 import { RuntimeWorkspaceArchive } from '../archive/runtime-workspace-archive'
 import {
@@ -30,22 +26,25 @@ import { withProjectWorktreeCreate } from '../../../workspaces/creation/worktree
 import { assertNoPendingWorktreeRemovalConflict } from '../../../workspaces/removal/worktree-removal-table'
 import { listStructuredSessionsForWorktree } from '../removal/structured-session-worktree-teardown'
 import {
-  nativeRecycleHostAvailable,
   nativeRecycleHostGate,
-  describeRecycleAvailability,
   assertRecycleInstance,
   recycleInstanceReader
 } from '../../../workspaces/recycle/worktree-recycle-host'
+import {
+  findNativeRecycleRepo,
+  recycleProject,
+  getNativeWorktreeRecycleStatus,
+  setNativeWorktreeRecycleEnabled,
+  getWorktreeRecycleAvailability,
+  setWorktreeRecycleSettings
+} from './runtime-recycle-configuration'
 import { assertNoRecycleScopedWorkspaceAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
 import { assertHostRecyclePathUnused } from '../../../workspaces/recycle/worktree-recycle-occupancy'
 import {
   recyclePoolStatus,
   parkWorkspaceForRecycle
 } from '../../../workspaces/recycle/worktree-recycle-pool'
-import {
-  resolveRecycleRule,
-  validateRecycleSettings
-} from '../../../workspaces/recycle/worktree-recycle-rule'
+import { resolveRecycleRule } from '../../../workspaces/recycle/worktree-recycle-rule'
 import {
   reconcilePendingRecycleEntry,
   recoverRecycleTransactions
@@ -56,40 +55,33 @@ import {
 } from '../../../workspaces/recycle/worktree-recycle-eviction'
 
 export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
-  private recycleProject(repoId: string) {
-    const store = this.requireStore()
-    const rows = store
-      .getRepos()
-      .filter(
-        (repo) => repo.id === repoId && getRepoExecutionHostId(repo) === LOCAL_EXECUTION_HOST_ID
-      )
-    if (rows.length !== 1) {
-      throw new Error('The project must be registered on this execution host.')
-    }
-    const [repo] = rows
-    const options = getLocalProjectWorktreeGitOptions(store, repo)
-    const directory = store.getProfileStorageDirectory?.()
-    const hostGate = directory ? nativeRecycleHostGate(repo, options) : 'unsupported'
-    return { repo, options, store, directory, hostGate, available: hostGate === 'enabled' }
+  getNativeWorktreeRecycleStatus() {
+    return getNativeWorktreeRecycleStatus(this.requireStore())
+  }
+
+  setNativeWorktreeRecycleEnabled(enabled: boolean) {
+    return setNativeWorktreeRecycleEnabled(this.requireStore(), enabled)
   }
 
   getWorktreeRecycleAvailability(repoId: string) {
-    return describeRecycleAvailability(this.recycleProject(repoId))
+    return getWorktreeRecycleAvailability(this.requireStore(), repoId)
   }
 
   async getWorktreeRecyclePool(repoId: string, estimate?: WorktreePoolSelection[]) {
     const store = this.requireStore()
     const directory = store.getProfileStorageDirectory?.()
-    const repo = store
-      .getRepos()
-      .find((row) => row.id === repoId && getRepoExecutionHostId(row) === LOCAL_EXECUTION_HOST_ID)
+    const repo = findNativeRecycleRepo(store, repoId)
     const available = Boolean(
       repo &&
       directory &&
-      nativeRecycleHostAvailable(repo, getLocalProjectWorktreeGitOptions(store, repo))
+      nativeRecycleHostGate(
+        repo,
+        getLocalProjectWorktreeGitOptions(store, repo),
+        store.getSettings()
+      ) === 'enabled'
     )
     // Reading Settings must not recover pending transactions on disk.
-    const pool = recyclePoolStatus(directory, (directory && repo) || { id: repoId })
+    const pool = recyclePoolStatus(repo ? directory : undefined, repo ?? { id: repoId })
     const preview = recycleEvictionPreview(pool)
     if (available && directory && estimate?.length) {
       const { estimateIdleRecycleSizes } =
@@ -100,24 +92,18 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
   }
 
   async setWorktreeRecycleSettings(repoId: string, updates: WorktreeRecycleSettings) {
-    const { repo, store, available } = this.recycleProject(repoId)
-    if (!available) {
-      throw new Error('This execution host does not offer workspace recycling.')
-    }
-    validateRecycleSettings(updates)
-    store.updateRepo(repo, { worktreeRecycle: worktreeRecycleSettings(updates) })
-    await store.flushPendingOrThrowAsync?.({ drainToStableGeneration: false })
+    await setWorktreeRecycleSettings(this.requireStore(), repoId, updates)
     this.notifyReposChanged()
     return this.getWorktreeRecyclePool(repoId)
   }
 
   async getWorktreeRecycleRule(repoId: string) {
-    const { repo, available } = this.recycleProject(repoId)
+    const { repo, available } = recycleProject(this.requireStore(), repoId)
     return available ? resolveRecycleRule(repo) : null
   }
 
   async approveWorktreeRecycleRule(repoId: string, approvedRuleHash: string): Promise<void> {
-    const { repo, store, available } = this.recycleProject(repoId)
+    const { repo, store, available } = recycleProject(this.requireStore(), repoId)
     const rule = available ? await resolveRecycleRule(repo) : null
     if (rule?.source !== 'yaml' || rule.hash !== approvedRuleHash) {
       throw new Error('The shared recycle script changed. Review it again.')
@@ -138,7 +124,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     return runWorkspaceLifecycleCommand(this.workspaceLifecycle, key, {
       kind: 'delete',
       delete: {
-        key: `recycle:${args.expectedInstanceId}:${args.approvedRuleHash ?? ''}`,
+        key: `recycle:${args.expectedInstanceId}:${args.approvedRuleHash ?? ''}:${args.expectedRuleHash ?? ''}`,
         force: false,
         label: args.worktreeId
       },
@@ -150,7 +136,10 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     args: WorktreeRecycleRequest,
     repoId: string
   ): Promise<WorktreeRecycleResult> {
-    const { repo, options, store, directory, available } = this.recycleProject(repoId)
+    const { repo, options, store, directory, available } = recycleProject(
+      this.requireStore(),
+      repoId
+    )
     if (!available || !directory || !store.flushPendingOrThrowAsync || !this.workspaceLifecycle) {
       throw new Error('This execution host does not offer workspace recycling.')
     }
@@ -165,7 +154,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     const identity = worktreeHostIdentity(store, target.id, LOCAL_EXECUTION_HOST_ID)
     const authorize = async () => {
       assertNoRecycleScopedWorkspaceAction(target.id, target.path)
-      const currentProject = this.recycleProject(repoId)
+      const currentProject = recycleProject(this.requireStore(), repoId)
       if (
         !currentProject.available ||
         JSON.stringify(currentProject.repo.worktreeRecycle) !==
@@ -234,6 +223,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
           checkoutProof: initialMeta?.recycleCheckoutProof,
           orcaCreatedAt: initialMeta?.orcaCreatedAt,
           approvedRuleHash: args.approvedRuleHash,
+          expectedRuleHash: args.expectedRuleHash,
           authorize,
           quiesce: async () => {
             const gate = await this.acquireFileWatcherRemoval(target.path)
@@ -268,7 +258,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     selected: WorktreePoolSelection[]
     preview: string
   }) {
-    const { repo, store, directory, available } = this.recycleProject(args.repoId)
+    const { repo, store, directory, available } = recycleProject(this.requireStore(), args.repoId)
     if (!available || !directory) {
       throw new Error('This execution host does not offer workspace recycling.')
     }
@@ -276,7 +266,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     return withProjectWorktreeCreate(repo, () =>
       evictPoolDirectories({
         directory,
-        getRepo: () => this.recycleProject(args.repoId).repo,
+        getRepo: () => recycleProject(this.requireStore(), args.repoId).repo,
         selected: args.selected,
         preview: args.preview,
         assertUnused: assertHostRecyclePathUnused
@@ -285,7 +275,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
   }
 
   async reconcileWorktreeRecyclePool(repoId: string, selection: WorktreePoolSelection) {
-    const { repo, store, directory, available } = this.recycleProject(repoId)
+    const { repo, store, directory, available } = recycleProject(this.requireStore(), repoId)
     if (!available || !directory) {
       throw new Error('This execution host does not offer workspace recycling.')
     }

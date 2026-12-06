@@ -138,6 +138,34 @@ function reserve(
 }
 
 describe('durable recycle ownership with real Git worktrees', () => {
+  it('uses explicit paths instead of the legacy script and refuses tracked or linked content before cleaning', async () => {
+    const checkout = await createFixtureCheckout('declared-paths')
+    const settings = worktreeRecycleSettings({
+      enabled: true,
+      ruleScript: 'exit 42',
+      paths: { keep: ['cache'], clean: ['Temp', 'generated.csproj', 'main.txt'] }
+    })
+    repo.worktreeRecycle = settings
+    await expect(park(checkout, 'declared-instance')).rejects.toThrow(
+      'Recycle rule intersects a tracked path: main.txt'
+    )
+    expect(await readFile(join(checkout, 'Temp', 'scratch.txt'), 'utf8')).toBe('scratch')
+    repo.worktreeRecycle = {
+      ...settings,
+      paths: { keep: ['cache'], clean: ['Temp', 'generated.csproj'] }
+    }
+    const link = join(checkout, 'cache', 'outside')
+    await symlink(repo.path, link, process.platform === 'win32' ? 'junction' : 'dir')
+    await expect(park(checkout, 'declared-instance')).rejects.toThrow(
+      'Recycle path crosses a filesystem boundary: cache/outside'
+    )
+    expect(await readFile(join(checkout, 'Temp', 'scratch.txt'), 'utf8')).toBe('scratch')
+    await rm(link)
+    const parked = await park(checkout, 'declared-instance')
+    expect(parked.clean.sort()).toEqual(['Temp', 'generated.csproj'])
+    expect(await readFile(join(checkout, 'cache', 'original.txt'), 'utf8')).toBe('declared-paths')
+  })
+
   it('parks at an already-checked-out base and gives exactly one concurrent create the same cache and a new instance', async () => {
     const checkout = await createFixtureCheckout('first-task')
     const parked = await park(checkout, 'old-instance')

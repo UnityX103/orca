@@ -17,9 +17,18 @@ export function getCustomExtensionsCopy(t: Translate) {
 
 export function getCustomExtensionsEntries(t: Translate, includeCnb: boolean) {
   const translateSearchKeyword = searchKeywordTranslator(t)
+  const recycle = getRepositoryRecycleSearchEntry(t)
   return {
     recycle: {
-      ...getRepositoryRecycleSearchEntry(t),
+      ...recycle,
+      keywords: [
+        ...(recycle.keywords ?? []),
+        t('settings.customExtensions.recycle.computerSwitch', 'Enable recycling on this computer'),
+        t('components.settings.repository.recycle.limit', 'Maximum idle checkouts'),
+        t('settings.customExtensions.recycle.keepPaths', 'Keep paths'),
+        t('settings.customExtensions.recycle.cleanPaths', 'Clean paths'),
+        t('settings.customExtensions.recycle.ruleMode', 'Recycle rule')
+      ],
       targetSectionId: 'custom-extensions-recycle'
     },
     cnb: includeCnb

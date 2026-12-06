@@ -1726,7 +1726,8 @@ async function performLocalWorktreeCreate(
   const recycleCheckoutProof = await createdRecycleCheckoutProof(
     repo,
     localWorktreeGitOptions,
-    created.path
+    created.path,
+    store.getSettings()
   )
   const metaUpdates: Partial<WorktreeMeta> = {
     // Path IDs can be reused after external deletion; rotate instance identity to reject stale lineage.

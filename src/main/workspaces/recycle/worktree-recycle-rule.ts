@@ -17,27 +17,49 @@ import { scriptDeclaresPosixShell } from '../../../shared/workspace-setup/setup-
 import { promptGuardShellEnv } from '../../git/command-runner/git-environment/git-process-env'
 import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parseRecycleManifest, type RecycleManifest } from './worktree-recycle-path-rules'
+import {
+  foldManifest,
+  parseDeclaredRecyclePaths,
+  parseRecycleManifest,
+  type RecycleManifest
+} from './worktree-recycle-path-rules'
 
 export function validateRecycleSettings(settings: WorktreeRecycleSettings): void {
   if (
     !Number.isSafeInteger(settings.idleLimit) ||
     settings.idleLimit < 0 ||
-    !isOrcaYamlFieldWithinLimit(settings.ruleScript)
+    typeof settings.ruleScript !== 'string' ||
+    !isOrcaYamlFieldWithinLimit(settings.ruleScript) ||
+    typeof settings.enabled !== 'boolean' ||
+    (settings.cleanupOrder !== 'oldest' && settings.cleanupOrder !== 'newest')
   ) {
     throw new Error(
       'The idle limit must be a non-negative integer and the recycle script must fit the script size limit.'
     )
   }
+  if (settings.paths !== undefined) {
+    parseDeclaredRecyclePaths(settings.paths)
+  }
 }
 
-export async function resolveRecycleRule(repo: Repo): Promise<WorktreeRecycleRuleSource | null> {
+export async function resolveRecycleRule(
+  repo: Repo,
+  includePaths = true
+): Promise<WorktreeRecycleRuleSource | null> {
+  if (includePaths && repo.worktreeRecycle?.paths !== undefined) {
+    const paths = parseDeclaredRecyclePaths(repo.worktreeRecycle.paths)
+    return {
+      source: 'paths',
+      paths,
+      hash: hashOrcaHookTrustContent(`paths\0${JSON.stringify(paths)}`)
+    }
+  }
   const local = repo.worktreeRecycle?.ruleScript?.trim()
   if (local) {
     if (!isOrcaYamlFieldWithinLimit(local)) {
       throw new Error('The local recycle script exceeds the script size limit.')
     }
-    return { source: 'local', script: local }
+    return { source: 'local', script: local, hash: hashOrcaHookTrustContent(`local\0${local}`) }
   }
   if (repo.hookSettings?.commandSourcePolicy === 'local-only') {
     return null
@@ -53,11 +75,18 @@ export async function runRecycleRule(args: {
   baseCommit: string
   branch: string
   approvedRuleHash?: string
+  expectedRuleHash?: string
   profileDirectory: string
 }): Promise<RecycleManifest> {
   const rule = await resolveRecycleRule(args.repo)
   if (!rule) {
-    throw new Error('Configure a recycle script for this project first.')
+    throw new Error('Configure recycling paths or a recycle script for this project first.')
+  }
+  if (args.expectedRuleHash !== undefined && rule.hash !== args.expectedRuleHash) {
+    throw new Error('The recycle rule changed. Review it again.')
+  }
+  if (rule.source === 'paths') {
+    return { ...foldManifest(rule.paths), declared: true }
   }
   if (
     rule.source === 'yaml' &&

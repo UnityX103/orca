@@ -2,6 +2,7 @@ import type { DiffCommentBaseMutation } from '../../../shared/file-review/diff-c
 import type {
   WorktreePoolView,
   WorktreeRecycleAvailability,
+  WorktreeRecycleHostStatus,
   WorktreePoolCleanup,
   WorktreePoolCleanupResult,
   WorktreePoolSelection,
@@ -98,6 +99,8 @@ export type WorktreeApi = {
   onCreateProgress: (callback: (data: CreateWorktreeProgressEvent) => void) => () => void
   prefetchCreateBase: (args: { repoId: string; baseBranch?: string }) => Promise<void>
   recycleAvailability: (repoId: string) => Promise<WorktreeRecycleAvailability>
+  recycleHostStatus: () => Promise<WorktreeRecycleHostStatus>
+  setRecycleHostEnabled: (enabled: boolean) => Promise<WorktreeRecycleHostStatus>
   recyclePool: (repoId: string, estimate?: WorktreePoolSelection[]) => Promise<WorktreePoolView>
   recycleSettings: (repoId: string, settings: WorktreeRecycleSettings) => Promise<WorktreePoolView>
   recycleRule: (repoId: string) => Promise<WorktreeRecycleRuleSource | null>

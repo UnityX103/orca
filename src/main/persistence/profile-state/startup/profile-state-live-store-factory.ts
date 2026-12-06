@@ -4,6 +4,7 @@ import { Store } from '../../loading-store/store'
 import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../../shared/workspace-layout/layout-owner-switch'
 import { ensureProfileStatePreMigrationBackup } from '../backup/profile-state-pre-migration-backup'
 import { runProfileStateBackupWorker } from '../backup/profile-state-backup-worker'
+import { supportsNativeWorktreeRecycle } from '../../../workspaces/recycle/worktree-recycle-host-setting'
 import {
   prepareProfileStateStore,
   type ProfileStateStoreFactoryOptions,
@@ -67,10 +68,8 @@ export async function createLiveProfileStateStore(
         unboundPaneAliases: initial.unboundPaneAliases
       }
     })
-    if (
-      process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1' &&
-      (process.platform === 'win32' || process.platform === 'darwin')
-    ) {
+    // Disabling new recycling must still let interrupted transactions settle.
+    if (supportsNativeWorktreeRecycle()) {
       const [{ recoverRecycleTransactions }, { recycleInstanceReader }] = await Promise.all([
         import('../../../workspaces/recycle/worktree-recycle-recovery'),
         import('../../../workspaces/recycle/worktree-recycle-host')

@@ -72,7 +72,7 @@ export function reserveRecycledCheckout(args: {
           await args.assertUnused(entry.checkout.path)
           await buildRecyclePlan(
             await recycleAuditScope(args.repo, entry.checkout.physicalPath),
-            { keep: entry.keep, clean: [] },
+            { keep: entry.keep, clean: [], declared: entry.declared },
             await readRecycleGitPaths(entry.checkout, commit)
           )
         } catch {

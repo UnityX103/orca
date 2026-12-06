@@ -78,7 +78,7 @@ export function evictRecycledWorktrees(args: {
         assertWorktreeDoesNotContainRegisteredWorktree(checkout.path, listing)
         await buildRecyclePlan(
           await recycleAuditScope(repo, checkout.physicalPath),
-          { keep: entry.keep, clean: [] },
+          { keep: entry.keep, clean: [], declared: entry.declared },
           await readRecycleGitPaths(checkout, entry.baseCommit)
         )
         await verifyIdleRecycleEntry(entry)

@@ -10,7 +10,8 @@ export function useRepositoryRecyclePool(
   repoId: string,
   actions: Pick<ReturnType<typeof projectWorktreeRecycleActions>, 'readPool'>,
   { enabled, idleLimit, cleanupOrder }: WorktreeRecycleSettings,
-  listenForLocalChanges: boolean
+  listenForLocalChanges: boolean,
+  hostRevision?: string
 ) {
   const [pool, setPool] = useState<WorktreePoolView>()
   const [readFailed, setReadFailed] = useState(false)
@@ -56,7 +57,7 @@ export function useRepositoryRecyclePool(
       unsubscribe?.()
     }
     // A catalog refresh from the owning host can change the pool limit or eviction order.
-  }, [repoId, readPool, listenForLocalChanges, enabled, idleLimit, cleanupOrder])
+  }, [repoId, readPool, listenForLocalChanges, enabled, idleLimit, cleanupOrder, hostRevision])
 
   return { pool, selected, setSelected, readPool, readFailed }
 }

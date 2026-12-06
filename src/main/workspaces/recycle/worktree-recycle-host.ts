@@ -3,6 +3,7 @@ import type { Worktree } from '../../../shared/worktree/types'
 import type { CreateWorktreeArgs } from '../../../shared/worktree/create-types'
 import {
   getRepoExecutionHostId,
+  getRepoRoutingConnectionId,
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
 } from '../../../shared/execution-host/execution-host'
@@ -24,25 +25,26 @@ import { selectIdleRecycleEntries } from './worktree-recycle-pool'
 import { assertHostRecyclePathUnused } from './worktree-recycle-occupancy'
 import type { WorktreeMeta } from '../../../shared/worktree/meta-types'
 import { isWorktreePathMissing } from '../removal/worktree-removal-safety'
+import {
+  nativeWorktreeRecycleHostStatus,
+  type RecycleHostSettings
+} from './worktree-recycle-host-setting'
 
 export function nativeRecycleHostGate(
   repo: Repo,
-  options: GitWorktreeExecOptions
+  options: GitWorktreeExecOptions,
+  settings: RecycleHostSettings
 ): WorktreeRecycleAvailability['hostGate'] {
   if (
-    (process.platform !== 'win32' && process.platform !== 'darwin') ||
     getRepoExecutionHostId(repo) !== LOCAL_EXECUTION_HOST_ID ||
+    getRepoRoutingConnectionId(repo) ||
     isFolderRepo(repo) ||
     options.wslDistro ||
     isWslUncPath(repo.path)
   ) {
     return 'unsupported'
   }
-  return process.env.ORCA_EXPERIMENTAL_WORKTREE_RECYCLE === '1' ? 'enabled' : 'disabled'
-}
-
-export function nativeRecycleHostAvailable(repo: Repo, options: GitWorktreeExecOptions): boolean {
-  return nativeRecycleHostGate(repo, options) === 'enabled'
+  return nativeWorktreeRecycleHostStatus(settings).gate
 }
 
 export function describeRecycleAvailability({
@@ -56,12 +58,17 @@ export function describeRecycleAvailability({
   return { hostGate, projectEnabled: enabled, idleLimit }
 }
 
-function eligibleRecycleRepo(repo: Repo, options: GitWorktreeExecOptions, root: string): boolean {
+function eligibleRecycleRepo(
+  repo: Repo,
+  options: GitWorktreeExecOptions,
+  root: string,
+  hostSettings: RecycleHostSettings
+): boolean {
   const settings = worktreeRecycleSettings(repo.worktreeRecycle)
   return (
     settings.enabled &&
     settings.idleLimit > 0 &&
-    nativeRecycleHostAvailable(repo, options) &&
+    nativeRecycleHostGate(repo, options, hostSettings) === 'enabled' &&
     !isWslUncPath(root)
   )
 }
@@ -69,9 +76,10 @@ function eligibleRecycleRepo(repo: Repo, options: GitWorktreeExecOptions, root: 
 export async function createdRecycleCheckoutProof(
   repo: Repo,
   options: GitWorktreeExecOptions,
-  path: string
+  path: string,
+  settings: RecycleHostSettings
 ): Promise<WorktreeMeta['recycleCheckoutProof']> {
-  if (!nativeRecycleHostAvailable(repo, options)) {
+  if (nativeRecycleHostGate(repo, options, settings) !== 'enabled') {
     return undefined
   }
   const { captureRecycleCheckoutProof } = await import('./worktree-recycle-git')
@@ -82,7 +90,7 @@ export async function createdRecycleCheckoutProof(
 }
 
 export function recycledCheckoutAvailable(args: {
-  store: Pick<RuntimeStore, 'getProfileStorageDirectory'>
+  store: Pick<RuntimeStore, 'getProfileStorageDirectory'> & { getSettings(): RecycleHostSettings }
   repo: Repo
   root: string
   options: GitWorktreeExecOptions
@@ -91,7 +99,7 @@ export function recycledCheckoutAvailable(args: {
   const directory = args.store.getProfileStorageDirectory?.()
   return Boolean(
     directory &&
-    eligibleRecycleRepo(repo, args.options, root) &&
+    eligibleRecycleRepo(repo, args.options, root, args.store.getSettings()) &&
     selectIdleRecycleEntries(directory, { repoId: repo.id, repoPath: repo.path, root }).length > 0
   )
 }
@@ -114,7 +122,7 @@ export async function reserveHostRecycledCheckout(args: {
     !directory ||
     !args.supportedCreate ||
     (args.branchIntent !== undefined && args.branchIntent !== 'create-new') ||
-    !eligibleRecycleRepo(repo, args.options, root)
+    !eligibleRecycleRepo(repo, args.options, root, store.getSettings())
   ) {
     return
   }
@@ -197,7 +205,7 @@ export async function refreshRestoredRecycleProof(
   const directory = store.getProfileStorageDirectory?.()
   const entry = directory ? getRecycleEntry(directory, repo.id, path) : undefined
   if (!entry || entry.phase === 'evicted') {
-    return createdRecycleCheckoutProof(repo, options, path)
+    return createdRecycleCheckoutProof(repo, options, path, store.getSettings())
   }
   if (!directory || entry.phase !== 'active' || entry.nextInstanceId !== instanceId) {
     throw new Error('workspace_instance_changed')
