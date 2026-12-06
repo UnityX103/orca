@@ -34,16 +34,15 @@ import {
 import { waitForTerminalComposer } from '../../terminal/wait/terminal-composer-lifetime'
 import { pasteStartupDraftInCustody } from './startup-draft-custody'
 import { worktreeRowTarget } from '../../../persistence/host-qualified-worktree-meta'
-import {
-  assertRecycleInstance,
-  recycleRequestInstance
-} from '../../../workspaces/recycle/worktree-recycle-host'
+import { assertRecycleRequestInstance } from '../../../workspaces/recycle/worktree-recycle-host'
 import {
   readPtyFreshComposerHold,
   waitForFreshComposerOnPty,
   watchLaunchComposer,
   type FreshComposerPtyHost
 } from '../../terminal/wait/launch-composer-watch'
+import { ownsHostReadMarks } from '../../../bots/team-share/teammate-rules'
+import type { RpcCallerScope } from '../../rpc/callers/rpc-caller-scope'
 
 type HostWindowOutcome = 'requested' | 'none' | 'unavailable'
 
@@ -64,6 +63,8 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
       navigation?: RuntimeNavigationTarget
       expectedInstanceId?: string
       checkRecycleInstance?: boolean
+      /** Whose read clears the unread mark: a teammate's leaves the owner's (rule 6). */
+      reader?: RpcCallerScope | undefined
     } = {}
   ): Promise<{
     repoId: string
@@ -80,14 +81,7 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
     if (!repo) {
       throw new Error('repo_not_found')
     }
-    if (opts.checkRecycleInstance && this.store) {
-      assertRecycleInstance(
-        this.store,
-        worktree.id,
-        worktree.hostId ?? getRepoExecutionHostId(repo),
-        recycleRequestInstance(worktreeSelector, worktree, opts.expectedInstanceId)
-      )
-    }
+    assertRecycleRequestInstance(this.store, repo, worktree, worktreeSelector, opts)
     // A workspace this host runs on a recipe VM (over its SSH target) wakes with its opening;
     // the wake can outlast activation, so it runs on its own and records its failure.
     void this.wakeWorkspaceVm(worktree.id).catch((error: unknown) =>
@@ -100,6 +94,7 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
     const target = this.store ? worktreeRowTarget(this.store, worktree) : undefined
     if (
       !targetsHost &&
+      ownsHostReadMarks(opts.reader) &&
       target &&
       this.store?.getWorktreeMetaForHost?.(target.id, target.hostId)?.isUnread
     ) {

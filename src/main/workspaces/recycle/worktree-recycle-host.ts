@@ -286,3 +286,20 @@ export function recycleRequestInstance(
       : undefined)
   )
 }
+
+export function assertRecycleRequestInstance(
+  store: Parameters<typeof assertRecycleInstance>[0] | null,
+  repo: Repo,
+  worktree: Pick<Worktree, 'id' | 'identity' | 'hostId'>,
+  selector: string,
+  options: { checkRecycleInstance?: boolean; expectedInstanceId?: string }
+): void {
+  if (options.checkRecycleInstance && store) {
+    assertRecycleInstance(
+      store,
+      worktree.id,
+      worktree.hostId ?? getRepoExecutionHostId(repo),
+      recycleRequestInstance(selector, worktree, options.expectedInstanceId)
+    )
+  }
+}

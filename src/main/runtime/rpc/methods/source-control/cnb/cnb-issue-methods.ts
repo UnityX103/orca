@@ -6,12 +6,14 @@ export const CNB_ISSUE_METHODS = [
   defineMethod({
     name: 'cnb.getIssueStatus',
     permission: 'workspace',
+    share: 'not-shared',
     params: CnbIssueReference,
     handler: ({ url }) => readLinkedCnbIssue(url)
   }),
   defineMethod({
     name: 'cnb.closeIssue',
     permission: 'workspace',
+    share: 'not-shared',
     params: CnbIssueReference,
     handler: ({ url }) => closeLinkedCnbIssue(url)
   })

@@ -79,8 +79,13 @@ describe('v47-v48 bot dispatch migrations', () => {
     try {
       expect(db.db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION)
       expect(db.hasColumn('dispatch_contexts', 'chat_lineage')).toBe(true)
+      expect(db.hasColumn('dispatch_contexts', 'acts_for')).toBe(true)
+      expect(db.hasColumn('dispatch_contexts', 'starter_person')).toBe(true)
+      expect(db.hasColumn('coordinator_runs', 'starter_person')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'progress_note')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'progress_updated_at')).toBe(true)
+      expect(db.hasColumn('dispatch_contexts', 'brief_fetched_at')).toBe(true)
+      expect(db.hasColumn('dispatch_contexts', 'brief_context')).toBe(true)
       expect(TAKE_COLUMNS.filter(([table, column]) => !db.hasColumn(table, column))).toEqual([])
       expect(db.hasColumn('dispatch_contexts', 'creator_turn_source')).toBe(true)
       expect(db.hasColumn('dispatch_contexts', 'origin_ref')).toBe(true)
@@ -186,6 +191,74 @@ describe('v47-v48 bot dispatch migrations', () => {
         terminal_handle: 'term_legacy',
         workspace_instance_id: null
       })
+    } finally {
+      db.close()
+    }
+  })
+
+  it('reopens a fork v53 database without dropping its terminal instance', () => {
+    const path = dbPath()
+    const taskId = seedWithDispatch(path)
+    const raw = new Database(path)
+    try {
+      for (const column of ['brief_fetched_at', 'brief_context', 'acts_for', 'starter_person']) {
+        raw.exec(`ALTER TABLE dispatch_contexts DROP COLUMN ${column}`)
+      }
+      raw.exec('ALTER TABLE coordinator_runs DROP COLUMN starter_person')
+      raw
+        .prepare(
+          `INSERT INTO worker_terminal_resources
+            (id, origin_dispatch_id, owner_dispatch_id, worktree_id, terminal_handle,
+             workspace_instance_id) VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          'fork-resource',
+          'dispatch-origin',
+          'dispatch-owner',
+          'worktree',
+          'terminal',
+          'instance'
+        )
+      raw.pragma('user_version = 53')
+    } finally {
+      raw.close()
+    }
+
+    expectCurrentSchema(path, taskId)
+    const db = new OrchestrationDb(path)
+    try {
+      expect(db.hasColumn('dispatch_contexts', 'brief_fetched_at')).toBe(true)
+      expect(db.hasColumn('dispatch_contexts', 'brief_context')).toBe(true)
+      expect(db.hasColumn('dispatch_contexts', 'acts_for')).toBe(true)
+      expect(db.hasColumn('coordinator_runs', 'starter_person')).toBe(true)
+      expect(
+        db.db
+          .prepare('SELECT workspace_instance_id FROM worker_terminal_resources WHERE id = ?')
+          .get('fork-resource')
+      ).toEqual({ workspace_instance_id: 'instance' })
+    } finally {
+      db.close()
+    }
+  })
+
+  it('reads a chat’s acts-for record written before list holders as it was written', () => {
+    const path = dbPath()
+    new OrchestrationDb(path).close()
+    const raw = new Database(path)
+    raw.exec('ALTER TABLE bot_conversation_acts_for DROP COLUMN list_holder')
+    raw
+      .prepare('INSERT INTO bot_conversation_acts_for (session_id, acts_for) VALUES (?, ?)')
+      .run('chat-before', JSON.stringify([{ kind: 'owner' }]))
+    raw.close()
+
+    const db = new OrchestrationDb(path)
+    try {
+      expect(db.getBotConversationActsFor('chat-before')).toEqual({ actsFor: [{ kind: 'owner' }] })
+      db.recordBotConversationActsFor('chat-after', {
+        actsFor: [{ kind: 'owner' }],
+        listHolder: 'teammate:a:b'
+      })
+      expect(db.getBotConversationActsFor('chat-after')?.listHolder).toBe('teammate:a:b')
     } finally {
       db.close()
     }

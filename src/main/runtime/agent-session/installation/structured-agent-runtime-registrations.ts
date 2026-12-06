@@ -1,7 +1,4 @@
-import {
-  BOBOT_STRUCTURED_AGENT,
-  bobotStructuredLaunchPart
-} from '../../../bobot/bobot-structured-runtime'
+import { createBoBotAdapter } from './structured-bobot-runtime-adapter'
 import { registerAcpRelayAgent } from '../../../acp/process/acp-relay-work-markers'
 import { AcpAtRestCommandCatalog } from '../../../acp/discovery/acp-at-rest-commands'
 import { resolveNativeChatVisualsSkillLocation } from '../../../native-chat/conversation-files/native-chat-visuals-skill-location'
@@ -39,7 +36,6 @@ import {
   structuredAgentLaunchSources
 } from '../launch/structured-agent-launch-composition'
 import {
-  BOBOT_CHAT_PROGRAM,
   STRUCTURED_AGENT_RUNTIME_CATALOG,
   type StructuredAgentRuntimeCatalogEntry
 } from './structured-agent-runtime-metadata'
@@ -96,6 +92,9 @@ function createCodexAdapter(context: StructuredAgentAdapterContext): StructuredA
     ),
     ...(deps.openCodexConnection ? { openConnection: deps.openCodexConnection } : {}),
     ...(deps.sharedCodexServers ? { sharedServers: deps.sharedCodexServers } : {}),
+    ...(deps.codexSystemDefaultHomeSelected
+      ? { systemDefaultHomeSelected: deps.codexSystemDefaultHomeSelected }
+      : {}),
     ...(deps.readProcessStartTime ? { readProcessStartTime: deps.readProcessStartTime } : {}),
     ...(deps.nativeChatPromptSuggestions
       ? { promptSuggestions: deps.nativeChatPromptSuggestions }
@@ -174,30 +173,6 @@ function createClaudeAdapter(
   })
 }
 
-function createBoBotAdapter(context: StructuredAgentAdapterContext): StructuredAgentRuntimeAdapter {
-  const { deps, store, followUps, host } = context
-  return createStructuredClaudeRuntimeAdapter({
-    store,
-    definition: BOBOT_STRUCTURED_AGENT,
-    resolveWorkspacePath: deps.resolveWorkspacePath,
-    resolveLaunch: composeStructuredLaunch(
-      BOBOT_STRUCTURED_AGENT,
-      structuredAgentLaunchSources(context),
-      bobotStructuredLaunchPart({
-        resolveProgram: BOBOT_CHAT_PROGRAM.resolve,
-        resolveLaunchArgs: () => deps.resolveLaunchArgs('bobot'),
-        attachmentDirectory: agentSessionAttachmentStoreRoot(deps.stateDirectory)
-      })
-    ),
-    onLifecycleEvent: context.deliverLifecycle,
-    onChildWorkEvidence: (sessionId, evidence, producer) =>
-      host()?.publishChildWorkEvidence(sessionId, evidence, producer),
-    onDispatchSettledLate: followUps.onDispatchSettledLate,
-    logger: deps.logger,
-    ...(deps.readProcessStartTime ? { readProcessStartTime: deps.readProcessStartTime } : {})
-  })
-}
-
 function createAcpAdapter(
   spec: AcpLaunchSpec
 ): StructuredAgentRuntimeRegistration['createAdapter'] {
@@ -216,6 +191,7 @@ function createAcpAdapter(
     })
     return new AcpStructuredSessionAdapter({
       spec,
+      accountSwitchingEnabled: deps.usageLimitAutoContinue?.isAccountSwitchingEnabled,
       textTaskLaunch: {
         resolveEnvironment: sources.resolveBaseEnvironment,
         resolveLaunchEnv: sources.resolveAgentLaunchEnv,

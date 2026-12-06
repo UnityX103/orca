@@ -24,6 +24,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   defineMethod({
     name: 'worktree.recycle',
     permission: 'workspace',
+    share: 'not-shared',
     params: WorktreeRecycle,
     handler: (params, context) => {
       requireRecycleOwner(context)
@@ -41,12 +42,14 @@ export const WORKTREE_RECYCLE_METHODS = [
   defineMethod({
     name: 'worktree.recycleAvailability',
     permission: 'workspace',
+    share: 'not-shared',
     params: WorktreeRecyclePool,
     handler: (params, { runtime }) => runtime.getWorktreeRecycleAvailability(params.repoId)
   }),
   defineMethod({
     name: 'worktree.recyclePool',
     permission: 'workspace',
+    share: 'not-shared',
     params: WorktreeRecyclePoolStatus,
     handler: (params, context) => {
       if (params.estimate?.length) {
@@ -58,6 +61,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   defineMethod({
     name: 'worktree.recycleRule',
     permission: 'workspace',
+    share: 'not-shared',
     params: WorktreeRecyclePool,
     handler: async (params, { runtime }) => {
       const rule = await runtime.getWorktreeRecycleRule(params.repoId)
@@ -67,6 +71,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   defineMethod({
     name: 'worktree.approveRecycleRule',
     permission: 'workspace',
+    share: 'not-shared',
     params: WorktreeRecycleApproval,
     handler: (params, context) => {
       requireRecycleOwner(context)
@@ -76,6 +81,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   defineMethod({
     name: 'worktree.evictRecyclePool',
     permission: 'workspace',
+    share: 'not-shared',
     params: WorktreeRecycleEviction,
     handler: (params, context) => {
       requireRecycleOwner(context)
@@ -85,6 +91,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   defineMethod({
     name: 'worktree.reconcileRecyclePool',
     permission: 'workspace',
+    share: 'not-shared',
     params: WorktreeRecycleRecovery,
     handler: (params, context) => {
       requireRecycleOwner(context)

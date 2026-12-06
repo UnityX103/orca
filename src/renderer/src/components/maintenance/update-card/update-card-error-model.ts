@@ -184,6 +184,20 @@ export function buildUpdateCardErrorModel(
       }
     }
   }
+  if (status.messageCode === 'releaseNotReady') {
+    return {
+      variant: 'waiting',
+      // appUpdateNotice hides this status, so there is no status-bar entry to minimize to.
+      closeKind: 'dismiss',
+      title: t('updates.releaseNotReady.title', 'No update yet'),
+      summary: message,
+      primaryAction: {
+        label: t('auto.components.UpdateCard.6b0085010d', 'Re-check'),
+        onClick: onRecheck
+      }
+    }
+  }
+
   const needsFreshCheck = status.failurePhase === 'install'
   const updateFailed = cachedVersion || needsFreshCheck
   return {
