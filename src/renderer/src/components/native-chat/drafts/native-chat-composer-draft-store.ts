@@ -2,7 +2,8 @@ import type {
   NativeChatComposerDraft,
   StoredNativeChatComposerDraft,
   NativeChatComposerDraftChange,
-  NativeChatComposerDraftOwner
+  NativeChatComposerDraftOwner,
+  NativeChatComposerTargetSelection
 } from './native-chat-composer-draft-storage'
 import {
   ephemeralDrafts,
@@ -137,8 +138,11 @@ export function updateNativeChatComposerDraft(
   )
   const images = change.images ?? current.images
   const unsavedText = change.unsavedText ?? current.unsavedText
+  const targetSelection =
+    'targetSelection' in change ? change.targetSelection : current.targetSelection
   if (
     !position &&
+    targetSelection === current.targetSelection &&
     JSON.stringify(pastedTextFiles) === JSON.stringify(current.pastedTextFiles ?? {}) &&
     JSON.stringify(pastedTextUnavailable) === JSON.stringify(current.pastedTextUnavailable ?? {}) &&
     text === current.text &&
@@ -151,7 +155,7 @@ export function updateNativeChatComposerDraft(
     }
     return
   }
-  if (text === '' && images.length === 0) {
+  if (text === '' && images.length === 0 && !targetSelection) {
     installNativeChatDraftRecord(scopeKey)
     reconcileRestoredImageChecks(scopeKey, [])
     notifyScope(scopeKey)
@@ -175,6 +179,7 @@ export function updateNativeChatComposerDraft(
       : [...images],
     savedAt: nextSavedAt(),
     ...(owner ? { owner } : {}),
+    ...(targetSelection ? { targetSelection } : {}),
     ...(unsavedText === undefined ? {} : { unsavedText })
   }
   installNativeChatDraftRecord(scopeKey, record, position)
@@ -256,5 +261,18 @@ export function clearNativeChatComposerDraftIfUnchanged(
     return false
   }
   updateNativeChatComposerDraft(scopeKey, { text: '', images: [] }, 'immediate')
+  return true
+}
+
+/** The agent every later send targets, kept until the next pick. False unless saved drafts loaded:
+ *  a write otherwise would replace the saved text and images with the empty in-memory draft. */
+export function setNativeChatComposerTargetSelection(
+  scopeKey: string,
+  targetSelection: NativeChatComposerTargetSelection | undefined
+): boolean {
+  if (!load.hydrated || load.gaveUp) {
+    return false
+  }
+  updateNativeChatComposerDraft(scopeKey, { targetSelection }, 'immediate')
   return true
 }

@@ -6,8 +6,9 @@ import { defineMethod } from '../../core'
 export const WORKTREE_SET_METHOD = defineMethod({
   name: 'worktree.set',
   permission: 'workspace',
+  share: 'not-shared',
   params: WorktreeSet,
-  handler: async (params, { runtime }) => {
+  handler: async (params, { runtime, callerScope }) => {
     const acknowledgement =
       params.acknowledgeAttention === true && params.isUnread === false
         ? await runtime
@@ -20,7 +21,7 @@ export const WORKTREE_SET_METHOD = defineMethod({
     const worktree = await runtime.updateManagedWorktreeMeta(
       params.worktree,
       {
-        displayName: params.displayName,
+        displayName: params.displayName?.trim(),
         ...(params.firstAgentMessageRenameError === null
           ? { firstAgentMessageRenameError: null }
           : {}),
@@ -83,10 +84,11 @@ export const WORKTREE_SET_METHOD = defineMethod({
               }
             : undefined
       },
+      callerScope,
       params.expectedInstanceId
     )
     if (acknowledgement) {
-      runtime.acknowledgeNotificationAttention(acknowledgement)
+      runtime.acknowledgeNotificationAttention(acknowledgement, callerScope)
     }
     const warning = getWorkspaceStatusWarning(
       params.workspaceStatus,

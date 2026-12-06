@@ -1,4 +1,5 @@
 import { isWorktreeRetiredByRemoval } from '../../../../../shared/worktree/removal/removal-visibility'
+import { signalWorkspaceActivation } from './workspace-activation-signal'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../ownership/worktree-runtime-owner'
 import { noteUserWorkspaceOpen } from './workspace-switch-user-act'
 import { useAppStore } from '@/store/index'
@@ -61,6 +62,7 @@ export function activateAndRevealFolderWorkspaceWithOutcome(
   folderWorkspaceId: string,
   opts?: FolderWorkspaceActivationOptions
 ): WorkspaceActivationOutcome {
+  signalWorkspaceActivation()
   const state = useAppStore.getState()
   const folderWorkspaceOwner = findFolderWorkspaceOwner(
     state,
@@ -157,6 +159,7 @@ export function activateAndRevealWorktreeWithOutcome(
   worktreeId: string,
   opts?: WorktreeActivationOptions
 ): WorkspaceActivationOutcome {
+  signalWorkspaceActivation()
   const state = useAppStore.getState()
   // The floating workspace owns a separate panel, never the main window's selection.
   if (isFloatingWorkspaceId(worktreeId)) {
@@ -304,10 +307,9 @@ export function activateAndRevealWorkspaceWithOutcome(
   opts?: WorkspaceRevealOptions
 ): WorkspaceActivationOutcome {
   const workspaceScope = parseWorkspaceKey(workspaceId)
-  if (workspaceScope?.type !== 'folder') {
-    return activateAndRevealWorktreeWithOutcome(workspaceId, opts)
-  }
-  return activateAndRevealFolderWorkspaceWithOutcome(workspaceScope.folderWorkspaceId, opts)
+  return workspaceScope?.type === 'folder'
+    ? activateAndRevealFolderWorkspaceWithOutcome(workspaceScope.folderWorkspaceId, opts)
+    : activateAndRevealWorktreeWithOutcome(workspaceId, opts)
 }
 
 export function activateAndRevealFolderWorkspace(

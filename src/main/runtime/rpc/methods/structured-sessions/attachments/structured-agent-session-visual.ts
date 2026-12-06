@@ -1,3 +1,4 @@
+import { SHARE_BY_SESSION } from '../../../../../../shared/bots/bot-share-rpc-methods'
 // Resolve readVisual roots from host records; clients supply a session id plus either a bare scratch name or an
 // absolute path a Codex reference named, confined to the session's workspace or scratch folder.
 // Older hosts lack the method (mobile may see forbidden); clients show unavailable.
@@ -17,6 +18,7 @@ export const STRUCTURED_AGENT_SESSION_VISUAL_METHODS = [
   defineMethod({
     name: 'agentSession.readVisual',
     permission: 'workspace',
+    share: SHARE_BY_SESSION,
     params: ReadVisualParams,
     handler: async (params, ctx): Promise<AgentSessionReadVisualResult> => {
       const host = await requireInstalledStructuredHost(ctx)

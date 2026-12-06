@@ -52,6 +52,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.formatText',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileFormatText,
     handler: async (params, { runtime }) =>
       runtime.formatFileExplorerText(
@@ -64,6 +65,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.write',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileWrite,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -78,6 +80,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.writeIfUnchanged',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileWriteIfUnchanged,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -95,6 +98,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.writeBase64',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileWriteBase64,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -109,6 +113,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.writeBase64Chunk',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileWriteBase64Chunk,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -124,6 +129,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.createFile',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileMutationOpen,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -137,6 +143,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.createDir',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileMutationOpen,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -150,6 +157,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.createDirNoClobber',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileMutationOpen,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -163,6 +171,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.commitUpload',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileCommitUpload,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -177,6 +186,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: FILE_REPLACE_WITH_UPLOAD_METHOD,
     permission: 'workspace',
+    share: 'not-shared',
     params: FileReplaceWithUpload,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -192,6 +202,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.rename',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileRename,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -206,6 +217,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.copy',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileCopy,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>
@@ -220,6 +232,7 @@ export const FILE_MUTATION_METHODS = [
   defineMethod({
     name: 'files.delete',
     permission: 'workspace',
+    share: 'not-shared',
     params: FileDelete,
     handler: async (params, { runtime }) =>
       runFileMutation(runtime, params, () =>

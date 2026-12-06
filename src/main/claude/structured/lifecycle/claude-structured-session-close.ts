@@ -15,30 +15,17 @@ import type { ClaudeStreamJsonConnection } from '../../claude-stream-json-connec
 import type { ClaudeJournalTranslator } from '../journal/claude-journal-translator-contract'
 import type { ClaudePromptRegistry } from '../permissions/claude-prompt-registry'
 import { closeProcessRegistry } from '@orca/process-host/close-process-registry'
-import { cancelProcessAcquisition } from '@orca/process-host/cancel-process-acquisition'
+import { cancelClaudeAcquisitionAttempt } from './claude-acquisition-cancel'
 import { retireClaudeDispatchWaiters } from '../dispatch/claude-structured-dispatch'
 import { claudeHeldSends } from '../turns/claude-command-lifecycle'
-import { settledClaudeTurnEndLeaf } from '../turns/claude-structured-resume-point'
+import {
+  claudeHandleMatchesPersisted,
+  notePersistedClaudeHandle,
+  settledClaudeTurnEndLeaf
+} from '../turns/claude-structured-resume-point'
 import { settleClaudeTurnEndWaiters } from '../turns/claude-request-end-wait'
 import type { StructuredAgentSessionLogger } from '../../../native-chat/agent-session-wire/host/structured-agent-session-logger'
 import type { ProviderProcessCloseOptions } from '../../../provider-process/provider-process-close'
-
-export async function cancelClaudeAcquisitionAttempt(
-  attempt: ClaudeAcquisitionAttempt | undefined
-): Promise<boolean> {
-  if (!attempt) {
-    return true
-  }
-  return cancelProcessAcquisition({
-    cancel: () => {
-      attempt.cancelled = true
-      attempt.delivery.dispose()
-    },
-    connection: () => attempt.connection,
-    exitProven: () => attempt.exitProven,
-    finished: attempt.finished
-  })
-}
 
 /** Root exit releases the lease even with unverified descendants; a failed spawn proves no exit. */
 export function claudeRootExitObserved(
@@ -126,6 +113,7 @@ type CloseClaudePublishedSessionInput = {
   logger?: StructuredAgentSessionLogger
   settledExitErrors?: Map<string, Error>
   closeOptions?: ProviderProcessCloseOptions
+  trackBackgroundWrite?: (write: Promise<void>) => void
 }
 
 async function finalizeClaudePublishedSession(
@@ -200,7 +188,11 @@ async function finalizeClaudePublishedSession(
       session.translator?.dispose()
     }
   }
-  session.closePersistence ??= persistClosedClaudeSession(input, session)
+  if (!session.closePersistence) {
+    const persistence = persistClosedClaudeSession(input, session)
+    session.closePersistence = persistence
+    input.trackBackgroundWrite?.(persistence)
+  }
   if (rootExitVerdict) {
     throw callbackThrew
       ? claudeAcquisitionCleanupError(session.connection, callbackError)
@@ -218,6 +210,9 @@ async function persistClosedClaudeSession(
 ): Promise<void> {
   try {
     const leafUuid = await settledClaudeTurnEndLeaf(session)
+    if (claudeHandleMatchesPersisted(session, leafUuid)) {
+      return
+    }
     const handle = {
       sessionId: input.sessionId,
       providerSessionId: session.providerSessionId,
@@ -225,6 +220,9 @@ async function persistClosedClaudeSession(
       fence: session.fence
     }
     await input.persistHandle?.(handle)
+    if (input.persistHandle) {
+      notePersistedClaudeHandle(session, leafUuid)
+    }
     input.onEvent?.({ type: 'handle', ...handle })
   } catch (error) {
     input.logger?.warn("saving a closed Claude session's resume point failed", {

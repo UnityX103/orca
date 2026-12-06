@@ -13,6 +13,7 @@ import type { AgentLaunchModeReceipt as WorkerStartModeReceipt } from '../../../
 import type { WorkerStartMutation } from './worker-start-mutation'
 import type { WorkerFollowUp } from '../follow-up/worker-follow-up-placement'
 import type { CoordinatorChatPermission } from './worker-chat-permission'
+import type { RpcCallerScope } from '../../../../callers/rpc-caller-scope'
 
 export type WorkerStartInput = z.infer<typeof WorkerStartParams> & {
   /** Set internally when `model`/`effort` were defaulted from `--retry-of`, never supplied by callers. */
@@ -28,6 +29,7 @@ export type LocalWorkerStartArgs = {
   taskDeps: string[] | undefined
   coordinator: OrchestrationCallerIdentity | null
   callerSession?: OrchestrationEntryCaller
+  callerScope?: RpcCallerScope
   personWorktree?: { id: string; repoId: string; instanceId?: string }
   existingTask?: TaskRow
   orchestrationMutation?: WorkerStartMutation

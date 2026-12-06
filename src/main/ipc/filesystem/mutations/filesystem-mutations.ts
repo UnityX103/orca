@@ -16,10 +16,9 @@ import type { SshMutationExpectation } from '../../../../shared/remote-runtime/s
 import { assertSshMutationExpectation } from '../../../ssh/connection/authority/ssh-connection-generation'
 import { renameLocalPathSerializedByDestination } from '../../../filesystem/destination-serialized-local-rename'
 import {
-  assertNotExists,
+  createLocalDir,
   createLocalFile
 } from '../../../filesystem/local-file-io/filesystem-create-path'
-import { assertWindowsUsableNewPath } from '../../../filesystem/windows-entry-name'
 import type {
   ImportItemResult,
   ResolveDroppedPathsResult
@@ -91,12 +90,7 @@ export function registerFilesystemMutationHandlers(
         store,
         [args.dirPath, dirPath],
         args.expectedInstanceId,
-        async () => {
-          const fsPath = windowsFsPath(dirPath)
-          await assertNotExists(fsPath)
-          await assertWindowsUsableNewPath(fsPath)
-          await mkdir(fsPath, { recursive: true })
-        }
+        () => createLocalDir(windowsFsPath(dirPath))
       )
     }
   )

@@ -22,6 +22,14 @@ export function insertNativeChatPromptSuggestion(
   return true
 }
 
+function hasNoModifiers(event: KeyboardEvent<HTMLElement>): boolean {
+  return !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
+}
+
+export function isRepeatedPlainEnter(event: KeyboardEvent<HTMLElement>): boolean {
+  return event.key === 'Enter' && event.repeat && hasNoModifiers(event)
+}
+
 /** Enter, Tab or Right Arrow accepts the shown suggestion. */
 export function acceptNativeChatPromptSuggestion(
   event: KeyboardEvent<HTMLElement>,
@@ -29,9 +37,8 @@ export function acceptNativeChatPromptSuggestion(
   input: NativeChatComposerInput | null,
   isComposing: () => boolean
 ): boolean {
-  const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
   if (
-    !plain ||
+    !hasNoModifiers(event) ||
     (event.key !== 'Enter' && event.key !== 'Tab' && event.key !== 'ArrowRight') ||
     isImeOwnedKeyboardEvent(event) ||
     !insertNativeChatPromptSuggestion(suggestion, input, isComposing)

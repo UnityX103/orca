@@ -36,6 +36,7 @@ export type HostedReviewActionInfo = Pick<
       | 'autoMergeAllowed'
       | 'mergeQueueRequired'
       | 'mergeStateStatus'
+      | 'gitlabProject'
     >
   >
 
@@ -73,6 +74,7 @@ export function useHostedReviewActions({
   })
   const { readying, handleMarkReadyForReview } = useReadyHostedReviewAction({
     reviewNumber: review.number,
+    gitlabProject: review.gitlabProject,
     githubPR,
     repo,
     isGitLab,
@@ -121,6 +123,7 @@ export function useHostedReviewActions({
                   repoPath: repo.path,
                   repoId: repo.id,
                   iid: review.number,
+                  projectRef: review.gitlabProject,
                   method
                 })
               : await mergeGitHubHostedReview({
@@ -152,6 +155,7 @@ export function useHostedReviewActions({
       onRefreshReview,
       repo,
       review.headSha,
+      review.gitlabProject,
       review.mergeQueueRequired,
       review.number,
       review.url
@@ -214,23 +218,15 @@ export function useHostedReviewActions({
       setActionError(null)
       try {
         const result = isGitLab
-          ? isClosing
-            ? await gitLabApiFor({
-                repoPath: repo.path,
-                repoOwnerExecutionHostId: getRepoExecutionHostId(repo)
-              }).closeMR({
-                repoPath: repo.path,
-                repoId: repo.id,
-                iid: review.number
-              })
-            : await gitLabApiFor({
-                repoPath: repo.path,
-                repoOwnerExecutionHostId: getRepoExecutionHostId(repo)
-              }).reopenMR({
-                repoPath: repo.path,
-                repoId: repo.id,
-                iid: review.number
-              })
+          ? await gitLabApiFor({
+              repoPath: repo.path,
+              repoOwnerExecutionHostId: getRepoExecutionHostId(repo)
+            })[isClosing ? 'closeMR' : 'reopenMR']({
+              repoPath: repo.path,
+              repoId: repo.id,
+              iid: review.number,
+              projectRef: review.gitlabProject
+            })
           : isCnb
             ? await runCnbHostedReviewAction(repo, review.url, {
                 kind: 'state',
@@ -277,6 +273,7 @@ export function useHostedReviewActions({
       isGitLab,
       onRefreshReview,
       repo,
+      review.gitlabProject,
       review.number,
       review.url,
       reviewLabel,

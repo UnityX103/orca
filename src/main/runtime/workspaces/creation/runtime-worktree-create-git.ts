@@ -3,7 +3,7 @@ import type { Repo } from '../../../../shared/repository/repo-types'
 import { getPRForBranch } from '../../../github/client/lookup/get-pr-for-branch'
 import type { GitAdmissionTier } from '../../../../shared/rpc-contract/source-control/git-admission-tier-params'
 import { gitExecFileAsync } from '../../../git/command-runner/git-exec-file'
-import { foldGitRefNameCase } from '../../../git/refs/resolution/repo-branch-conflict'
+import { foldGitRefNameCase } from '../../../git/refs/resolution/repo-branch-namespace-conflict'
 import { listWorktrees } from '../../../git/worktrees/catalog/worktree-scan-cache'
 import { getHostedReviewForBranch } from '../../../source-control/hosted-review'
 import {
