@@ -152,6 +152,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
         !meta.orcaCreationSource ||
         meta.archivedCheckout ||
         meta.isArchived ||
+        meta.taskFolderRoot ||
         meta.sparseDirectories?.length
       ) {
         throw new Error('Only an active, Orca-created full checkout can be recycled.')

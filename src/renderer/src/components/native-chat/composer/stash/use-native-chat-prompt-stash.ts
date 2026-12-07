@@ -20,7 +20,7 @@ import {
   mergeRestoredDraft,
   missingPaths,
   stashableDraft
-} from './native-chat-stash-draft-helpers'
+} from './native-chat-stash-draft-transfer'
 import { stashAttachmentName } from '../../drafts/native-chat-prompt-stash-attachment-fit'
 import {
   readNativeChatComposerDraft,

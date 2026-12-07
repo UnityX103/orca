@@ -84,6 +84,7 @@ export const MobileNativeChatVisual = memo(function MobileNativeChatVisual({
     <View style={styles.frame}>
       <MobileNativeChatVisualFrame
         html={state.html}
+        hasLocalImages={state.hasLocalImages}
         title={title}
         mode="inline"
         onFailed={onFrameFailed}
@@ -106,6 +107,7 @@ export const MobileNativeChatVisual = memo(function MobileNativeChatVisual({
       {fullscreen ? (
         <MobileNativeChatVisualFullscreen
           html={state.html}
+          hasLocalImages={state.hasLocalImages}
           title={title}
           onClose={closeFullscreen}
           onFailed={onFrameFailed}
@@ -117,11 +119,13 @@ export const MobileNativeChatVisual = memo(function MobileNativeChatVisual({
 
 function MobileNativeChatVisualFullscreen({
   html,
+  hasLocalImages,
   title,
   onClose,
   onFailed
 }: {
   html: string
+  hasLocalImages: boolean
   title: string
   onClose: () => void
   onFailed: () => void
@@ -159,6 +163,7 @@ function MobileNativeChatVisualFullscreen({
         </View>
         <MobileNativeChatVisualFrame
           html={html}
+          hasLocalImages={hasLocalImages}
           title={title}
           mode="fullscreen"
           onFailed={onFailed}

@@ -26,6 +26,7 @@ export function sanitizeRendererSettingsUpdate(
   delete sanitizedArgs.floatingTerminalDefaultedForAllUsers
   delete sanitizedArgs.worktreeCardStyleInSettings
   delete sanitizedArgs.nativeWorktreeRecycleEnabled
+  delete sanitizedArgs.workspaceBoardAvailable
   // Telemetry identity, consent, and cohorts are main-owned.
   delete sanitizedArgs.telemetry
   if (

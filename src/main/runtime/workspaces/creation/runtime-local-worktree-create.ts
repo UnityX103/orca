@@ -1,4 +1,7 @@
+import path from 'node:path'
 import { worktreeCreateGit } from '../../../git/worktrees/creation/worktree-create-git-executor'
+import { resolveProjectPrimaryMembersForWorktree } from '../task-folder/project-worktree-companion-members'
+import { qualifyRefWithRemote } from '../task-folder/task-folder-git'
 import { shouldRunSetupForCreate } from '../../../workspace-hooks/effective-hook-config'
 import { getEffectiveHooks } from '../../../workspace-hooks/hooks'
 import type { Repo } from '../../../../shared/repository/repo-types'
@@ -129,9 +132,22 @@ async function performRuntimeLocalWorktreeCreate<T>(
     !request.branchNameOverride && settings.branchPrefix === 'git-username'
       ? resolveLocalGitUsername(repo.path)
       : Promise.resolve('')
+  const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(args.store, repo)
+  const anchorOverrideBase = anchorMemberPlan
+    ? qualifyRefWithRemote(
+        request.memberBaseBranches?.[anchorMemberPlan.anchor.memberId],
+        anchorMemberPlan.anchor.defaultRemote
+      )
+    : undefined
+  const anchorDefaultBase = anchorMemberPlan
+    ? qualifyRefWithRemote(
+        anchorMemberPlan.anchor.defaultBaseBranch,
+        anchorMemberPlan.anchor.defaultRemote
+      )
+    : undefined
   const baseBranchPromise = resolveWorktreeCreateBase({
-    requestedBaseBranch: request.baseBranch,
-    repoWorktreeBaseRef: repo.worktreeBaseRef,
+    requestedBaseBranch: anchorOverrideBase ?? request.baseBranch,
+    repoWorktreeBaseRef: anchorDefaultBase ?? repo.worktreeBaseRef,
     resolveDefaultBaseRef: () => readDefaultBaseRefWithLocalGit(gitExecOptions),
     explicitBaseHint: 'pass an explicit --base-branch',
     isBaseUsable: async (candidate) => {
@@ -190,16 +206,19 @@ async function performRuntimeLocalWorktreeCreate<T>(
     })
   )
   const workspaceRoot = computeWorkspaceRoot(repo.path, pathSettings)
+  const multiMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo)
+  const taskFolderRootPath = multiMemberPlan ? candidate.worktreePath : undefined
   const eligibleRecycle =
-    !request.sparseCheckout && !candidate.checkoutExistingBranch && !request.pushTarget
+    !multiMemberPlan &&
+    !request.sparseCheckout &&
+    !candidate.checkoutExistingBranch &&
+    !request.pushTarget
   if (eligibleRecycle && repo.worktreeRecycle?.enabled) {
     await baseRefRefresh.finish()
   }
   const isParentPath = (path: string) =>
-    Boolean(
-      args.parentWorktreeId &&
-      worktreeIdsEqual(args.parentWorktreeId, composeWorktreeId(repo.id, path))
-    )
+    args.parentWorktreeId !== undefined &&
+    worktreeIdsEqual(args.parentWorktreeId, composeWorktreeId(repo.id, path))
   const recycle = await reserveHostRecycledCheckout({
     store,
     repo,
@@ -212,7 +231,10 @@ async function performRuntimeLocalWorktreeCreate<T>(
     pathClaim: poolPathClaim,
     acceptsPath: (path) => !isParentPath(path)
   })
-  const worktreePath = recycle?.path ?? candidate.worktreePath
+  const worktreePath =
+    multiMemberPlan && taskFolderRootPath
+      ? path.join(taskFolderRootPath, multiMemberPlan.anchor.segment)
+      : (recycle?.path ?? candidate.worktreePath)
   let releaseInFlightHold: (() => void) | undefined
   try {
     if (isParentPath(worktreePath)) {
@@ -259,6 +281,8 @@ async function performRuntimeLocalWorktreeCreate<T>(
       effectiveCreatedWithAgent: args.createdWithAgent,
       localWorktreeGitOptions: worktreeGitOptions,
       recycle,
+      multiMemberPlan,
+      taskFolderRootPath,
       onMetadataPersisted: (worktree) => {
         releaseInFlightHold?.()
         return args.onWorktreeMetadataPersisted(worktree)

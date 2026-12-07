@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
 import { randomUUID } from 'node:crypto'
 import { getRepoExecutionHostId } from '../../../../shared/execution-host/execution-host'
@@ -25,6 +26,12 @@ import type { WorktreeCreateTimingRecorder } from '../../../workspaces/creation/
 import { hostWorktreeTargetForRepo } from '../../../persistence/host-qualified-worktree-meta'
 import type { RecycledCheckoutClaim } from '../../../workspaces/recycle/worktree-recycle-claim'
 import { createdRecycleCheckoutProof } from '../../../workspaces/recycle/worktree-recycle-host'
+import { removeWorktree } from '../../../git/worktrees/removal/worktree-removal'
+import {
+  cleanupCompanionMembersForWorktree,
+  materializeCompanionMembersForWorktree,
+  type ProjectMultiMemberWorktreePlan
+} from '../task-folder/project-worktree-companion-members'
 
 export async function materializeRuntimeLocalWorktree<T>(args: {
   request: RuntimeManagedWorktreeCreateArgs
@@ -45,6 +52,8 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   effectiveCreatedWithAgent?: TuiAgent
   localWorktreeGitOptions: LocalGitExecOptions
   recycle?: RecycledCheckoutClaim
+  multiMemberPlan?: ProjectMultiMemberWorktreePlan | null
+  taskFolderRootPath?: string
   onMetadataPersisted: (worktree: Worktree) => T
   timing: WorktreeCreateTimingRecorder
 }): Promise<{ worktree: Worktree; metadataResult: T; includeCopyWarning?: string }> {
@@ -69,6 +78,28 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
     timing
   } = args
   const worktreeId = `${repo.id}::${created.path}`
+  let materializedTaskFolder: Awaited<
+    ReturnType<typeof materializeCompanionMembersForWorktree>
+  > | null = null
+  if (args.multiMemberPlan && args.taskFolderRootPath) {
+    try {
+      materializedTaskFolder = await materializeCompanionMembersForWorktree({
+        plan: args.multiMemberPlan,
+        taskRootPath: args.taskFolderRootPath,
+        anchorCheckoutPath: created.path,
+        branchName,
+        memberBaseBranches: request.memberBaseBranches
+      })
+    } catch (error) {
+      await removeWorktree(repo.path, created.path, true, {
+        ...localWorktreeGitOptions,
+        deleteBranch: !checkoutExistingBranch,
+        forceBranchDelete: !checkoutExistingBranch
+      }).catch(() => undefined)
+      await fs.rmdir(args.taskFolderRootPath).catch(() => undefined)
+      throw error
+    }
+  }
   const now = Date.now()
   const metadataBaseRef = request.compareBaseRef ?? remoteTrackingBase?.ref ?? baseBranch
   const displayNameMeta = resolveWorktreeCreateDisplayNameMeta(
@@ -77,81 +108,112 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
     displayNameKind,
     { requestedName: effectiveRequestedName, sanitizedName: effectiveSanitizedName }
   )
-  const recycleCheckoutProof = await createdRecycleCheckoutProof(
-    repo,
-    localWorktreeGitOptions,
-    created.path,
-    store.getSettings()
-  )
-  const meta = timing.timeSync('persist_metadata', () =>
-    store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), {
-      instanceId: args.recycle?.instanceId ?? randomUUID(),
-      ...(recycleCheckoutProof ? { recycleCheckoutProof } : {}),
-      ...getProjectHostSetupWorktreeMeta(store.getProjectHostSetups?.() ?? [], repo),
-      lastActivityAt: now,
-      createdAt: now,
-      orcaCreatedAt: now,
-      orcaCreationSource: 'runtime',
-      orcaCreationWorkspaceLayout: getWorktreeCreationLayout(repo, settings),
-      ...displayNameMeta,
-      baseRef: metadataBaseRef,
-      ...(checkoutExistingBranch || request.branchIntent === 'open-existing-v2'
-        ? { preserveBranchOnDelete: true }
-        : {}),
-      ...(configuredPushTarget ? { pushTarget: configuredPushTarget } : {}),
-      ...(sparseDirectories.length > 0
-        ? {
-            sparseDirectories,
-            sparseBaseRef: metadataBaseRef,
-            sparsePresetId: attributedSparsePresetId(
-              () => store.getSparsePresets?.(repo.id) ?? [],
-              repo.id,
-              request.sparseCheckout?.presetId,
-              sparseDirectories
-            )
-          }
-        : {}),
-      ...(request.linkedIssue !== undefined ? { linkedIssue: request.linkedIssue } : {}),
-      ...(request.linkedPR !== undefined ? { linkedPR: request.linkedPR } : {}),
-      ...(request.linkedLinearIssue !== undefined
-        ? { linkedLinearIssue: request.linkedLinearIssue }
-        : {}),
-      ...(request.linkedLinearIssueWorkspaceId !== undefined
-        ? { linkedLinearIssueWorkspaceId: request.linkedLinearIssueWorkspaceId }
-        : {}),
-      ...(request.linkedLinearIssueOrganizationUrlKey !== undefined
-        ? { linkedLinearIssueOrganizationUrlKey: request.linkedLinearIssueOrganizationUrlKey }
-        : {}),
-      ...(request.linkedGitLabIssue !== undefined
-        ? { linkedGitLabIssue: request.linkedGitLabIssue }
-        : {}),
-      ...(request.linkedGitLabMR !== undefined ? { linkedGitLabMR: request.linkedGitLabMR } : {}),
-      ...(request.linkedBitbucketPR !== undefined
-        ? { linkedBitbucketPR: request.linkedBitbucketPR }
-        : {}),
-      ...(request.linkedAzureDevOpsPR !== undefined
-        ? { linkedAzureDevOpsPR: request.linkedAzureDevOpsPR }
-        : {}),
-      ...(request.linkedGiteaPR !== undefined ? { linkedGiteaPR: request.linkedGiteaPR } : {}),
-      ...(request.linkedWorkItem !== undefined ? { linkedWorkItem: request.linkedWorkItem } : {}),
-      ...(request.linkedItems !== undefined ? { linkedItems: request.linkedItems } : {}),
-      ...(request.linkedTaskSourceContext !== undefined
-        ? { linkedTaskSourceContext: request.linkedTaskSourceContext }
-        : {}),
-      ...(effectiveCreatedWithAgent ? { createdWithAgent: effectiveCreatedWithAgent } : {}),
-      ...(request.pendingFirstAgentMessageRename === true && effectiveCreatedWithAgent
-        ? { pendingFirstAgentMessageRename: true }
-        : {}),
-      ...(request.automationProvenance
-        ? { automationProvenance: request.automationProvenance }
-        : {}),
-      ...(request.cliProvenance ? { cliProvenance: request.cliProvenance } : {}),
-      creatorProvenance: request.creatorProvenance ?? { kind: 'host' },
-      ...(request.comment !== undefined ? { comment: request.comment } : {}),
-      ...(request.manualOrder !== undefined ? { manualOrder: request.manualOrder } : {}),
-      ...(request.workspaceStatus !== undefined ? { workspaceStatus: request.workspaceStatus } : {})
-    })
-  )
+  const recycleCheckoutProof = materializedTaskFolder
+    ? undefined
+    : await createdRecycleCheckoutProof(
+        repo,
+        localWorktreeGitOptions,
+        created.path,
+        store.getSettings()
+      )
+  let meta: ReturnType<RuntimeStore['setWorktreeMeta']>
+  try {
+    meta = timing.timeSync('persist_metadata', () =>
+      store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), {
+        instanceId: args.recycle?.instanceId ?? randomUUID(),
+        ...(recycleCheckoutProof ? { recycleCheckoutProof } : {}),
+        ...getProjectHostSetupWorktreeMeta(store.getProjectHostSetups?.() ?? [], repo),
+        ...(materializedTaskFolder
+          ? {
+              taskFolderId: materializedTaskFolder.taskFolderId,
+              taskFolderRoot: materializedTaskFolder.taskFolderRoot,
+              taskFolderMembers: materializedTaskFolder.members
+            }
+          : {}),
+        lastActivityAt: now,
+        createdAt: now,
+        orcaCreatedAt: now,
+        orcaCreationSource: 'runtime',
+        orcaCreationWorkspaceLayout: getWorktreeCreationLayout(repo, settings),
+        ...displayNameMeta,
+        baseRef: metadataBaseRef,
+        ...(checkoutExistingBranch || request.branchIntent === 'open-existing-v2'
+          ? { preserveBranchOnDelete: true }
+          : {}),
+        ...(configuredPushTarget ? { pushTarget: configuredPushTarget } : {}),
+        ...(sparseDirectories.length > 0
+          ? {
+              sparseDirectories,
+              sparseBaseRef: metadataBaseRef,
+              sparsePresetId: attributedSparsePresetId(
+                () => store.getSparsePresets?.(repo.id) ?? [],
+                repo.id,
+                request.sparseCheckout?.presetId,
+                sparseDirectories
+              )
+            }
+          : {}),
+        ...(request.linkedIssue !== undefined ? { linkedIssue: request.linkedIssue } : {}),
+        ...(request.linkedPR !== undefined ? { linkedPR: request.linkedPR } : {}),
+        ...(request.linkedLinearIssue !== undefined
+          ? { linkedLinearIssue: request.linkedLinearIssue }
+          : {}),
+        ...(request.linkedLinearIssueWorkspaceId !== undefined
+          ? { linkedLinearIssueWorkspaceId: request.linkedLinearIssueWorkspaceId }
+          : {}),
+        ...(request.linkedLinearIssueOrganizationUrlKey !== undefined
+          ? { linkedLinearIssueOrganizationUrlKey: request.linkedLinearIssueOrganizationUrlKey }
+          : {}),
+        ...(request.linkedGitLabIssue !== undefined
+          ? { linkedGitLabIssue: request.linkedGitLabIssue }
+          : {}),
+        ...(request.linkedGitLabMR !== undefined ? { linkedGitLabMR: request.linkedGitLabMR } : {}),
+        ...(request.linkedBitbucketPR !== undefined
+          ? { linkedBitbucketPR: request.linkedBitbucketPR }
+          : {}),
+        ...(request.linkedAzureDevOpsPR !== undefined
+          ? { linkedAzureDevOpsPR: request.linkedAzureDevOpsPR }
+          : {}),
+        ...(request.linkedGiteaPR !== undefined ? { linkedGiteaPR: request.linkedGiteaPR } : {}),
+        ...(request.linkedWorkItem !== undefined ? { linkedWorkItem: request.linkedWorkItem } : {}),
+        ...(request.linkedItems !== undefined ? { linkedItems: request.linkedItems } : {}),
+        ...(request.linkedTaskSourceContext !== undefined
+          ? { linkedTaskSourceContext: request.linkedTaskSourceContext }
+          : {}),
+        ...(effectiveCreatedWithAgent ? { createdWithAgent: effectiveCreatedWithAgent } : {}),
+        ...(request.pendingFirstAgentMessageRename === true && effectiveCreatedWithAgent
+          ? { pendingFirstAgentMessageRename: true }
+          : {}),
+        ...(request.automationProvenance
+          ? { automationProvenance: request.automationProvenance }
+          : {}),
+        ...(request.cliProvenance ? { cliProvenance: request.cliProvenance } : {}),
+        creatorProvenance: request.creatorProvenance ?? { kind: 'host' },
+        ...(request.comment !== undefined ? { comment: request.comment } : {}),
+        ...(request.manualOrder !== undefined ? { manualOrder: request.manualOrder } : {}),
+        ...(request.workspaceStatus !== undefined
+          ? { workspaceStatus: request.workspaceStatus }
+          : {})
+      })
+    )
+  } catch (error) {
+    if (materializedTaskFolder) {
+      await removeWorktree(repo.path, created.path, true, {
+        ...localWorktreeGitOptions,
+        deleteBranch: !checkoutExistingBranch,
+        forceBranchDelete: !checkoutExistingBranch
+      }).catch(() => undefined)
+      await cleanupCompanionMembersForWorktree({
+        taskFolderRoot: materializedTaskFolder.taskFolderRoot,
+        members: materializedTaskFolder.members,
+        anchorCheckoutPath: created.path,
+        force: true,
+        forceBranchDelete: !checkoutExistingBranch,
+        deleteBranch: !checkoutExistingBranch
+      }).catch(() => undefined)
+    }
+    throw error
+  }
   const worktree = {
     ...mergeWorktree(repo.id, created, meta),
     hostId: meta.hostId ?? getRepoExecutionHostId(repo)

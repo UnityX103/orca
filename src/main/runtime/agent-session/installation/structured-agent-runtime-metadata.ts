@@ -112,7 +112,7 @@ function acpMetadata(spec: AcpLaunchSpec): StructuredAgentRuntimeMetadata {
     // home then pins; reads such as Orca's own sign-in keep the agent's account.
     resolveAccountHome: async (
       { launchEnv, purpose, permissionMode },
-      { stateDirectory, hostLaunchEnvironment, hostSettings }
+      { stateDirectory, hostLaunchEnvironment, hostSettings, launchArgs }
     ) => {
       // A host program without the chat's permission mode never takes it; `own` sets none.
       const host =
@@ -132,7 +132,14 @@ function acpMetadata(spec: AcpLaunchSpec): StructuredAgentRuntimeMetadata {
               )
               .catch(() => null)
           : null
-      return host ?? spec.account.resolve({ launchEnv, stateDirectory })
+      return (
+        host ??
+        spec.account.resolve({
+          launchEnv,
+          stateDirectory,
+          launchArgs: () => launchArgs(spec.agent)
+        })
+      )
     },
     modelCatalog: (context) => acpModelCatalogDiscovery(spec, context),
     transcriptImport: spec.transcriptImport,

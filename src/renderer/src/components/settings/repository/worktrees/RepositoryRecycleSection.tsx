@@ -186,6 +186,7 @@ export function RepositoryRecycleControls({
     (active.hostId ?? LOCAL_EXECUTION_HOST_ID) === hostId &&
     active.path !== repo.path &&
     !active.isArchived &&
+    !active.taskFolderRoot &&
     Boolean(active.instanceId)
   const label = t('components.settings.repository.recycle.action', 'Recycle workspace')
   const projectStatus = !status

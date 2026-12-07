@@ -3,7 +3,7 @@ import {
   parseExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
 import { isFolderRepo } from '../../../../shared/repository/repo-kind'
-import type { SetupDecision } from '../../../../shared/worktree/create-types'
+import { keptCheckoutCertainty, type SetupDecision } from '../../../../shared/worktree/create-types'
 import { splitWorktreeId, worktreeIdentityKey } from '../../../../shared/worktree/id'
 import type { Worktree } from '../../../../shared/worktree/types'
 import { invalidateAuthorizedRootsCacheForRepo } from '../../../ipc/worktrees/removal/registered-worktree-roots-scoped-invalidation'
@@ -71,7 +71,7 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
       const { hostId } = await resolveArchivableCheckout(store, target, requiredHostId)
       assertRecycleInstance(store, target.id, hostId, options.expectedInstanceId)
       let warning: string | undefined
-      let replacementCheckoutAtPath = false
+      let keptOutcome = false
       try {
         const removal = await this.removeManagedWorktree(`id:${target.id}`, {
           archive: {
@@ -85,15 +85,18 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
           ...(options.hostId ? { hostId: options.hostId } : {})
         })
         if (removal.replacementCheckoutAtPath) {
-          replacementCheckoutAtPath = true
+          keptOutcome = true
           throw new Error(
-            'A replacement checkout appeared at this path, so the workspace was not archived.'
+            keptCheckoutCertainty(removal) === 'unconfirmed'
+              ? "Couldn't check with Git, so archiving didn't finish."
+              : 'A replacement checkout appeared at this path, so the workspace was not archived.'
           )
         }
         warning = removal.warning
       } catch (error) {
+        // A kept outcome means the archive didn't finish; roll back regardless of certainty.
         await unmarkArchiveIfCheckoutRemains(store, target, hostId, {
-          checkoutKnownPresent: replacementCheckoutAtPath
+          checkoutKnownPresent: keptOutcome
         })
         throw error
       }

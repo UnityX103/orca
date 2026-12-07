@@ -26,17 +26,21 @@ function hasNoModifiers(event: KeyboardEvent<HTMLElement>): boolean {
   return !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
 }
 
-export function isRepeatedPlainEnter(event: KeyboardEvent<HTMLElement>): boolean {
+function isRepeatedPlainEnter(event: KeyboardEvent<HTMLElement>): boolean {
   return event.key === 'Enter' && event.repeat && hasNoModifiers(event)
 }
 
-/** Enter, Tab or Right Arrow accepts the shown suggestion. */
-export function acceptNativeChatPromptSuggestion(
+export function handleNativeChatSuggestionKey(
   event: KeyboardEvent<HTMLElement>,
   suggestion: string | undefined,
   input: NativeChatComposerInput | null,
   isComposing: () => boolean
 ): boolean {
+  // A held Enter can repeat after filling a suggestion, when the draft is ready to send.
+  if (isRepeatedPlainEnter(event)) {
+    event.preventDefault()
+    return true
+  }
   if (
     !hasNoModifiers(event) ||
     (event.key !== 'Enter' && event.key !== 'Tab' && event.key !== 'ArrowRight') ||

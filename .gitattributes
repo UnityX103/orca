@@ -16,6 +16,7 @@
 # Keep patch diffs stable; pnpm hashes them with LF normalization.
 # CRLF upstream sources still need git -c core.autocrlf=input apply (windows-process-tree-gyp-rebuild.mjs).
 /config/patches/*.patch -text
+/config/patches/@vscode__windows-process-tree@0.8.0.patch whitespace=-blank-at-eol
 # CRLF patches fail pnpm parsing on Windows.
 /mobile/patches/*.patch -text
 # Review xterm-src/ instead of generated bundle hunks.
