@@ -31,16 +31,24 @@ export type SecretBindingTarget = {
   isRemote: boolean
 }
 
+type SecretReadinessState = {
+  scope: { key: string }
+  request: object | null
+  byName: Record<string, ProjectSecretCheckEntry>
+  checking: boolean
+  error: string | null
+}
+
+function emptyReadiness(key: string): SecretReadinessState {
+  return { scope: { key }, request: null, byName: {}, checking: false, error: null }
+}
+
 export function useProjectSecretsState(project: Project | null, yamlHooks: OrcaHooks | null) {
   const t = useTranslate()
   const projectHostSetups = useAppStore((s) => s.projectHostSetups)
   const runtimeEnvironments = useAppStore((s) => s.runtimeEnvironments)
   const [selectedHostIdOverride, setSelectedHostIdOverride] = useState<ExecutionHostId | null>(null)
   const [bindings, setBindings] = useState<ProjectSecretBindingSummary[]>([])
-  const [readinessByName, setReadinessByName] = useState<Record<string, ProjectSecretCheckEntry>>(
-    {}
-  )
-  const [checkingReadiness, setCheckingReadiness] = useState(false)
   const [checkError, setCheckError] = useState<string | null>(null)
 
   const bindingTargets = useMemo<SecretBindingTarget[]>(() => {
@@ -102,8 +110,17 @@ export function useProjectSecretsState(project: Project | null, yamlHooks: OrcaH
     return [...map.values()]
   }, [project?.config?.secretDeclarations, yamlHooks?.secrets])
 
+  const readinessKey = JSON.stringify([
+    project?.id,
+    activeHostId,
+    project?.config?.secretConnectors
+  ])
+  const [readiness, setReadiness] = useState(() => emptyReadiness(readinessKey))
+  if (readiness.scope.key !== readinessKey) {
+    setReadiness(emptyReadiness(readinessKey))
+  }
+  const readinessScope = readiness.scope
   const bindingsSeqRef = useRef(0)
-  const readinessSeqRef = useRef(0)
 
   const loadBindings = useCallback(async (): Promise<void> => {
     if (!project) {
@@ -130,32 +147,24 @@ export function useProjectSecretsState(project: Project | null, yamlHooks: OrcaH
     void loadBindings()
   }, [loadBindings])
 
-  // Clear cached readiness badges whenever secret connector enablement/config changes.
-  const connectorsKey = JSON.stringify(project?.config?.secretConnectors ?? null)
-  useEffect(() => {
-    readinessSeqRef.current += 1
-    setReadinessByName({})
-    setCheckingReadiness(false)
-  }, [connectorsKey])
-
   const switchHost = (nextId: string): void => {
     const matched = bindingTargets.find((entry) => entry.id === nextId)
-    if (!matched) {
+    if (!matched || matched.id === activeHostId) {
       return
     }
-    readinessSeqRef.current += 1
     setSelectedHostIdOverride(matched.id)
     setBindings([])
-    setReadinessByName({})
-    setCheckingReadiness(false)
     setCheckError(null)
   }
 
   const clearReadinessFor = (name: string): void => {
-    setReadinessByName((prev) => {
-      const next = { ...prev }
-      delete next[name]
-      return next
+    setReadiness((prev) => {
+      if (prev.scope !== readinessScope) {
+        return prev
+      }
+      const byName = { ...prev.byName }
+      delete byName[name]
+      return { ...prev, byName, error: null }
     })
   }
 
@@ -218,30 +227,38 @@ export function useProjectSecretsState(project: Project | null, yamlHooks: OrcaH
     if (!project) {
       return
     }
-    const seq = ++readinessSeqRef.current
-    setCheckingReadiness(true)
+    const request = {}
+    setReadiness((prev) =>
+      prev.scope === readinessScope ? { ...prev, request, checking: true, error: null } : prev
+    )
     setCheckError(null)
     void checkProjectSecretsReadiness(
       { projectId: project.id, declarations, fresh: true },
       activeHostId
     ).then(
       (result) => {
-        if (readinessSeqRef.current !== seq) {
-          return
-        }
-        const next: Record<string, ProjectSecretCheckEntry> = {}
-        for (const entry of result.entries) {
-          next[entry.name] = entry
-        }
-        setReadinessByName(next)
-        setCheckingReadiness(false)
+        setReadiness((prev) =>
+          prev.request === request
+            ? {
+                ...prev,
+                request: null,
+                byName: Object.fromEntries(result.entries.map((entry) => [entry.name, entry])),
+                checking: false
+              }
+            : prev
+        )
       },
       (error) => {
-        if (readinessSeqRef.current !== seq) {
-          return
-        }
-        setCheckError(error instanceof Error ? error.message : String(error))
-        setCheckingReadiness(false)
+        setReadiness((prev) =>
+          prev.request === request
+            ? {
+                ...prev,
+                request: null,
+                checking: false,
+                error: error instanceof Error ? error.message : String(error)
+              }
+            : prev
+        )
       }
     )
   }
@@ -254,9 +271,9 @@ export function useProjectSecretsState(project: Project | null, yamlHooks: OrcaH
     yamlSecretNames,
     declarations,
     bindings,
-    readinessByName,
-    checkingReadiness,
-    checkError,
+    readinessByName: readiness.byName,
+    checkingReadiness: readiness.checking,
+    checkError: readiness.error ?? checkError,
     switchHost,
     clearValueOnActiveHost,
     clearValueOnAllHosts,
