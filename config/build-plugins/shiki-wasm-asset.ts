@@ -8,6 +8,10 @@ const DEV_WASM_URL_PATH = '/@orca-shiki-onig.wasm'
 const INLINED_ATOB_RE = /\batob\(\s*(['"`])([A-Za-z0-9+/=]+)\1\s*\)/
 const WASM_MAGIC = Buffer.from([0x00, 0x61, 0x73, 0x6d])
 
+type ShikiAssetEmitter = {
+  emitFile(asset: { type: 'asset'; name: string; source: Uint8Array }): string
+}
+
 function isShikiWasmInlinedModule(id: string): boolean {
   const cleanId = id.split('?', 1)[0].split('#', 1)[0].replaceAll('\\', '/')
   return cleanId.endsWith(SHIKI_WASM_INLINED_SUFFIX)
@@ -43,7 +47,7 @@ export { getWasmInstance as default, getWasmInstance, wasmBinaryPromise };
 }
 
 // Emits @shikijs/engine-oniguruma's WASM as a real .wasm asset instead of a 212KB base64+gzip JS blob (avoids Defender ObfusScript.A!ml).
-export function createShikiWasmAssetPlugin(): Plugin {
+export function createShikiWasmAssetPlugin() {
   let command: 'build' | 'serve' = 'build'
   let cachedWasmBytes: Buffer | undefined
 
@@ -83,7 +87,7 @@ export function createShikiWasmAssetPlugin(): Plugin {
         response.end(wasmBytes)
       })
     },
-    load(id) {
+    load(this: ShikiAssetEmitter, id: string) {
       if (!isShikiWasmInlinedModule(id)) {
         return null
       }
@@ -101,5 +105,5 @@ export function createShikiWasmAssetPlugin(): Plugin {
       })
       return buildLoaderModule(`import.meta.ROLLUP_FILE_URL_${refId}`)
     }
-  }
+  } satisfies Plugin
 }

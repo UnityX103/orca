@@ -27,11 +27,6 @@ describe('shiki-wasm-asset', () => {
     const inlinedPath = require.resolve('@shikijs/engine-oniguruma/wasm-inlined')
     const plugin = createShikiWasmAssetPlugin()
     const emitted: { type: string; name?: string; source?: Uint8Array | string }[] = []
-    const load = typeof plugin.load === 'function' ? plugin.load : plugin.load?.handler
-    expect(load).toBeDefined()
-    if (!load) {
-      return
-    }
 
     const ctx = {
       emitFile(asset: { type: string; name?: string; source?: Uint8Array | string }) {
@@ -40,7 +35,7 @@ describe('shiki-wasm-asset', () => {
       }
     }
 
-    const loaded: unknown = Reflect.apply(load, ctx, [`${inlinedPath}?v=123`])
+    const loaded = plugin.load.call(ctx, `${inlinedPath}?v=123`)
     expect(typeof loaded).toBe('string')
     if (typeof loaded !== 'string') {
       return
@@ -51,6 +46,6 @@ describe('shiki-wasm-asset', () => {
     expect(loaded).not.toContain('atob(')
     expect(loaded).not.toContain('DecompressionStream')
 
-    expect(Reflect.apply(load, ctx, ['C:\\repo\\node_modules\\other\\index.mjs'])).toBeNull()
+    expect(plugin.load.call(ctx, 'C:\\repo\\node_modules\\other\\index.mjs')).toBeNull()
   })
 })

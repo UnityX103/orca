@@ -12,6 +12,7 @@ import type { RemoveManagedWorktreeOptions } from '../../runtime/workspaces/cata
 import type { PRInfo } from '../../../shared/github/pull-requests/pull-request-types'
 import type { Repo } from '../../../shared/repository/repo-types'
 import type { RuntimeWorktreePsSummary } from '../../../shared/worktree/catalog/runtime-worktree-contracts'
+import { composeWorktreeId } from '../../../shared/worktree/id'
 import { getDefaultWorkspaceCleanupRules } from '../../../shared/workspace-cleanup/workspace-cleanup-policy'
 import { partialRuntimeStore } from '../../runtime/construction/test-context/runtime-store-partial-fixture'
 import { collectWorkspaceCleanupWorkspaces } from './workspace-cleanup-run-evidence'
@@ -71,7 +72,13 @@ function createRepoWithSquashedFeature(branch: string): {
     addedAt: 1,
     kind: 'git'
   }
-  return { repo, worktreeId: `${repo.id}::${worktreePath}`, worktreePath, prHead }
+  const listedPath = git(worktreePath, ['rev-parse', '--show-toplevel'])
+  return {
+    repo,
+    worktreeId: composeWorktreeId(repo.id, listedPath),
+    worktreePath: listedPath,
+    prHead
+  }
 }
 
 const NOW = 2_000_000_000_000
@@ -124,6 +131,7 @@ async function runCleanupScenario(args: {
   branch: string
   pr: PRInfo
   worktreeBaseRef?: string
+  replaceAfterSelection?: boolean
   beforeRemove?: (worktreePath: string) => void
 }) {
   const {
@@ -142,6 +150,7 @@ async function runCleanupScenario(args: {
   const summary = {
     workspaceKind: 'git',
     worktreeId,
+    ...(args.replaceAfterSelection ? { worktreeInstanceId: 'selected' } : {}),
     repoId: repo.id,
     displayName: args.branch,
     branch: `refs/heads/${args.branch}`,
@@ -192,6 +201,11 @@ async function runCleanupScenario(args: {
     now: NOW,
     readPairedFolderChildren: () => Promise.resolve({ complete: true, children: [] })
   })
+  if (args.replaceAfterSelection) {
+    git(repo.path, ['worktree', 'remove', worktreePath])
+    git(repo.path, ['worktree', 'add', worktreePath, args.branch])
+    summary.worktreeInstanceId = 'replacement'
+  }
   const [result] = await removeWorkspacesForCleanup({
     runtime,
     store,
@@ -271,5 +285,16 @@ describe('workspace cleanup squash-merged branch deletion', () => {
     })
     expect(existsSync(worktreePath)).toBe(false)
     expect(git(repo.path, ['rev-parse', '--verify', 'refs/heads/develop'])).toBe(prHead)
+  })
+
+  it('keeps the replacement checkout even if its branch and merged PR head still match', async () => {
+    const { repo, worktreePath, prHead, outcome } = await runCleanupScenario({
+      branch: 'bot/replacement',
+      pr: makePR({ state: 'merged' }),
+      replaceAfterSelection: true
+    })
+    expect(outcome).toEqual({ outcome: 'kept', keepCause: 'git-unknown', keptOnRecheck: true })
+    expect(existsSync(worktreePath)).toBe(true)
+    expect(git(repo.path, ['rev-parse', '--verify', 'refs/heads/bot/replacement'])).toBe(prHead)
   })
 })

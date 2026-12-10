@@ -18,6 +18,7 @@ const ALL_CHOICES = [
 const FALLBACKS: Partial<
   Record<NativeChatAgent, Partial<Record<AgentChatPermissionChoice, AgentChatPermissionChoice>>>
 > = {
+  bobot: { auto: 'ask' },
   codex: { 'accept-edits': 'ask' },
   copilot: { 'accept-edits': 'ask' },
   kimi: { 'accept-edits': 'ask' },
@@ -56,7 +57,7 @@ describe('savedChatPermissionMode', () => {
       }
     }
 
-    expect(agentsWithModes).toHaveLength(23)
+    expect(agentsWithModes).toHaveLength(24)
     expect(agentsWithoutModes).toEqual(['pi', 'aug'])
   })
 })

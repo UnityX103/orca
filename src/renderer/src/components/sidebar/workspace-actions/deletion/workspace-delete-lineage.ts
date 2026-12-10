@@ -25,10 +25,18 @@ export function getWorkspaceDeleteLineageRecord(
 }
 
 export function getWorkspaceDeleteLineage(
-  parent: Worktree,
+  parent: Worktree | null,
   worktrees: readonly Worktree[],
   lineageById: Record<string, WorktreeLineage>
 ): WorkspaceDeleteLineage {
+  if (!parent) {
+    return {
+      descendants: [],
+      directChildren: [],
+      deleteAllTargets: [],
+      lineageParentIdentityByIdentity: new Map()
+    }
+  }
   // Lineage IDs omit hosts; prefer the parent’s host so descendant deletion cannot reach another machine.
   // A row known to live in another store is never a delete target, even when it nests; unknown owners keep the host rule.
   const parentStoreKey = lineageStoreKeyOfRow(parent)

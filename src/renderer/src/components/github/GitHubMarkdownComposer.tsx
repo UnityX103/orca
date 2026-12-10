@@ -305,36 +305,30 @@ export function GitHubMarkdownComposer({
     }
   }, [codec, editor, value])
 
-  const toolbar = onAttachFile ? (
-    <div className="github-markdown-composer-tabbar-toolbar gap-2 pl-2">
-      {onAttachFile ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className="shrink-0"
-          disabled={disabled}
-          onClick={onAttachFile}
-          aria-label={t(
-            'auto.components.github.GitHubMarkdownComposer.attachFile',
-            'Attach a file'
-          )}
-        >
-          <Paperclip className="size-3.5 shrink-0" />
-        </Button>
-      ) : null}
-      <RichMarkdownToolbar
-        editor={editor}
-        onToggleLink={openLinkEditor}
-        onImagePick={openImagePicker}
-      />
-    </div>
-  ) : (
+  const markdownToolbar = (
     <RichMarkdownToolbar
       editor={editor}
       onToggleLink={openLinkEditor}
       onImagePick={openImagePicker}
     />
+  )
+  const toolbar = onAttachFile ? (
+    <div className="github-markdown-composer-tabbar-toolbar gap-2 pl-2">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        className="shrink-0"
+        disabled={disabled}
+        onClick={onAttachFile}
+        aria-label={t('auto.components.github.GitHubMarkdownComposer.attachFile', 'Attach a file')}
+      >
+        <Paperclip className="size-3.5 shrink-0" />
+      </Button>
+      {markdownToolbar}
+    </div>
+  ) : (
+    markdownToolbar
   )
 
   const imageInputRow = imageInputOpen ? (

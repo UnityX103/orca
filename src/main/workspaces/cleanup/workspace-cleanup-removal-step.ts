@@ -155,6 +155,16 @@ export type CleanupRemovalTarget<TRef> = {
   reason: NonNullable<WorkspaceCleanupRunRow['reason']>
 }
 
+function sameSelectedCheckout(
+  selected: WorkspaceCleanupWorkspace,
+  fresh: WorkspaceCleanupWorkspace
+): boolean {
+  return (
+    selected.ref.worktreeInstanceId === fresh.ref.worktreeInstanceId &&
+    (!selected.input.git.missingCheckout || fresh.input.git.missingCheckout === true)
+  )
+}
+
 type FolderRecheckResult =
   | { kind: 'failed'; error: string }
   | {
@@ -191,17 +201,13 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
     maxColdReads: Number.POSITIVE_INFINITY
   })
   try {
-    const expectedIdsByFolder = new Map<string, string[]>()
-    const expectedMissingCheckoutIds = new Set<string>()
+    const selectedByFolder = new Map<string, WorkspaceCleanupWorkspace[]>()
     for (const { workspace } of removals) {
-      if (workspace.input.git.missingCheckout === true) {
-        expectedMissingCheckoutIds.add(workspace.ref.worktreeId)
-      }
       const folderKey = workspace.localFolderKey
       if (folderKey) {
-        const ids = expectedIdsByFolder.get(folderKey) ?? []
-        ids.push(workspace.ref.worktreeId)
-        expectedIdsByFolder.set(folderKey, ids)
+        const members = selectedByFolder.get(folderKey) ?? []
+        members.push(workspace)
+        selectedByFolder.set(folderKey, members)
       }
     }
     const folderRechecks = new Map<string, FolderRecheckResult>()
@@ -243,19 +249,16 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
               { workspace: candidate, evaluation: evaluations[i] }
             ])
           )
-          const expectedIds = folderKey
-            ? (expectedIdsByFolder.get(folderKey) ?? [])
-            : [workspace.ref.worktreeId]
+          const selected = folderKey ? (selectedByFolder.get(folderKey) ?? []) : [workspace]
           const allGoing =
             fresh.length > 0 &&
             evaluations.every((entry) => entry.action !== 'keep') &&
-            expectedIds.every((id) => {
-              const entry = byId.get(id)
+            selected.every((original) => {
+              const entry = byId.get(original.ref.worktreeId)
               return (
                 entry !== undefined &&
                 entry.evaluation.action !== 'keep' &&
-                (!expectedMissingCheckoutIds.has(id) ||
-                  entry.workspace.input.git.missingCheckout === true)
+                sameSelectedCheckout(original, entry.workspace)
               )
             })
           check = { kind: 'checked', allGoing, byId }
@@ -271,16 +274,19 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
         continue
       }
       const entry = check.byId.get(workspace.ref.worktreeId)
-      const reappeared =
-        workspace.input.git.missingCheckout === true &&
-        entry?.workspace.input.git.missingCheckout !== true
-      if (!check.allGoing || !entry || entry.evaluation.action === 'keep' || reappeared) {
+      if (!entry || !sameSelectedCheckout(workspace, entry.workspace)) {
+        results.push({
+          ref,
+          reason,
+          outcome: { outcome: 'kept', keepCause: 'git-unknown', keptOnRecheck: true }
+        })
+        continue
+      }
+      if (!check.allGoing || entry.evaluation.action === 'keep') {
         const outcome: RemovalOutcome =
-          !entry || reappeared
-            ? { outcome: 'kept', keepCause: 'git-unknown', keptOnRecheck: true }
-            : entry.evaluation.action === 'keep'
-              ? { ...keptRunOutcome(entry.evaluation), keptOnRecheck: true }
-              : { outcome: 'kept', keepCause: 'folder-workspace-sibling', keptOnRecheck: true }
+          entry.evaluation.action === 'keep'
+            ? { ...keptRunOutcome(entry.evaluation), keptOnRecheck: true }
+            : { outcome: 'kept', keepCause: 'folder-workspace-sibling', keptOnRecheck: true }
         results.push({ ref, reason, outcome })
         continue
       }
