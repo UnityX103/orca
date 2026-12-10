@@ -1,9 +1,7 @@
-import { WorktreeCreateCollisionError } from '../../../../shared/new-workspace/worktree-create-collision'
+import { BranchNamespaceConflictError, foldGitRefNameCase } from './branch-namespace-conflict'
 import { resolveConfiguredRemoteBranchName } from '../snapshot/branch-ref-snapshot-data'
 import { isSafeGitRefName } from '../../../../shared/git/status/git-status-upstream-ref'
 import type { ExactRefProbeExec, ExactRefProbeExecOptions } from './exact-ref-probe'
-
-export class BranchNamespaceConflictError extends WorktreeCreateCollisionError {}
 
 export function runGitBranchProbe(
   exec: ExactRefProbeExec,
@@ -50,7 +48,9 @@ export async function getNamespaceConflictKind(
     const foldedExistingRef = foldGitRefNameCase(existingRef)
     if (foldedRef.startsWith(`${foldedExistingRef}/`)) {
       throw new BranchNamespaceConflictError(
-        `Branch "${ref.slice('refs/heads/'.length)}" is blocked by existing branch "${existingRef.slice('refs/heads/'.length)}". Pick a different branch name.`
+        ref.slice('refs/heads/'.length),
+        existingRef.slice('refs/heads/'.length),
+        'local'
       )
     }
     if (foldedExistingRef === foldedRef || foldedExistingRef.startsWith(`${foldedRef}/`)) {
@@ -58,8 +58,4 @@ export async function getNamespaceConflictKind(
     }
   }
   return hasRemoteDescendant ? 'remote' : null
-}
-
-export function foldGitRefNameCase(name: string): string {
-  return name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD')
 }

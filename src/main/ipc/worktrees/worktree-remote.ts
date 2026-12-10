@@ -42,6 +42,7 @@ import type {
   WorktreeHeadIdentity
 } from '../../../shared/worktree/types'
 import { getPRForBranch } from '../../github/client/lookup/get-pr-for-branch'
+import { isGitHubHostAuthenticated } from '../../github/repositories/github-enterprise-repository'
 import { addWorktree } from '../../git/worktrees/creation/worktree-add'
 import { addSparseWorktree } from '../../git/worktrees/creation/worktree-sparse-add'
 import { removeWorktree } from '../../git/worktrees/removal/worktree-removal'
@@ -54,8 +55,10 @@ import {
   type PreparationRearmHolder
 } from '../../workspaces/creation/preparation/worktree-create-preparation'
 import {
+  BranchNamespaceConflictError,
   getBranchConflictKind,
-  getBranchConflictKindStrict
+  getBranchConflictKindStrict,
+  resolveBranchConflictOrFlatten
 } from '../../git/refs/resolution/repo-branch-conflict'
 import { readDefaultBaseRefWithLocalGit } from '../../git/refs/resolution/repo-default-base-ref'
 import { WorktreeCreateCollisionError } from '../../../shared/new-workspace/worktree-create-collision'
@@ -71,6 +74,7 @@ import type {
   RemoteFetchResult,
   RemoteTrackingBase
 } from '../../runtime/repositories/runtime-remote-fetch-controller'
+import { staleRemoteTrackingBaseWarning } from '../../runtime/repositories/runtime-remote-tracking-base-fetch'
 import { getProjectHostSetupWorktreeMeta } from '../../../shared/project/host-setup/project-host-setup-lookup'
 import { getEffectiveHooks, loadHooks } from '../../workspace-hooks/hooks'
 import {
@@ -710,7 +714,8 @@ export async function prepareWorktreePushTarget(
             repoId,
             hostId
           )
-        : false
+        : false,
+    (host) => isGitHubHostAuthenticated(host, repoPath, null, gitOptions)
   )
   // Narrow legacy fork remotes opportunistically without adding migration latency to creation.
   if (store && repoId) {
@@ -1292,12 +1297,20 @@ async function performLocalWorktreeCreate(
       username,
       localWorktreeGitOptions
     )
-    const conflict = await getBranchConflictKind(
-      repo.path,
-      branchName,
-      baseBranch,
-      localWorktreeGitOptions
-    )
+    let conflict: 'local' | 'remote' | null
+    try {
+      conflict = await getBranchConflictKind(
+        repo.path,
+        branchName,
+        baseBranch,
+        localWorktreeGitOptions
+      )
+    } catch (error) {
+      if (!(error instanceof BranchNamespaceConflictError)) {
+        throw error
+      }
+      conflict = error.conflictKind
+    }
     if (conflict === null) {
       selectedReuseBranchName = branchName
     }
@@ -1407,10 +1420,10 @@ async function performLocalWorktreeCreate(
         localWorktreeGitOptions,
         !exactName
       )
-      const tryExistingBranch = async (): Promise<boolean> => {
+      const tryExistingBranch = async (candidateBranch: string): Promise<boolean> => {
         checkoutExistingBranch = await canCheckoutExistingLocalBranch(
           repo.path,
-          branchName,
+          candidateBranch,
           baseBranch,
           localWorktreeGitOptions
         )
@@ -1422,26 +1435,36 @@ async function performLocalWorktreeCreate(
       )
       const allowImplicitReuse = args.branchIntent !== 'create-new' && !exactName
       checkoutExistingBranch =
-        allowImplicitReuse && preferExistingBranch && (await tryExistingBranch())
-      lastBranchConflictKind = exactName
-        ? exactNameBranchConflict(
-            await getBranchConflictKindStrict(
+        allowImplicitReuse && preferExistingBranch && (await tryExistingBranch(branchName))
+      if (exactName) {
+        lastBranchConflictKind = exactNameBranchConflict(
+          await getBranchConflictKindStrict(
+            repo.path,
+            branchName,
+            undefined,
+            localWorktreeGitOptions
+          ),
+          branchName
+        )
+      } else if (checkoutExistingBranch) {
+        lastBranchConflictKind = null
+      } else {
+        const branchResolution = await resolveBranchConflictOrFlatten({
+          branchName,
+          checkConflict: (candidateBranch) =>
+            getBranchConflictKind(
               repo.path,
-              branchName,
-              undefined,
-              localWorktreeGitOptions
-            ),
-            branchName
-          )
-        : checkoutExistingBranch
-          ? null
-          : await getBranchConflictKind(
-              repo.path,
-              branchName,
+              candidateBranch,
               allowImplicitReuse ? baseBranch : undefined,
               localWorktreeGitOptions,
-              allowImplicitReuse && !preferExistingBranch ? tryExistingBranch : undefined
+              allowImplicitReuse && (!preferExistingBranch || candidateBranch !== branchName)
+                ? () => tryExistingBranch(candidateBranch)
+                : undefined
             )
+        })
+        branchName = branchResolution.branchName
+        lastBranchConflictKind = branchResolution.conflict
+      }
       if (checkoutExistingBranch && !selectedExistingLocalBranchName) {
         // Path retries must retain the adopted branch.
         selectedExistingLocalBranchName = branchName
@@ -1535,6 +1558,7 @@ async function performLocalWorktreeCreate(
     )
   }
 
+  let staleBaseWarning: string | undefined
   if (remoteTrackingRefresh) {
     await timing.time('refresh_base_ref', async () => {
       const result = await remoteTrackingRefresh.promise
@@ -1543,6 +1567,11 @@ async function performLocalWorktreeCreate(
           `Could not refresh base ref "${baseBranch}" from "${remoteTrackingRefresh.base.remote}". Check your network and try again.`
         )
       }
+      staleBaseWarning = staleRemoteTrackingBaseWarning(
+        result,
+        remoteTrackingRefresh.base,
+        checkoutExistingBranch
+      )
       if (
         !remoteTrackingRefresh.hadLocalBaseRef &&
         !(await runtime?.hasRemoteTrackingRef(
@@ -1622,10 +1651,13 @@ async function performLocalWorktreeCreate(
       ? { ...remoteTrackingBaseOption, suggestLocalBaseRefUpdate }
       : remoteTrackingBaseOption
   )
-  const newBranchOptions =
-    args.branchIntent === 'open-existing-v2'
+  const newBranchOptions: AddWorktreeOptions = {
+    ...(args.branchIntent === 'open-existing-v2'
       ? addProjectGitOptions(existingBranchOption)
-      : preparedWorktreeOptions
+      : preparedWorktreeOptions),
+    // pathIsAvailable only picks a path that does not exist and claims it.
+    pathProvenAbsent: true
+  }
   let addResult: AddWorktreeResult
   let recycledGit: GitWorktreeInfo | undefined
   try {
@@ -2076,7 +2108,12 @@ async function performLocalWorktreeCreate(
     repo.id,
     worktreeLineage?.parentWorktreeId
   )
-  const createWarning = [includeCopyWarning, addResult.upstreamWarning, stagedStartup.warning]
+  const createWarning = [
+    staleBaseWarning,
+    includeCopyWarning,
+    addResult.upstreamWarning,
+    stagedStartup.warning
+  ]
     .filter((warning): warning is string => Boolean(warning))
     .reduce<string | undefined>(appendWorktreeCreateWarning, undefined)
   return {

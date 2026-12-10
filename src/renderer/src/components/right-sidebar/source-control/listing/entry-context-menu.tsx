@@ -96,12 +96,6 @@ export function SourceControlEntryContextMenu({
   }, [absolutePath, currentWorktreeId, hasWorkingTreeFile, onRevealInExplorer, onView, scope])
 
   const view = absolutePath && hasWorkingTreeFile ? editorChangedFileView(absolutePath) : 'source'
-  const canOpenPage = useSourceControlState(
-    (s) =>
-      view === 'page' &&
-      !!absolutePath &&
-      canShowWorkspaceFileBrowserAction(s, currentWorktreeId, absolutePath)
-  )
   // Why scope routing: a folder section opens on its repo's host and lands in the folder's pane.
   const fileOpenActions = useCallback(
     () => sourceControlFileOpenActions(sourceControlRouting(scope)),
@@ -132,11 +126,12 @@ export function SourceControlEntryContextMenu({
           <Eye className="size-3.5" />
           {t('auto.components.right.sidebar.SourceControlEntryContextMenu.a1f2c8d901', 'View')}
         </ContextMenuItem>
-        {canOpenPage ? (
-          <ContextMenuItem onSelect={handleOpenPage}>
-            <ChangedFileOpenIcon target="orca-browser" className="size-3.5" />
-            {changedFileOpenLabel('orca-browser', t)}
-          </ContextMenuItem>
+        {view === 'page' && absolutePath ? (
+          <OpenPageMenuItem
+            worktreeId={currentWorktreeId}
+            absolutePath={absolutePath}
+            onSelect={handleOpenPage}
+          />
         ) : null}
         {view === 'markdown' && relativePath ? (
           <ContextMenuItem onSelect={handleOpenMarkdownPreview}>
@@ -190,5 +185,30 @@ export function SourceControlEntryContextMenu({
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+  )
+}
+
+/** Mounts with the open menu, so closed rows don't re-check the browser policy on every store update. */
+function OpenPageMenuItem({
+  worktreeId,
+  absolutePath,
+  onSelect
+}: {
+  worktreeId: string
+  absolutePath: string
+  onSelect: () => void
+}): React.JSX.Element | null {
+  const t = useTranslate()
+  const canOpenPage = useSourceControlState((s) =>
+    canShowWorkspaceFileBrowserAction(s, worktreeId, absolutePath)
+  )
+  if (!canOpenPage) {
+    return null
+  }
+  return (
+    <ContextMenuItem onSelect={onSelect}>
+      <ChangedFileOpenIcon target="orca-browser" className="size-3.5" />
+      {changedFileOpenLabel('orca-browser', t)}
+    </ContextMenuItem>
   )
 }

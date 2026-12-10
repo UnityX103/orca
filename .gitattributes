@@ -17,6 +17,8 @@
 # CRLF upstream sources still need git -c core.autocrlf=input apply (windows-process-tree-gyp-rebuild.mjs).
 /config/patches/*.patch -text
 /config/patches/@vscode__windows-process-tree@0.8.0.patch whitespace=-blank-at-eol
+# Unified diff context prefixes precede the upstream file's indentation.
+/config/patches/@tiptap__extension-list@3.31.3.patch whitespace=-space-before-tab
 # CRLF patches fail pnpm parsing on Windows.
 /mobile/patches/*.patch -text
 # Review xterm-src/ instead of generated bundle hunks.

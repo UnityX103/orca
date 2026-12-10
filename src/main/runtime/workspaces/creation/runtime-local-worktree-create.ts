@@ -214,7 +214,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
     !candidate.checkoutExistingBranch &&
     !request.pushTarget
   if (eligibleRecycle && repo.worktreeRecycle?.enabled) {
-    await baseRefRefresh.finish()
+    await baseRefRefresh.finish(candidate.checkoutExistingBranch)
   }
   const isParentPath = (path: string) =>
     args.parentWorktreeId !== undefined &&
@@ -295,6 +295,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
       reusedFromPool: Boolean(recycle),
       created: git.created,
       addResult: git.addResult,
+      ...(git.staleBaseWarning ? { staleBaseWarning: git.staleBaseWarning } : {}),
       ...(base.baseFallback ? { baseFallback: base.baseFallback } : {})
     }
   } finally {

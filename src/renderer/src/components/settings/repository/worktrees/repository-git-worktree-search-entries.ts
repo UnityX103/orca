@@ -3,7 +3,6 @@ import type { SettingsSearchEntry } from '../../search/settings-search'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { searchKeywordTranslator } from '../../search/settings-search-keywords'
-import { getRepositoryWorkspaceCleanupSearchEntry } from '../workspace-cleanup/repository-workspace-cleanup-search'
 import {
   getRepositoryRecycleHost,
   getRepositoryRecycleSearchEntry
@@ -166,8 +165,7 @@ export function getRepositoryGitWorktreeSearchEntries(
     entries.base,
     entries.location,
     entries.sparsePresets,
-    entries.sharedPaths,
-    getRepositoryWorkspaceCleanupSearchEntry(repo, t)
+    entries.sharedPaths
   ]
   if (getRepositoryRecycleHost(repo)) {
     searchEntries.push(getRepositoryRecycleSearchEntry(t))

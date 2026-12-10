@@ -14,6 +14,7 @@ import {
   claudeAuthDiagnostic,
   claudeInitializationAuthError,
   claudeNoLoginStartFailure,
+  claudeSendsCustomAuthHeader,
   readClaudeCapabilities,
   readClaudeReportedPermissionMode,
   readClaudeModels,
@@ -23,7 +24,8 @@ import {
 } from './claude-structured-init-proof'
 import {
   claudeStructuredSessionPublicationOptions,
-  prepareClaudeStructuredSessionAcquisitionOptions
+  prepareClaudeStructuredSessionAcquisitionOptions,
+  readClaudeStructuredSessionSettings
 } from '../launch/claude-structured-session-acquisition-options'
 import {
   claudeStructuredSessionOptionsFrom,
@@ -74,16 +76,22 @@ export async function readClaudeStartupFacts(input: {
   resumesTranscript: boolean
   account?: AgentSessionAccountKind
   useClaudeAuthCheck?: boolean
+  launchSendsCustomAuthHeader: boolean
   requestTimeoutMs: number | undefined
   emit: (event: ClaudeStructuredSessionEvent) => void
 }): Promise<ClaudeInitializeFacts> {
-  const control = input.connection.initializationResult().then((result) => {
-    // Compatible CLIs can sign in through providers Claude's tokenSource does not represent.
+  const control = input.connection.initializationResult().then(async (result) => {
     const authError =
       input.useClaudeAuthCheck === false
         ? null
         : claudeInitializationAuthError(result, input.account)
-    if (authError) {
+    if (
+      authError &&
+      !claudeSendsCustomAuthHeader(
+        await readClaudeStructuredSessionSettings(input.connection, input.requestTimeoutMs),
+        input.launchSendsCustomAuthHeader
+      )
+    ) {
       throw claudeNoLoginStartFailure(authError)
     }
     return result

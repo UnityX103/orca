@@ -25,10 +25,12 @@ export const WORKTREE_ARCHIVE_METHODS = [
         runtime,
         params.worktree,
         hostId,
-        () =>
-          runtime.archiveManagedWorktree(params.worktree, {
-            hostId,
-            expectedInstanceId: params.expectedInstanceId
+        () => runtime.resolveWorktreeRemovalTarget(params.worktree, hostId),
+        (target, selectedHost) =>
+          runtime.archiveManagedWorktree(`id:${target.id}`, {
+            ...(selectedHost ? { hostId: selectedHost } : {}),
+            expectedInstanceId: params.expectedInstanceId,
+            resolvedTarget: target
           }),
         params.expectedInstanceId
       )

@@ -8,6 +8,7 @@ import { callRuntimeRpc } from '../../../../runtime/rpc/calls/runtime-rpc-call'
 import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { toRuntimeWorktreeSelector } from '../../../../runtime/rpc/targets/runtime-worktree-selector'
 import type { RemoveWorktreeOptions } from './worktree-removal-options'
+import { warnIfDetachedCommitsNotSaved } from './unsaved-detached-commits-toast'
 import type { WorktreeSliceGet } from '../listing/worktree-slice-types'
 import {
   isWorktreeRemovalReplyLost,
@@ -63,6 +64,7 @@ export async function dispatchWorktreeRemoval(args: {
   // The host answered: decode outside recovery, so no reply text can start it.
   const result = readWorktreeRemovalReply(reply)
   showNestedWorktreePreservedBranchesToast(result?.nestedPreservedBranches)
+  warnIfDetachedCommitsNotSaved(result)
   return result
 }
 
@@ -111,7 +113,8 @@ async function requestWorktreeRemoval(
       allowUnverifiedPtyStop: options?.allowUnverifiedPtyStop === true,
       allowFailedArchiveHook: options?.allowFailedArchiveHook === true,
       skipArchive,
-      ...snapshotPruneBatch
+      ...snapshotPruneBatch,
+      ...(options?.requireMissingCheckout === true ? { requireMissingCheckout: true } : {})
     })
   }
   const effectiveHostId =
@@ -130,6 +133,7 @@ async function requestWorktreeRemoval(
       ...(options?.approvedNestedWorktrees
         ? { approvedNestedWorktrees: options.approvedNestedWorktrees }
         : {}),
+      ...(options?.requireMissingCheckout === true ? { requireMissingCheckout: true } : {}),
       runHooks: !skipArchive
     },
     {

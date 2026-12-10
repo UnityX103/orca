@@ -1,6 +1,6 @@
 import { installElectronNativeServices } from '../host/electron-native-services'
 import { captureBackendBootstrap } from '../backend-desktop/backend-supervisor'
-import { app } from 'electron'
+import { app, net } from 'electron'
 import { join } from 'node:path'
 import { maybeRedirectCliLaunch } from './cli-launch/cli-launch-redirect'
 import { runProfileStateRecoveryPreflight } from './profile-startup/profile-state-recovery-preflight'
@@ -93,7 +93,7 @@ import { acquireProfileStateRuntimeAdmission } from '../persistence/profile-stat
 import { getActiveProfileStateLocation } from '../persistence/profile-state/offline-access/profile-state-active-location'
 import {
   acquireDesktopProfileLockOrExplain,
-  handleMainProcessPreflightFailure
+  failMainProcessPreflight
 } from './main-process-preflight-failure'
 import { ensureWindowsAppDataPath } from './windows-startup/windows-app-data-path'
 import { warnIfLayoutOwnerFlagMoved } from '../layout-owner/desktop-layout-owner-flag'
@@ -106,16 +106,11 @@ export type MainProcessPreflightOptions = {
 type PreflightResult = boolean | Promise<boolean>
 
 export function runMainProcessPreflight(options: MainProcessPreflightOptions): PreflightResult {
-  const fail = (error: unknown): false => {
-    console.error('[startup] Preflight failed:', error)
-    handleMainProcessPreflightFailure(error)
-    return false
-  }
   try {
     const ready = initializeMainProcessPreflight(options)
-    return typeof ready === 'boolean' ? ready : ready.catch(fail)
+    return typeof ready === 'boolean' ? ready : ready.catch(failMainProcessPreflight)
   } catch (error) {
-    return fail(error)
+    return failMainProcessPreflight(error)
   }
 }
 
@@ -178,7 +173,9 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
       install: async (runtimeId, options) =>
         (await loadUpdaterService()).installRemoteServerUpdate(runtimeId, options)
     },
-    state.isServeMode ? 'unsupported-headless-serve' : 'interactive'
+    state.isServeMode ? 'unsupported-headless-serve' : 'interactive',
+    true,
+    (input, init) => net.fetch(input, init)
   )
   patchPackagedProcessPath()
   // The synchronous seed covers early IPC; packaged login-shell hydration adds rc PATH later.

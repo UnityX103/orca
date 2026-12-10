@@ -145,7 +145,8 @@ export function bobotStructuredLaunchPart(deps: {
           ...discovery,
           ...permission,
           ...(await claudeBotSessionOptions(basis, [], await basis.toolServers(), {
-            mcpConfig: false
+            refused: { envToDelete: [], mcpConfig: false },
+            mcpServersDelivery: 'argv'
           })),
           extraArgs: {
             ...discovery.extraArgs,

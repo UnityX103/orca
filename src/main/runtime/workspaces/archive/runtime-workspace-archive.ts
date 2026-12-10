@@ -12,7 +12,10 @@ import { hostWorktreeTarget } from '../../../../shared/worktree/host-qualified-i
 import { assertWslMoveRepoWritable } from '../../../persistence/moving-wsl-projects/quiescence/wsl-move-scope-guard'
 import { findPendingWorktreeRemovalConflict } from '../../../workspaces/removal/worktree-removal-table'
 import { withProjectWorktreeCreate } from '../../../workspaces/creation/worktree-create-in-flight'
-import { getExplicitWorktreeIdSelector } from '../catalog/runtime-worktree-selection'
+import {
+  getExplicitWorktreeIdSelector,
+  type RuntimeWorktreeRemovalTarget
+} from '../catalog/runtime-worktree-selection'
 import { createdWorktreeLifecycleIdentity } from '../lifecycle/worktree-lifecycle-event'
 import { RuntimeNestedWorktreeRemoval } from '../removal/runtime-nested-worktree-removal'
 import {
@@ -57,11 +60,17 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
   /** Delete the checkout through the normal removal refusals, keeping the branch and every workspace record. */
   async archiveManagedWorktree(
     worktreeSelector: string,
-    options: { hostId?: string; expectedInstanceId?: string } = {}
+    options: {
+      hostId?: string
+      expectedInstanceId?: string
+      resolvedTarget?: RuntimeWorktreeRemovalTarget
+    } = {}
   ): Promise<ArchiveManagedWorktreeResult> {
     const store = this.requireStore()
     const requiredHostId = parseExecutionHostId(options.hostId)?.id
-    const target = await this.resolveWorktreeRemovalTarget(worktreeSelector, requiredHostId)
+    const target =
+      options.resolvedTarget ??
+      (await this.resolveWorktreeRemovalTarget(worktreeSelector, requiredHostId))
     return this.exclusiveArchiveOperation(target.id, async () => {
       const {
         markWorktreeCheckoutArchived,
@@ -82,6 +91,7 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
           deleteBranch: false,
           waitForBackgroundRemoval: true,
           expectedInstanceId: options.expectedInstanceId,
+          resolvedTarget: target,
           ...(options.hostId ? { hostId: options.hostId } : {})
         })
         if (removal.replacementCheckoutAtPath) {
