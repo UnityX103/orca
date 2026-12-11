@@ -2411,7 +2411,10 @@
       "downloading": "正在下载：{{bytes}} / {{total}}",
       "loadFailed": "无法加载媒体",
       "loading": "正在加载媒体…",
-      "needsNewerOrca": "预览媒体需要更新的版本。"
+      "needsNewerOrca": "预览媒体需要更新的版本。",
+      "updateRequired": "请更新 Orca Mobile 以在此工作区播放媒体",
+      "unsupportedCodec": "无法播放此媒体文件，当前设备可能不支持其编码格式。",
+      "preparingShare": "正在准备共享…"
     },
     "fileMutationOwnership": {
       "sshOwnerChanged": "无法验证 SSH 连接。请重新连接主机后重试"

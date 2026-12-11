@@ -8,6 +8,7 @@ import {
   Pencil,
   RefreshCw,
   RotateCw,
+  Share,
   SquareChevronRight
 } from 'lucide-react-native'
 import { MobileAgentSessionHistoryIcon } from '../agent-history/MobileAgentSessionHistoryIcon'
@@ -34,6 +35,7 @@ import {
   resolveMobileSessionHeaderMenu
 } from './mobile-header-menu-target'
 import { AGENT_SESSION_PHONE_RENAME_RUNTIME_CAPABILITY } from '../../../src/shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
+import { useMobileFileExplorerShare } from '../files/explorer/use-mobile-file-explorer-share'
 import { useRouteCapability } from '../worktree/execution-hosts/use-route-capability'
 
 type Props = {
@@ -67,6 +69,7 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
     handleOpenQuickCommands
   } = controller
   const scopeKey = mobileSessionHeaderMenuScopeKey(hostId, worktreeId)
+  const sharing = useMobileFileExplorerShare(scopeKey, worktreeId, controller.showToast)
   const menu = resolveMobileSessionHeaderMenu({
     target: headerMoreActionsTarget,
     scopeKey,
@@ -217,6 +220,9 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
       case 'file': {
         const doc = tab.type === 'markdown' ? controller.markdownDocs.get(tab.id) : undefined
         const path = tab.filePath || tab.relativePath
+        const shareRelativePath = tab.relativePath?.trim() ?? ''
+        const shareName =
+          tab.title || shareRelativePath.split(/[\\/]/).findLast(Boolean) || shareRelativePath
         return [
           // Copies what the phone shows, edits included, and leaves the draft in place.
           ...(doc?.status === 'ready'
@@ -242,6 +248,21 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
                       path,
                       t('session.useMarkdownActions.pathCopied', 'Path copied')
                     )
+                }
+              ]
+            : []),
+          ...(sharing && shareRelativePath
+            ? [
+                {
+                  id: 'share',
+                  label: t('files.fileExplorerRowActions.share', 'Share'),
+                  icon: Share,
+                  disabled: connState !== 'connected',
+                  loading: sharing.sharing !== null,
+                  // The share sheet opens over the page; the menu goes first, as iOS can't stack them.
+                  closeBeforePress: true,
+                  onPress: () =>
+                    sharing.share({ name: shareName, relativePath: shareRelativePath }, () => {})
                 }
               ]
             : []),

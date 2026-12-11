@@ -2424,7 +2424,10 @@
       "downloading": "ダウンロード中（{{bytes}} / {{total}}）",
       "loadFailed": "メディアを読み込めませんでした。",
       "loading": "メディアを読み込んでいます…",
-      "needsNewerOrca": "メディアのプレビューには新しいバージョンが必要です。"
+      "needsNewerOrca": "メディアのプレビューには新しいバージョンが必要です。",
+      "updateRequired": "このワークスペースでメディアを再生するには Orca Mobile を更新してください",
+      "unsupportedCodec": "このメディアファイルを再生できません。お使いのデバイスではコーデックがサポートされていない可能性があります。",
+      "preparingShare": "共有の準備中…"
     },
     "fileMutationOwnership": {
       "sshOwnerChanged": "SSH 接続を確認できませんでした。ホストに再接続して、再試行してください。"

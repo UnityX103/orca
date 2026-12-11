@@ -2413,7 +2413,10 @@
       "downloading": "正在下載 {{bytes}}，共 {{total}}",
       "loadFailed": "無法載入媒體",
       "loading": "正在載入媒體…",
-      "needsNewerOrca": "預覽媒體需要更新的版本。"
+      "needsNewerOrca": "預覽媒體需要更新的版本。",
+      "updateRequired": "請更新 Orca Mobile 以在此工作區播放媒體",
+      "unsupportedCodec": "無法播放此媒體檔案，目前裝置可能不支援其編碼格式。",
+      "preparingShare": "正在準備分享…"
     },
     "fileMutationOwnership": {
       "sshOwnerChanged": "無法驗證 SSH 連線。請重新連線至主機後再試一次。"

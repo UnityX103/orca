@@ -2492,7 +2492,10 @@
       "downloading": "Baixando {{bytes}} de {{total}}",
       "loadFailed": "Não foi possível carregar a mídia",
       "loading": "Carregando mídia…",
-      "needsNewerOrca": "A pré-visualização de mídia requer uma versão mais recente."
+      "needsNewerOrca": "A pré-visualização de mídia requer uma versão mais recente.",
+      "updateRequired": "Atualize o Orca Mobile para reproduzir mídia neste espaço de trabalho",
+      "unsupportedCodec": "Não é possível reproduzir este arquivo de mídia. O codec pode não ser compatível com este dispositivo.",
+      "preparingShare": "Preparando para compartilhar…"
     },
     "fileMutationOwnership": {
       "sshOwnerChanged": "Não foi possível verificar a conexão SSH. Reconecte o host e tente novamente."

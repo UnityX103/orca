@@ -2429,7 +2429,10 @@
       "downloading": "İndiriliyor: {{bytes}} / {{total}}",
       "loadFailed": "Medya yüklenemedi",
       "loading": "Medya yükleniyor…",
-      "needsNewerOrca": "Medya önizlemesi daha yeni bir sürüm gerektirir."
+      "needsNewerOrca": "Medya önizlemesi daha yeni bir sürüm gerektirir.",
+      "updateRequired": "Bu çalışma alanında medya oynatmak için Orca Mobile uygulamasını güncelleyin",
+      "unsupportedCodec": "Bu medya dosyası oynatılamıyor. Kodeği bu cihazda desteklenmiyor olabilir.",
+      "preparingShare": "Paylaşım hazırlanıyor…"
     },
     "fileMutationOwnership": {
       "sshOwnerChanged": "SSH bağlantısı doğrulanamadı. Sunucuya yeniden bağlanın ve tekrar deneyin."

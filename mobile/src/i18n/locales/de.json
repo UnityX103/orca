@@ -2429,7 +2429,10 @@
       "downloading": "Download: {{bytes}} von {{total}}",
       "loadFailed": "Medien konnten nicht geladen werden.",
       "loading": "Medien werden geladen…",
-      "needsNewerOrca": "Die Medienvorschau erfordert eine neuere Version."
+      "needsNewerOrca": "Die Medienvorschau erfordert eine neuere Version.",
+      "updateRequired": "Aktualisiere Orca Mobile, um Medien in diesem Workspace wiederzugeben",
+      "unsupportedCodec": "Diese Mediendatei kann nicht wiedergegeben werden. Ihr Codec wird auf diesem Gerät möglicherweise nicht unterstützt.",
+      "preparingShare": "Teilen wird vorbereitet…"
     },
     "fileMutationOwnership": {
       "sshOwnerChanged": "SSH-Verbindung konnte nicht überprüft werden. Host neu verbinden und erneut versuchen."

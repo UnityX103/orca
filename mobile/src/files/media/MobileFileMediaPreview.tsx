@@ -183,7 +183,19 @@ function MediaDownload({ media, client, title, refreshTerminalArtifactSource }: 
         </View>
       )
     }
-    return <MobileMediaPlayback key={state.uri} uri={state.uri} mimeType={mimeType} title={title} />
+    return (
+      <MobileMediaPlayback
+        key={state.uri}
+        uri={state.uri}
+        mimeType={mimeType}
+        title={title}
+        shareTarget={
+          media.source === 'terminalArtifact'
+            ? null
+            : { worktreeId: media.worktreeId, relativePath: media.relativePath }
+        }
+      />
+    )
   }
   if ('hostOutdated' in state) {
     return (

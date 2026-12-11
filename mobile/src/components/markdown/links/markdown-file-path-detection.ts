@@ -225,3 +225,17 @@ export function isFilePathCodeSpan(code: string): boolean {
   }
   return EXTENSION_SET.has(ext)
 }
+
+// Rooted host paths (e.g. macOS Application Support) may contain spaces inside quoted/code-span chat links.
+export function isRootedOpenableFilePath(pathText: string): boolean {
+  const trimmed = pathText.trim()
+  if (
+    !trimmed ||
+    /[\r\n\t]/.test(trimmed) ||
+    /\s--?[A-Za-z0-9]/.test(trimmed) ||
+    !/^(?:\/|~[\\/]|[A-Za-z]:[\\/]|\\\\)/.test(trimmed)
+  ) {
+    return false
+  }
+  return isOpenablePath(trimmed)
+}

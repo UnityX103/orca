@@ -33,7 +33,10 @@ import { BotItemNumberOpenContext } from '../../../bots/bot-item-open'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
 import type { UnvalidatedRpcRequestPort } from '../../../transport/rpc/unvalidated-rpc-request-port'
 import { isMobileMethodUnavailableError } from '../../../transport/rpc/mobile-method-unavailable'
-import { isFilePathCodeSpan } from '../../../components/markdown/links/markdown-file-path-detection'
+import {
+  isFilePathCodeSpan,
+  isRootedOpenableFilePath
+} from '../../../components/markdown/links/markdown-file-path-detection'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../../../transport/rpc/rpc-operation-result-reader'
 import type { ConnectionState } from '../../../transport/connection/connection-state'
@@ -111,7 +114,9 @@ export function createMobileNativeChatFileLinkExistence(
       }
       // Why: the host checks only its workspace; outside paths link as the old detector linked them.
       if (relativePath === null || !hostChecks) {
-        return isFilePathCodeSpan(link.pathText) ? { kind: 'linked' } : { kind: 'plain' }
+        return isFilePathCodeSpan(link.pathText) || isRootedOpenableFilePath(link.pathText)
+          ? { kind: 'linked' }
+          : { kind: 'plain' }
       }
       return { kind: 'ask', key: relativePath, target: relativePath }
     },

@@ -179,4 +179,41 @@ describe('createMobileNativeChatFileLinkExistence workspace root links', () => {
     expect(sendRequest).toHaveBeenCalledTimes(fileChecksBeforeRootUpdate)
     unsubscribe()
   })
+
+  it('links out-of-worktree spaced macOS and Windows media paths while leaving CLI commands plain', () => {
+    const sendRequest = vi.fn<SendRequest>(async (method) => {
+      throw new Error(`unexpected RPC: ${method}`)
+    })
+
+    const existence = createMobileNativeChatFileLinkExistence(
+      { sendRequest },
+      'wt-mida',
+      '/Users/xpy/repos/mida2025',
+      null,
+      'local'
+    )
+    const watcher = existence.watch()
+    const unsubscribe = watcher.subscribe(() => {})
+
+    const macVideo =
+      '/Users/xpy/Library/Application Support/orca/agy-sessions/f8f11e8979b3784c2ec324ded287401e/brain/0a78e202-5f83-4589-8005-635a7aef0de1/ztt_sms_acceptance.mp4'
+    const winScratchVideo =
+      'C:\\Users\\xpy\\AppData\\Roaming\\Orca\\chat-scratch\\0123456789abcdef0123456789abcdef\\demo.mp4'
+    const markdown = [
+      `Video: \`${macVideo}\``,
+      `Scratch: \`${winScratchVideo}\``,
+      'Bare: /tmp/clip.mp4',
+      'Not a path: `/usr/bin/python3 -m script.py` or `/usr/local/bin`'
+    ].join('\n')
+
+    const tree = parseMobileMarkdownTree(markdown, false, true)
+    linkNativeChatFilePaths(tree, watcher.getSnapshot().check)
+
+    expect(collectLinkUrls(tree)).toEqual([
+      createNativeChatFileHref(macVideo),
+      createNativeChatFileHref(winScratchVideo),
+      createNativeChatFileHref('/tmp/clip.mp4')
+    ])
+    unsubscribe()
+  })
 })
