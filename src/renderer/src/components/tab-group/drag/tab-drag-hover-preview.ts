@@ -11,6 +11,11 @@ import {
   type TabGroupPanelGeometrySnapshot
 } from './tab-group-panel-split-target'
 import { isTabDragData, type TabDragItemData, type TabDropZone } from './tab-drag-data'
+import {
+  clearNativeChatDropTargetHighlight,
+  resolveChatDropTargetAtPoint,
+  setNativeChatDropTargetHighlight
+} from '../../native-chat/drop/native-chat-external-drop'
 
 export type HoveredTabDropTarget = {
   groupId: string
@@ -110,6 +115,21 @@ export function useTabDragHoverPreview({
         getDragPointer,
         geometry: dragGeometryRef.current
       })
+      const pointer = isTabDragData(activeData) ? getDragPointer(event) : null
+      const chatTarget =
+        isTabDragData(activeData) && pointer
+          ? resolveChatDropTargetAtPoint(pointer.x, pointer.y, {
+              allowTabStrip: false,
+              excludeTabId: activeData.unifiedTabId
+            })
+          : null
+      if (chatTarget && (chatTarget.inComposer || !splitTarget)) {
+        setNativeChatDropTargetHighlight(chatTarget.highlightElement)
+        updateHoveredDropTargetFromSplit(null)
+        tabInsertion.clear()
+        return
+      }
+      clearNativeChatDropTargetHighlight()
       updateHoveredDropTargetFromSplit(splitTarget)
       if (splitTarget) {
         tabInsertion.clear()
@@ -127,6 +147,7 @@ export function useTabDragHoverPreview({
   )
 
   const clear = useCallback(() => {
+    clearNativeChatDropTargetHighlight()
     setHoveredDropTarget(null)
     lastPreviewRef.current = null
     lastHoveredTabPreviewRef.current = null

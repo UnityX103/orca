@@ -64,7 +64,7 @@ function savedAvailability(profileId: string): boolean | undefined {
 // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the create handlers ignore the event.
 const EVENT = {} as IpcMainInvokeEvent
 
-describe('profiles created over IPC inherit the creator’s Workspace board', () => {
+describe('profiles created over IPC always disable the removed Workspace board', () => {
   beforeEach(() => {
     paths.userData = mkdtempSync(join(tmpdir(), 'orca-profile-ipc-board-'))
   })
@@ -73,18 +73,18 @@ describe('profiles created over IPC inherit the creator’s Workspace board', ()
     rmSync(paths.userData, { recursive: true, force: true })
   })
 
-  it('keeps the board for profiles an existing person creates, locally or cloud-linked', async () => {
+  it('creates profiles without the board even when creator had workspaceBoardAvailable=true', async () => {
     const handlers = register({ workspaceBoardAvailable: true })
     handlers.get('orcaProfiles:createLocal')!(EVENT)
     await handlers.get('orcaProfiles:createCloudLinked')!(EVENT, {})
-    expect(savedAvailability('created-local')).toBe(true)
-    expect(savedAvailability('created-cloud')).toBe(true)
+    expect(savedAvailability('created-local')).toBe(false)
+    expect(savedAvailability('created-cloud')).toBe(false)
   })
 
-  it('keeps the board when the creator predates the stamp (fail-open)', () => {
+  it('creates profiles without the board when the creator predates the stamp', () => {
     const handlers = register({})
     handlers.get('orcaProfiles:createLocal')!(EVENT)
-    expect(savedAvailability('created-local')).toBe(true)
+    expect(savedAvailability('created-local')).toBe(false)
   })
 
   it('leaves profiles a new person creates without the board', async () => {

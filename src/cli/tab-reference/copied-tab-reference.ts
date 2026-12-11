@@ -1,6 +1,7 @@
 import type { RuntimeClient } from '../runtime/client'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../shared/agent-session/identity/orca-session-address-prefix'
+import { parseTabReferenceHref } from '../../shared/native-chat/tab-reference/native-chat-tab-reference'
 
 // Copy Tab ID copies the workspace tab id (`orcaTabId`), while `--terminal`/`--to` expect a
 // terminal handle and `agent show`/`read` expect an Orca session id.
@@ -32,9 +33,10 @@ function copiedField(value: string, key: string): string | null {
   return null
 }
 
-/** The tab id of a pasted reference: its `orcaTabId` line, or the value itself when unlabeled. */
+/** The tab id of a pasted reference: its `orcaTabId` line, an `orca-tab:` URI, or the value itself when unlabeled. */
 function copiedTabValue(value: string): string {
-  return copiedField(value, 'orcaTabId') ?? value.trim()
+  const raw = copiedField(value, 'orcaTabId') ?? value.trim()
+  return parseTabReferenceHref(raw) ?? raw
 }
 
 /** A pasted Copy Tab ID block, `orcaTabId: <id>` line, or padded id reads as the bare, lower-case UUID. */

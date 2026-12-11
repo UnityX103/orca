@@ -1,11 +1,11 @@
+import { useAppStore } from '@/store/index'
 import { getWorktreeReorderDropPoint } from './worktree-lineage-drag-drop'
+import { dropWriteRows, uniqueDraggedKeys } from './dragged-worktree-copies'
 import {
-  getWorkspaceKanbanSidebarDropGroups,
-  getWorkspaceKanbanSidebarDropTarget,
-  isWorkspaceKanbanSidebarDropPointInBoard,
-  resolveWorkspaceKanbanSidebarFullLaneDropIndex
-} from '../../workspace-board/drag/workspace-kanban-sidebar-drop'
-import { resolveWorkspaceKanbanCardDropCommitTarget } from '../../workspace-board/drag/workspace-kanban-card-pointer-drag-dom'
+  clearNativeChatDropTargetHighlight,
+  insertTextIntoChatDropTarget,
+  resolveChatDropTargetAtPoint
+} from '../../../native-chat/drop/native-chat-external-drop'
 import { getFullDropIndexForWorktreeDragUnit } from './worktree-drag-units'
 import { resolveWorktreeSidebarStatusDropCommitTarget } from './worktree-sidebar-drop-preview'
 import { getPointerDropStatusTarget, shouldPreferSidebarStatusDropTarget } from './status-target'
@@ -51,34 +51,39 @@ function commitStatusOrPinDrop(
 
 export function commitWorktreePointerDrop(args: PointerDropCommitArgs): void {
   const { event, drag, ctx } = args
+  clearNativeChatDropTargetHighlight()
   if (!ctx.refreshWorktreeDragSession()) {
     ctx.clearWorktreeDrag()
     return
   }
-  const boardDropTarget = resolveWorkspaceKanbanCardDropCommitTarget({
-    currentTarget: getWorkspaceKanbanSidebarDropTarget(event.clientX, event.clientY),
-    latestTrackedTarget: drag.latestBoardDropTarget,
-    x: event.clientX,
-    y: event.clientY
+  const chatDropTarget = resolveChatDropTargetAtPoint(event.clientX, event.clientY, {
+    allowTabStrip: true
   })
-  if (isWorkspaceKanbanSidebarDropPointInBoard(event.clientX, event.clientY)) {
-    args.onWorkspaceBoardDragPreviewCommit()
+  if (chatDropTarget) {
+    const state = useAppStore.getState()
+    const rowsFor = dropWriteRows(state, drag.pickedCopies)
+    const paths = [
+      ...new Set(
+        uniqueDraggedKeys(drag.pickedCopies)
+          .flatMap((key) => rowsFor.orderByKey(key))
+          .map((row) => row.path)
+          .filter((path): path is string => Boolean(path))
+      )
+    ]
+    if (paths.length > 0) {
+      insertTextIntoChatDropTarget(chatDropTarget, paths.join(' '))
+    }
+    ctx.clearWorktreeDrag()
+    return
   }
-  if (boardDropTarget.isPinDrop) {
-    ctx.onPinWorktrees(drag.draggedIds)
-  } else if (boardDropTarget.status) {
-    args.onDropWorktreesOnWorkspaceBoard({
-      worktreeIds: drag.reorderDraggedIds,
-      draggedCopies: drag.draggedCopies,
-      status: boardDropTarget.status,
-      // Board search separates the rendered drop-index space from full-lane membership.
-      dropIndex: resolveWorkspaceKanbanSidebarFullLaneDropIndex(
-        boardDropTarget.status,
-        boardDropTarget.dropIndex
-      ),
-      groups: getWorkspaceKanbanSidebarDropGroups()
-    })
-  } else {
+  if (ctx.scrollRef.current) {
+    const sidebarRect = ctx.scrollRef.current.getBoundingClientRect()
+    if (event.clientX > sidebarRect.right || event.clientX < sidebarRect.left) {
+      ctx.clearWorktreeDrag()
+      return
+    }
+  }
+  {
     const preferredStatusTarget = ctx.getEligibleLineageDropTarget(
       ctx.scrollRef.current
         ? getPointerDropStatusTarget({

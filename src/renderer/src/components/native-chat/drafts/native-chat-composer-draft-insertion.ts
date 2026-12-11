@@ -21,13 +21,17 @@ export function insertNativeChatComposerDraftText(
     owner?: NativeChatComposerDraftOwner
     draftOnly?: boolean
     dictated?: boolean
+    space?: boolean
   }
 ): void {
   const mounted = options?.draftOnly ? null : nativeChatComposerScopeDestination(scope)
   const insertMounted = options?.paste
     ? (mounted?.insertPastedText ?? mounted?.insertTypedText)
     : mounted?.insertTypedText
-  if (!mounted?.isComposing?.() && insertMounted?.(text, { dictated: options?.dictated })) {
+  if (
+    !mounted?.isComposing?.() &&
+    insertMounted?.(text, { dictated: options?.dictated, space: options?.space })
+  ) {
     return
   }
   const inserted = options?.paste ? toLfPastedText(text) : text
@@ -37,8 +41,9 @@ export function insertNativeChatComposerDraftText(
     }
     return draftText && !/\s$/.test(draftText) && !/^\s/.test(inserted) ? ' ' : ''
   }
+  const trailing = options?.space && inserted && !/\s$/.test(inserted) ? ' ' : ''
   const insert = <T extends NativeChatComposerDraft>(draft: T): T => {
-    const next = `${draft.text}${separator(draft.text)}${inserted}`
+    const next = `${draft.text}${separator(draft.text)}${inserted}${trailing}`
     return {
       ...draft,
       ...(options?.owner ? { owner: options.owner } : {}),

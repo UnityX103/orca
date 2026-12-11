@@ -86,11 +86,11 @@ it('on a rail page the list commands return to Workspaces with the list showing 
       }
       window.addEventListener(TOGGLE_WORKSPACE_BOARD_EVENT, listener)
       try {
-        expect(handlers().get('workspace.openBoard')?.()).toBe(true)
+        expect(handlers().get('workspace.openBoard')?.()).toBe(false)
       } finally {
         window.removeEventListener(TOGGLE_WORKSPACE_BOARD_EVENT, listener)
       }
-      expect(seen).toEqual([{ activeView: 'terminal', sidebarOpen: true }])
+      expect(seen).toEqual([])
       expect(useAppStore.getState().sidebarWidth).toBe(312)
     }
   }

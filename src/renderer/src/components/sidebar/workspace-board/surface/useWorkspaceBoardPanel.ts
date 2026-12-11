@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isEditableTarget } from '@/lib/text-input/focus/editable-target'
 import { useAppStore } from '@/store'
+import { isWorkspaceBoardAvailable } from '../../../../../../shared/settings/workspace-board-availability'
 import { setWorkspaceBoardOpenState } from './workspace-board-open-state'
 import { isXtermHelperTextarea } from '../../../terminal-pane/input/focus/regular-terminal-focus-ownership'
 
@@ -52,6 +53,9 @@ export function useWorkspaceBoardPanel(): WorkspaceBoardPanelState {
   workspaceBoardDragPreviewOpenRef.current = workspaceBoardDragPreviewOpen
 
   const openWorkspaceBoard = useCallback(() => {
+    if (!isWorkspaceBoardAvailable(useAppStore.getState().settings)) {
+      return
+    }
     if (workspaceBoardOpenRef.current) {
       if (workspaceBoardDragPreviewOpenRef.current) {
         workspaceBoardDragPreviewOpenRef.current = false
@@ -95,7 +99,11 @@ export function useWorkspaceBoardPanel(): WorkspaceBoardPanelState {
   }, [closeWorkspaceBoard, openWorkspaceBoard])
 
   const previewWorkspaceBoardFromDrag = useCallback(() => {
-    if (workspaceBoardOpenRef.current || workspaceBoardDragPreviewOpenRef.current) {
+    if (
+      !isWorkspaceBoardAvailable(useAppStore.getState().settings) ||
+      workspaceBoardOpenRef.current ||
+      workspaceBoardDragPreviewOpenRef.current
+    ) {
       return
     }
     workspaceBoardDragPreviewOpenRef.current = true
@@ -103,6 +111,9 @@ export function useWorkspaceBoardPanel(): WorkspaceBoardPanelState {
   }, [])
 
   const solidifyWorkspaceBoardFromDrag = useCallback(() => {
+    if (!isWorkspaceBoardAvailable(useAppStore.getState().settings)) {
+      return
+    }
     if (workspaceBoardOpenRef.current) {
       if (workspaceBoardDragPreviewOpenRef.current) {
         workspaceBoardDragPreviewOpenRef.current = false

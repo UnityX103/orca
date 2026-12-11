@@ -42,7 +42,7 @@ describe('KeybindingService dispatch overrides', () => {
     })
   })
 
-  it('keeps a new profile’s saved board chord stored but lets the key fall through', () => {
+  it('keeps a saved board chord stored but always lets the key fall through', () => {
     const homePath = mkdtempSync(join(tmpdir(), 'orca-keybindings-'))
     homes.push(homePath)
     let workspaceBoardAvailable: boolean | undefined = false
@@ -62,16 +62,13 @@ describe('KeybindingService dispatch overrides', () => {
     expect(resolveWindowShortcutAction(chord, 'darwin', service.getOverrides())).toBeNull()
     expect(service.getSnapshot().overrides['workspace.openBoard']).toEqual(['Mod+Alt+Shift+B'])
 
-    // Existing profiles, and records without the stamp, keep the chord.
     for (const available of [true, undefined]) {
       workspaceBoardAvailable = available
-      expect(resolveWindowShortcutAction(chord, 'darwin', service.getOverrides())).toEqual({
-        type: 'openWorkspaceBoard'
-      })
+      expect(resolveWindowShortcutAction(chord, 'darwin', service.getOverrides())).toBeNull()
     }
   })
 
-  it('masks the dashboard and the board independently', () => {
+  it('masks the dashboard independently while always masking the removed board', () => {
     expect(
       getUnavailableKeybindingActionIds({
         experimentalAgentDashboardPopout: false,
@@ -84,8 +81,8 @@ describe('KeybindingService dispatch overrides', () => {
         workspaceBoardAvailable: false
       })
     ).toEqual(['workspace.openBoard'])
-    expect(getUnavailableKeybindingActionIds({ experimentalAgentDashboardPopout: true })).toEqual(
-      []
-    )
+    expect(getUnavailableKeybindingActionIds({ experimentalAgentDashboardPopout: true })).toEqual([
+      'workspace.openBoard'
+    ])
   })
 })

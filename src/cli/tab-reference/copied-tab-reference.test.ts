@@ -54,6 +54,7 @@ describe('normalizeBrowserPageReference', () => {
     expect(normalizeBrowserPageReference(` orcaTabId: ${BROWSER_TAB.toUpperCase()} `)).toBe(
       BROWSER_TAB
     )
+    expect(normalizeBrowserPageReference(`orca-tab:${BROWSER_TAB.toUpperCase()}`)).toBe(BROWSER_TAB)
     expect(normalizeBrowserPageReference('popup:12')).toBe('popup:12')
   })
 

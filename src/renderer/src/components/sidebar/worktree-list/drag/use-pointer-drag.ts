@@ -2,14 +2,12 @@ import { useCallback, useEffect } from 'react'
 import type React from 'react'
 import type { Worktree } from '../../../../../../shared/worktree/types'
 import { getWorktreeHostIdentity } from '../../../../../../shared/worktree/host-qualified-identity'
-import { hasWorkspaceKanbanSidebarDropBoard } from '../../workspace-board/drag/workspace-kanban-sidebar-drop'
 import {
   createSidebarDragPreview,
   isSidebarPointerDragBlocked,
   setSidebarPointerDragDocumentStyles
 } from './worktree-sidebar-pointer-drag-dom'
 import { getWorktreeSidebarDragGrab } from './worktree-sidebar-drag-geometry'
-import { NOOP_WORKSPACE_BOARD_DRAG_PREVIEW_CALLBACK } from './drop-commit-context'
 import type {
   ShouldShowWorkspaceBoardDropIndicator,
   WorktreeDropCommitContext,
@@ -174,17 +172,6 @@ export function useWorktreePointerDrag(args: {
         return
       }
       const rects = session.getRects(sourceGroupKey)
-      const canPreviewWorkspaceBoardOnDrag =
-        !workspaceBoardOpen &&
-        onWorkspaceBoardDragPreviewStart !== NOOP_WORKSPACE_BOARD_DRAG_PREVIEW_CALLBACK
-      if (
-        (session.getWorktreeDragGroups().find((group) => group.key === sourceGroupKey)?.worktreeIds
-          .length ?? 0) <= 1 &&
-        !hasWorkspaceKanbanSidebarDropBoard() &&
-        !canPreviewWorkspaceBoardOnDrag
-      ) {
-        return
-      }
       const draggedCopies = draggedWorktreeCopiesOf(
         worktree,
         selectedWorktrees,
@@ -226,15 +213,7 @@ export function useWorktreePointerDrag(args: {
         latestStatusDropTarget: null
       }
     },
-    [
-      onWorkspaceBoardDragPreviewStart,
-      scrollRef,
-      selectedWorktreeIds,
-      selectedWorktrees,
-      session,
-      workspaceBoardOpen,
-      worktreePointerDragRef
-    ]
+    [scrollRef, selectedWorktreeIds, selectedWorktrees, session, worktreePointerDragRef]
   )
 
   const handleWorktreeRowClickCapture = useCallback(

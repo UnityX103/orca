@@ -1,11 +1,11 @@
 import type React from 'react'
 import type { WorkspaceStatus } from '../../../../../../shared/worktree/types'
+import { clearWorkspaceKanbanSidebarDropTargetVisual } from '../../workspace-board/drag/workspace-kanban-sidebar-drop'
 import {
-  clearWorkspaceKanbanSidebarDropTargetVisual,
-  hasWorkspaceKanbanSidebarDropBoard,
-  isWorkspaceKanbanSidebarDropPointInBoard,
-  updateWorkspaceKanbanSidebarDropTargetVisual
-} from '../../workspace-board/drag/workspace-kanban-sidebar-drop'
+  clearNativeChatDropTargetHighlight,
+  resolveChatDropTargetAtPoint,
+  setNativeChatDropTargetHighlight
+} from '../../../native-chat/drop/native-chat-external-drop'
 import { updateSidebarDragPreviewPosition } from './worktree-sidebar-pointer-drag-dom'
 import { getPointerDropStatusTarget, shouldPreferSidebarStatusDropTarget } from './status-target'
 import type {
@@ -95,44 +95,28 @@ export function flushWorktreePointerDragFrame(args: WorktreePointerDragFrameArgs
     ctx.clearWorktreeDrag()
     return
   }
-  // Expose the board drop target when dragging starts, before the pointer reaches the sidebar edge.
-  if (
-    !drag.workspaceBoardDragPreviewRequested &&
-    !args.workspaceBoardOpen &&
-    !hasWorkspaceKanbanSidebarDropBoard()
-  ) {
-    drag.workspaceBoardDragPreviewRequested = true
-    args.onWorkspaceBoardDragPreviewStart()
-  }
-  const boardTarget = updateWorkspaceKanbanSidebarDropTargetVisual({
-    x: drag.currentX,
-    y: drag.currentY,
-    shouldShowDropIndicator: (target) =>
-      Boolean(
-        target.status &&
-        args.shouldShowWorkspaceBoardDropIndicator(
-          drag.reorderDraggedIds,
-          target.status,
-          drag.draggedCopies
-        )
-      )
+  const chatDropTarget = resolveChatDropTargetAtPoint(drag.currentX, drag.currentY, {
+    allowTabStrip: true
   })
-  drag.latestBoardDropTarget = {
-    target: boardTarget,
-    x: drag.currentX,
-    y: drag.currentY
-  }
-  if (isWorkspaceKanbanSidebarDropPointInBoard(drag.currentX, drag.currentY)) {
-    args.onWorkspaceBoardDragPreviewCommit()
-  }
-  if (boardTarget.status || boardTarget.isPinDrop) {
+  if (chatDropTarget) {
+    setNativeChatDropTargetHighlight(chatDropTarget.highlightElement)
     drag.reorderIntent = null
     drag.latestStatusDropTarget = null
     clearInsertionLine(args)
     return
   }
+  clearNativeChatDropTargetHighlight()
 
   const sidebarContainer = ctx.scrollRef.current
+  if (sidebarContainer) {
+    const sidebarRect = sidebarContainer.getBoundingClientRect()
+    if (drag.currentX > sidebarRect.right || drag.currentX < sidebarRect.left) {
+      drag.reorderIntent = null
+      drag.latestStatusDropTarget = null
+      clearInsertionLine(args)
+      return
+    }
+  }
   const preferredStatusTarget = ctx.getEligibleLineageDropTarget(
     sidebarContainer
       ? getPointerDropStatusTarget({

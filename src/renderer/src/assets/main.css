@@ -4373,6 +4373,23 @@ details[open]::details-content {
   box-shadow: 0 0 0 2px var(--sidebar);
 }
 
+[data-orca-tab-link] {
+  color: var(--chat-link, var(--primary));
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 0.25em;
+}
+
+[data-orca-tab-link]:hover {
+  text-decoration-color: currentColor;
+}
+
+[data-native-chat-drop-target='true'] {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+  background-color: color-mix(in srgb, var(--ring) 8%, transparent);
+}
+
 [data-workspace-board-card-drop-indicator='true'] {
   z-index: 2147483646;
   height: 3px;

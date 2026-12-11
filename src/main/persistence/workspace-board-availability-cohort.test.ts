@@ -89,7 +89,7 @@ describe('workspace board availability cohort', () => {
     expect(await loadedAvailability()).toBe(true)
   })
 
-  it('carries an existing person’s board into a profile they create, and only theirs', () => {
+  it('never carries the removed board into newly created profiles', () => {
     initializeNewOrcaProfileState('from-existing', undefined, testState.dir, {
       workspaceBoardAvailable: true
     })
@@ -101,7 +101,7 @@ describe('workspace board availability cohort', () => {
       readPersistedState(getOrcaProfileDataFile(id, testState.dir), id).settings
         .workspaceBoardAvailable
     expect([read('from-existing'), read('from-new'), read('no-creator')]).toEqual([
-      true,
+      false,
       false,
       false
     ])
@@ -113,14 +113,14 @@ describe('workspace board availability cohort', () => {
     ).toEqual({ theme: 'dark' })
   })
 
-  it('fails open when a settings record carries no stamp', () => {
-    expect(isWorkspaceBoardAvailable(undefined)).toBe(true)
-    expect(isWorkspaceBoardAvailable({})).toBe(true)
-    expect(isWorkspaceBoardAvailable({ workspaceBoardAvailable: true })).toBe(true)
+  it('always reports the workspace board as unavailable', () => {
+    expect(isWorkspaceBoardAvailable(undefined)).toBe(false)
+    expect(isWorkspaceBoardAvailable({})).toBe(false)
+    expect(isWorkspaceBoardAvailable({ workspaceBoardAvailable: true })).toBe(false)
     expect(isWorkspaceBoardAvailable({ workspaceBoardAvailable: false })).toBe(false)
   })
 
-  it('masks the board chord for loaded new profiles only, as main wires the keybinding service', async () => {
+  it('always masks the board chord, as main wires the keybinding service', async () => {
     // main-process-account-services passes store.getSettings() straight to this gate.
     const masked = (): boolean => {
       const ids = getUnavailableKeybindingActionIds(createStore().getSettings())
@@ -130,6 +130,6 @@ describe('workspace board availability cohort', () => {
     await closeTestStores()
     rmSync(testState.dir, { recursive: true, force: true })
     writeDataFile(legacyProfile({ theme: 'dark' }))
-    expect(masked()).toBe(false)
+    expect(masked()).toBe(true)
   })
 })

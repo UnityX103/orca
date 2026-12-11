@@ -15,7 +15,7 @@ export function useNativeChatTypedInsertion(args: {
   setCaret: Dispatch<SetStateAction<number>>
   setActiveSuggestion: Dispatch<SetStateAction<number>>
 }): {
-  insertTypedText: (text: string, options?: { dictated?: boolean }) => boolean
+  insertTypedText: (text: string, options?: { dictated?: boolean; space?: boolean }) => boolean
   appendText: (text: string) => void
   acceptsText: () => boolean
   insertPastedText: (text: string) => boolean
@@ -44,7 +44,7 @@ export function useNativeChatTypedInsertion(args: {
   )
 
   const insertTypedText = useCallback(
-    (text: string, options?: { dictated?: boolean }): boolean => {
+    (text: string, options?: { dictated?: boolean; space?: boolean }): boolean => {
       const textarea = usableInput()
       if (!textarea) {
         return false
@@ -56,11 +56,16 @@ export function useNativeChatTypedInsertion(args: {
       const after = value.slice(selectionEnd)
       const { leading, trailing } = options?.dictated
         ? dictationSeparators(before, text, after)
-        : { leading: '', trailing: '' }
+        : options?.space
+          ? {
+              leading: before && !/\s$/.test(before) && !/^\s/.test(text) ? ' ' : '',
+              trailing: !text || /\s$/.test(text) || /^\s/.test(after) ? '' : ' '
+            }
+          : { leading: '', trailing: '' }
       showDraft(
         textarea,
         `${before}${leading}${text}${trailing}${after}`,
-        before.length + leading.length + text.length
+        before.length + leading.length + text.length + (options?.space ? trailing.length : 0)
       )
       return true
     },

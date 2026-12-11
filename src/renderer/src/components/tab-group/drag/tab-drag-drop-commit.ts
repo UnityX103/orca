@@ -21,6 +21,14 @@ import {
   reorderWithinDisplayedOrder,
   storedIndexForDisplayedDrop
 } from './tab-drop-displayed-order'
+import { tabReferenceToken } from '../../../../../shared/native-chat/tab-reference/native-chat-tab-reference'
+import {
+  clearNativeChatDropTargetHighlight,
+  insertTextIntoChatDropTarget,
+  resolveChatDropTargetAtPoint
+} from '../../native-chat/drop/native-chat-external-drop'
+import { activateWorkspaceTabById } from '../../native-chat/tab-reference/native-chat-tab-lookup'
+import { nativeChatComposerScopeDestination } from '../../native-chat/composer/focus/native-chat-composer-destination'
 
 type AppState = ReturnType<typeof useAppStore.getState>
 
@@ -41,6 +49,7 @@ export function commitTabDragDrop({
   const activeData = event.active.data.current
   const overData = event.over?.data.current
   let shouldRestorePreDragActivation = true
+  clearNativeChatDropTargetHighlight()
 
   if (!isTabDragData(activeData) || activeData.worktreeId !== worktreeId) {
     finishDrag(true)
@@ -56,6 +65,31 @@ export function commitTabDragDrop({
     getDragPointer,
     geometry: dragGeometryRef.current
   })
+  const pointer = getDragPointer(event)
+  const chatTarget = pointer
+    ? resolveChatDropTargetAtPoint(pointer.x, pointer.y, {
+        allowTabStrip: false,
+        excludeTabId: activeData.unifiedTabId
+      })
+    : null
+  if (chatTarget && (chatTarget.inComposer || !paneColumnSplit)) {
+    const token = tabReferenceToken({
+      tabId: activeData.unifiedTabId,
+      label: activeData.label
+    })
+    insertTextIntoChatDropTarget(chatTarget, token)
+    finishDrag(true)
+    if (chatTarget.unifiedTabId) {
+      const targetGroup = (useAppStore.getState().groupsByWorktree[worktreeId] ?? []).find(
+        (group) => group.tabOrder.includes(chatTarget.unifiedTabId!)
+      )
+      if (targetGroup && targetGroup.activeTabId !== chatTarget.unifiedTabId) {
+        activateWorkspaceTabById(chatTarget.unifiedTabId)
+      }
+    }
+    nativeChatComposerScopeDestination(chatTarget.scopeKey)?.focus({ glow: true })
+    return
+  }
   if (paneColumnSplit) {
     // End the drag now; main’s answer draws the requested pane placement.
     if (

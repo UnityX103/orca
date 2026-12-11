@@ -11,12 +11,18 @@ import {
   botMentionToken,
   splitBotMentions
 } from '../../../../../../shared/bots/bot-mention-context'
+import {
+  splitTabReferences,
+  tabReferenceToken
+} from '../../../../../../shared/native-chat/tab-reference/native-chat-tab-reference'
 
 export const IMAGE_REFERENCE_NODE = 'nativeChatImageReference'
 export const FILE_REFERENCE_NODE = 'nativeChatFileReference'
 /** A bot, or one of its chats, picked under `@`: a pill that reads as its `[Bot: <name>](bot:<id>)`
  *  or `(bot-chat:<id>/<chatId>)` token. */
 export const BOT_MENTION_NODE = 'nativeChatBotMention'
+/** A workspace tab dropped into the chat: renders as a hyperlink showing the tab's name. */
+export const TAB_REFERENCE_NODE = 'nativeChatTabReference'
 
 export function promptLeafString(
   type: string | undefined,
@@ -42,24 +48,42 @@ export function promptLeafString(
     }
     return botMentionToken(bot, chatId, server)
   }
+  if (type === TAB_REFERENCE_NODE) {
+    return tabReferenceToken({
+      tabId: String(attrs?.tabId ?? ''),
+      label: String(attrs?.label ?? '')
+    })
+  }
   return type === 'hardBreak' ? '\n' : (text ?? String(attrs?.token ?? ''))
 }
 
-// A bot token in typed-over, pasted or restored text is the same mention picking puts there.
-function botMentionContent(text: string): JSONContent[] {
-  return splitBotMentions(text).map((part) =>
+// A bot token or tab reference in typed-over, pasted or restored text becomes its inline node.
+function inlineReferenceContent(text: string): JSONContent[] {
+  return splitBotMentions(text).flatMap((part): JSONContent[] =>
     typeof part === 'string'
-      ? { type: 'text', text: part }
-      : {
-          type: BOT_MENTION_NODE,
-          attrs: {
-            id: part.id,
-            name: part.name,
-            chatId: part.chatId ?? '',
-            server: part.server ?? '',
-            client: part.client ?? ''
+      ? splitTabReferences(part).map((segment): JSONContent =>
+          typeof segment === 'string'
+            ? { type: 'text', text: segment }
+            : {
+                type: TAB_REFERENCE_NODE,
+                attrs: {
+                  tabId: segment.tabId,
+                  label: segment.label
+                }
+              }
+        )
+      : [
+          {
+            type: BOT_MENTION_NODE,
+            attrs: {
+              id: part.id,
+              name: part.name,
+              chatId: part.chatId ?? '',
+              server: part.server ?? '',
+              client: part.client ?? ''
+            }
           }
-        }
+        ]
   )
 }
 
@@ -78,8 +102,10 @@ export function restorePromptBotMentions(document: JSONContent): JSONContent {
       if (node?.type !== 'text' || typeof node.text !== 'string' || !node.text) {
         return [node]
       }
-      const parts = botMentionContent(node.text)
-      if (!parts.some((part) => part.type === BOT_MENTION_NODE)) {
+      const parts = inlineReferenceContent(node.text)
+      if (
+        !parts.some((part) => part.type === BOT_MENTION_NODE || part.type === TAB_REFERENCE_NODE)
+      ) {
         return [node]
       }
       upgraded = true
@@ -93,8 +119,8 @@ export function restorePromptBotMentions(document: JSONContent): JSONContent {
   return changed ? { ...document, content } : document
 }
 
-/** All text-to-document paths must reconstruct image chips, bot mentions and pending-paste pills. */
-/** The editor's opening content: an adopted draft's document with bot pills restored, else its text. */
+/** All text-to-document paths must reconstruct image chips, bot mentions, tab links and pending-paste pills. */
+/** The editor's opening content: an adopted draft's document with bot/tab references restored, else its text. */
 export function openingPromptContent(document: JSONContent | undefined, text: string): JSONContent {
   return document
     ? restorePromptBotMentions(promptParagraphLines(document))
@@ -115,7 +141,7 @@ export function promptTextContent(text: string): JSONContent {
                   ? []
                   : index % 2 === 1
                     ? [{ type: FILE_REFERENCE_NODE, attrs: { token: piece, path: '' } }]
-                    : botMentionContent(piece)
+                    : inlineReferenceContent(piece)
               )
           : [{ type: IMAGE_REFERENCE_NODE, attrs: { attachmentId: part.attachmentId } }]
       )
