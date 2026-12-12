@@ -1,6 +1,6 @@
 import { installElectronNativeServices } from '../host/electron-native-services'
 import { captureBackendBootstrap } from '../backend-desktop/backend-supervisor'
-import { app, net } from 'electron'
+import { app } from 'electron'
 import { join } from 'node:path'
 import { maybeRedirectCliLaunch } from './cli-launch/cli-launch-redirect'
 import { runProfileStateRecoveryPreflight } from './profile-startup/profile-state-recovery-preflight'
@@ -18,7 +18,7 @@ import {
   patchPackagedProcessPath,
   optOutOfHiddenPageWakeUpThrottling
 } from './configure-process'
-import { installServeSupervisorDisconnectQuit } from '../updater/serve-update-handoff'
+import * as serveUpdateHandoff from '../updater/serve-update-handoff'
 import {
   installUncaughtExceptionQuitGuard,
   installUnhandledRejectionLogging
@@ -36,6 +36,7 @@ import {
 } from './diagnostics/startup-diagnostics'
 import { preLockStartupDiagnosticDetails } from './diagnostics/preflight-startup-diagnostic-details'
 import { startEventLoopDelayProbe } from '../diagnostics/event-loop-delay-probe'
+import { readMainPowerContext } from '../power/read-main-power-context'
 import {
   isMainThreadDiagnosticsEnabled,
   recordSubprocessSpawn,
@@ -107,7 +108,8 @@ type PreflightResult = boolean | Promise<boolean>
 
 export function runMainProcessPreflight(options: MainProcessPreflightOptions): PreflightResult {
   try {
-    const ready = initializeMainProcessPreflight(options)
+    const ready =
+      !serveUpdateHandoff.exitIfAppImagePostInstall() && initializeMainProcessPreflight(options)
     return typeof ready === 'boolean' ? ready : ready.catch(failMainProcessPreflight)
   } catch (error) {
     return failMainProcessPreflight(error)
@@ -173,9 +175,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
       install: async (runtimeId, options) =>
         (await loadUpdaterService()).installRemoteServerUpdate(runtimeId, options)
     },
-    state.isServeMode ? 'unsupported-headless-serve' : 'interactive',
-    true,
-    (input, init) => net.fetch(input, init)
+    state.isServeMode ? 'unsupported-headless-serve' : 'interactive'
   )
   patchPackagedProcessPath()
   // The synchronous seed covers early IPC; packaged login-shell hydration adds rc PATH later.
@@ -204,7 +204,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
     // Capture after overrides, before ready-time app naming can change userData on case-sensitive filesystems.
     initDataPath()
     void warnIfLayoutOwnerFlagMoved(getCanonicalUserDataPath())
-    startEventLoopDelayProbe('main', getCanonicalUserDataPath())
+    startEventLoopDelayProbe('main', getCanonicalUserDataPath(), process.env, readMainPowerContext)
     if (process.platform === 'win32') {
       void Promise.all([
         import('../antigravity/hook-service'),
@@ -282,7 +282,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
     installDevParentWatchdog(shouldCoupleToDevParent)
     installDevParentSignalQuit(shouldCoupleToDevParent)
     // #16761: supervised launches pin userData and must handle a disconnect before yielding.
-    installServeSupervisorDisconnectQuit(state.isServeMode)
+    serveUpdateHandoff.installServeSupervisorDisconnectQuit(state.isServeMode)
     // Use captured userData for the next-launch press-and-hold record.
     applyMacPressAndHoldDefaultAtStartup(getCanonicalUserDataPath())
     // Late app.getPath may change across restarts; persistence needs canonical userData.

@@ -1,3 +1,4 @@
+import type { NativeChatComposerFieldProps } from '../../native-chat-composer-field-props'
 import type { KeyboardEvent } from 'react'
 import type { NativeChatComposerInput } from './native-chat-composer-input'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
@@ -51,4 +52,15 @@ export function handleNativeChatSuggestionKey(
   }
   event.preventDefault()
   return true
+}
+
+export function nativeChatSuggestionCount(
+  autocomplete: NativeChatComposerFieldProps['autocomplete'],
+  mentionFiles: NativeChatComposerFieldProps['mentionFiles']
+): number {
+  return autocomplete.mode === 'slash'
+    ? autocomplete.items.length
+    : autocomplete.mode === 'mention'
+      ? mentionFiles.files.length
+      : 0
 }

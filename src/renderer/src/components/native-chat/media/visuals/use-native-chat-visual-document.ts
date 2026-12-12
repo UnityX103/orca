@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ORCA_EDITOR_FILE_SAVED_EVENT } from '@/components/editor/autosave/editor-autosave'
 import { editorSavedEventView } from '@/components/editor/save/commands/editor-saved-event-view'
 import { getRuntimeTargetForFileOwner } from '@/lib/files/access/file-owner-runtime-target'
 import { useAppStore } from '@/store'
 import type { AgentSessionVisualReadError } from '../../../../../../shared/rpc-contract/structured-agent-session/agent-session-visual-params'
+import { useRuntimeHostStatusSelector } from '@/store/slices/runtime-status/views/use-runtime-status-view'
+import type { RuntimeEnvironmentStatus } from '../../../../../../shared/remote-runtime/host-status/runtime-host-status'
 import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import {
   isRetryableNativeChatVisualFailure,
@@ -16,7 +18,11 @@ import {
 export type NativeChatVisualDocumentState =
   | { status: 'loading' }
   | { status: 'ready'; document: NativeChatVisualDocument }
-  | { status: 'unavailable'; reason: AgentSessionVisualReadError | 'unavailable' }
+  | {
+      status: 'unavailable'
+      retryable?: boolean
+      reason: AgentSessionVisualReadError | 'unavailable'
+    }
 
 /** Waits before each retry of a read that may yet succeed; bounded, then the failure shows. */
 export const NATIVE_CHAT_VISUAL_RETRY_DELAYS_MS = [1_500, 4_000, 10_000] as const
@@ -41,10 +47,13 @@ async function loadWithRetries(
   setState: (
     update: (shown: NativeChatVisualDocumentState) => NativeChatVisualDocumentState
   ) => void,
-  fresh: boolean
+  initialFresh: boolean
 ): Promise<void> {
   for (let retry = 0; ; retry += 1) {
-    const outcome = await readNativeChatVisual(identity, { fresh, signal })
+    const outcome = await readNativeChatVisual(identity, {
+      fresh: initialFresh || retry > 0,
+      signal
+    })
     if (signal.aborted) {
       return
     }
@@ -52,19 +61,34 @@ async function loadWithRetries(
       setState((shown) =>
         shown.status === 'ready' &&
         shown.document.revision === outcome.document.revision &&
-        shown.document.hasLocalImages === outcome.document.hasLocalImages
+        shown.document.hasLocalImages === outcome.document.hasLocalImages &&
+        shown.document.hasRetryableImageFailure === outcome.document.hasRetryableImageFailure
           ? shown
           : { status: 'ready', document: outcome.document }
       )
-      return
+      const delay = outcome.document.hasRetryableImageFailure
+        ? NATIVE_CHAT_VISUAL_RETRY_DELAYS_MS[retry]
+        : undefined
+      if (delay === undefined) {
+        return
+      }
+      if (!(await waitFor(delay, signal))) {
+        return
+      }
+      continue
     }
     const delay = NATIVE_CHAT_VISUAL_RETRY_DELAYS_MS[retry]
-    if (!isRetryableNativeChatVisualFailure(outcome.reason) || delay === undefined) {
+    const retryable = isRetryableNativeChatVisualFailure(outcome.reason)
+    if (!retryable || delay === undefined) {
       // Why keep a shown document on `unavailable`: losing contact says nothing about the file.
       setState((shown) =>
         shown.status === 'ready' && outcome.reason === 'unavailable'
           ? shown
-          : { status: 'unavailable', reason: outcome.reason }
+          : {
+              status: 'unavailable',
+              reason: outcome.reason,
+              retryable: outcome.reason === 'unavailable'
+            }
       )
       return
     }
@@ -72,6 +96,12 @@ async function loadWithRetries(
       return
     }
   }
+}
+
+function selectRemoteContactKey(entry: RuntimeEnvironmentStatus | undefined): string {
+  return entry?.snapshot?.verification === 'verified' && entry.snapshot.transport === 'ready'
+    ? `${entry.connectionGeneration ?? 0}:${entry.hostContactEpoch ?? 0}`
+    : ''
 }
 
 /** How many times the editor has saved the visual's file on the chat's own host. */
@@ -119,6 +149,31 @@ export function useNativeChatVisualDocument(
     identity.target,
     enabled && state.status === 'ready' ? state.document.path : null
   )
+  // Subscribe while loading or recovering from transport loss so reconnects mid-load are never missed,
+  // while settled visuals and permanent refusals drop the subscription.
+  const watchRemoteReconnect =
+    enabled &&
+    environmentId !== null &&
+    (state.status === 'loading' ||
+      (state.status === 'unavailable' && state.retryable === true) ||
+      (state.status === 'ready' && state.document.hasRetryableImageFailure === true))
+  const remoteContactKey = useRuntimeHostStatusSelector(
+    watchRemoteReconnect ? environmentId : null,
+    selectRemoteContactKey
+  )
+  const [reconnects, setReconnects] = useState(0)
+  const lastRemoteContactKeyRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!watchRemoteReconnect) {
+      lastRemoteContactKeyRef.current = null
+      return
+    }
+    const previous = lastRemoteContactKeyRef.current
+    lastRemoteContactKeyRef.current = remoteContactKey
+    if (previous !== null && remoteContactKey !== '' && remoteContactKey !== previous) {
+      setReconnects((count) => count + 1)
+    }
+  }, [watchRemoteReconnect, remoteContactKey])
 
   useEffect(() => {
     if (!enabled) {
@@ -131,9 +186,9 @@ export function useNativeChatVisualDocument(
       path
     }
     const abort = new AbortController()
-    void loadWithRetries(identityNow, abort.signal, setState, saves > 0)
+    void loadWithRetries(identityNow, abort.signal, setState, saves > 0 || reconnects > 0)
     return () => abort.abort()
-  }, [enabled, environmentId, file, path, sessionId, saves])
+  }, [enabled, environmentId, file, reconnects, sessionId, saves])
 
   return state
 }

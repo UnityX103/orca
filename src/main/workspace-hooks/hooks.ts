@@ -1,12 +1,16 @@
+import { classifyHookProcessResult, type HookProcessOutcome } from './hook-process-outcome'
 import { readFileSync, existsSync } from 'node:fs'
+import { wslBridgeOfflineDistroOfPath } from '../wsl/host-lifecycle/wsl-bridge-offline'
 import { access, open } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isENOENT } from '../filesystem/local-file-io/filesystem-path-containment'
 import { parseOrcaYaml } from '../../shared/workspace-setup/orca-yaml'
 import { MAX_ORCA_YAML_BYTES } from '../../shared/workspace-setup/orca-yaml-file-limit'
 import { resolveHookCommandSourcePolicy } from '../../shared/workspace-setup/hooks/hook-command-source-policy'
 import { getEffectiveHooksFromConfig } from './effective-hook-config'
 import { getHookRuntimeTarget, getHookWslContext } from './hook-runtime-target'
 import { getSetupEnvVars, type HookWorkspaceIdentity } from './setup-hook-env-vars'
+import { resolveHookCommand } from './windows-hook-command'
 import { applyHostHookOrcaCliEnv, wslHookOrcaCliEnv } from './hook-orca-cli-env'
 import { promptGuardShellEnv } from '../git/command-runner/git-environment/git-process-env'
 import { dropIncoherentCondaActivationEnv } from '../pty/shell-startup/conda-activation-env'
@@ -23,48 +27,19 @@ import {
   signalProcessTree
 } from '@orca/process-host/process-tree-termination'
 import { createOutputSink } from '@orca/process-host/bounded-output-sink'
+import { decodeWindowsShellOutput } from '../windows/windows-shell-output-decoding'
 
 const HOOK_TIMEOUT = 120_000
-
-type HookProcessOutcome = { success: boolean; output: string; exitCode?: number }
-
-/** Timed-out hooks cannot prove completion, even if their SIGTERM handler exits 0 (#19334). */
-function classifyHookProcessResult(
-  result: { code: number | null; stdout: string; stderr: string; timedOut: boolean },
-  context: { hookName: string; cwd: string; timeoutMs: number }
-): HookProcessOutcome {
-  const streams = `${result.stdout}\n${result.stderr}`
-  if (result.timedOut) {
-    const message = `Hook timed out after ${context.timeoutMs}ms.`
-    console.error(`[hooks] ${context.hookName} hook failed in ${context.cwd}:`, message)
-    return { success: false, output: `${streams}\n${message}`.trim() }
-  }
-  if (result.code !== 0) {
-    // A signaled exit has no code for the removal gate to verify.
-    const message =
-      result.code === null
-        ? 'Command was terminated without reporting an exit code.'
-        : `Command failed with exit code ${result.code}.`
-    console.error(`[hooks] ${context.hookName} hook failed in ${context.cwd}:`, message)
-    return {
-      success: false,
-      output: `${streams}\n${message}`.trim(),
-      ...(typeof result.code === 'number' ? { exitCode: result.code } : {})
-    }
-  }
-  console.log(`[hooks] ${context.hookName} hook completed in ${context.cwd}`)
-  return { success: true, output: streams.trim() }
-}
 
 const SIGTERM_GRACE_MS = 2_000
 
 /** Bound retained output without failing chatty hooks that otherwise succeed. */
 const HOOK_OUTPUT_LIMIT_BYTES = 10 * 1024 * 1024
 
+// cmd.exe writes its own messages in the OEM code page.
 function readSink(sink: ReturnType<typeof createOutputSink>): string {
-  return sink.truncated()
-    ? `${sink.text()}\n[output truncated at ${HOOK_OUTPUT_LIMIT_BYTES} bytes]`
-    : sink.text()
+  const text = decodeWindowsShellOutput(sink.buffer())
+  return sink.truncated() ? `${text}\n[output truncated at ${HOOK_OUTPUT_LIMIT_BYTES} bytes]` : text
 }
 
 function hookProcessError(
@@ -108,6 +83,10 @@ export function orcaYamlPath(repoPath: string): string {
 }
 
 export function loadHooks(repoPath: string): OrcaHooks | null {
+  // An offline bridge project's orca.yaml is reached only over 9P (slice 10): it has no hooks now.
+  if (wslBridgeOfflineDistroOfPath(repoPath)) {
+    return null
+  }
   const yamlPath = orcaYamlPath(repoPath)
   if (!existsSync(yamlPath)) {
     return null
@@ -121,24 +100,38 @@ export function loadHooks(repoPath: string): OrcaHooks | null {
   }
 }
 
-export async function loadHooksAsync(repoPath: string): Promise<OrcaHooks | null> {
-  const handle = await open(orcaYamlPath(repoPath), 'r').catch(() => null)
-  if (!handle) {
-    return null
+/** Single async read returning both presence and parsed hooks; only ENOENT means no file. */
+export async function readHooksFileAsync(
+  repoPath: string
+): Promise<{ exists: boolean; hooks: OrcaHooks | null }> {
+  if (wslBridgeOfflineDistroOfPath(repoPath)) {
+    return { exists: false, hooks: null }
   }
   try {
-    const stats = await handle.stat()
-    if (!stats.isFile() || stats.size > MAX_ORCA_YAML_BYTES) {
-      return null
+    const handle = await open(orcaYamlPath(repoPath), 'r')
+    try {
+      const stats = await handle.stat()
+      if (!stats.isFile() || stats.size > MAX_ORCA_YAML_BYTES) {
+        return { exists: true, hooks: null }
+      }
+      const buffer = Buffer.alloc(stats.size + 1)
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+      return {
+        exists: true,
+        hooks:
+          bytesRead === stats.size ? parseOrcaYaml(buffer.toString('utf8', 0, bytesRead)) : null
+      }
+    } finally {
+      await handle.close()
     }
-    const buffer = Buffer.alloc(stats.size + 1)
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
-    return bytesRead === stats.size ? parseOrcaYaml(buffer.toString('utf8', 0, bytesRead)) : null
-  } catch {
-    return null
-  } finally {
-    await handle.close()
+  } catch (error) {
+    return { exists: !isENOENT(error), hooks: null }
   }
+}
+
+/** `loadHooks` off the main thread's sync fs: a missing or unreadable file is no hooks either way. */
+export async function loadHooksAsync(repoPath: string): Promise<OrcaHooks | null> {
+  return (await readHooksFileAsync(repoPath)).hooks
 }
 
 export function hasHooksFile(repoPath: string): boolean {
@@ -149,8 +142,7 @@ export function getEffectiveHooks(
   repo: WorkspaceHookOwner,
   worktreePath?: string
 ): OrcaHooks | null {
-  const hooksRoot = worktreePath ?? repo.path
-  return getEffectiveHooksFromConfig(repo, loadHooks(hooksRoot))
+  return getEffectiveHooksFromConfig(repo, loadHooks(worktreePath ?? repo.path))
 }
 
 export async function getEffectiveHooksAsync(
@@ -160,35 +152,39 @@ export async function getEffectiveHooksAsync(
   return getEffectiveHooksFromConfig(repo, await loadHooksAsync(worktreePath ?? repo.path))
 }
 
+function resolveSetupCommandSource(
+  repo: WorkspaceHookOwner,
+  yamlHooks: OrcaHooks | null
+): { source: 'yaml' | 'local' | 'both'; command: string } | null {
+  const yamlSetup = yamlHooks?.scripts.setup?.trim()
+  const localSetup = repo.hookSettings?.scripts.setup?.trim()
+  const policy = resolveHookCommandSourcePolicy(repo.hookSettings?.commandSourcePolicy, {
+    hasLocalScript: Boolean(localSetup)
+  })
+  if (policy === 'local-only') {
+    return localSetup ? { source: 'local', command: localSetup } : null
+  }
+  if (policy === 'run-both' && yamlSetup && localSetup) {
+    return { source: 'both', command: `${yamlSetup}\n${localSetup}` }
+  }
+  return yamlSetup ? { source: 'yaml', command: yamlSetup } : null
+}
+
 export function getSetupCommandSource(
   repo: WorkspaceHookOwner,
   worktreePath?: string
 ): { source: 'yaml' | 'local' | 'both'; command: string } | null {
-  const hooksRoot = worktreePath ?? repo.path
-  const yamlHooks = loadHooks(hooksRoot)
-  const yamlSetup = yamlHooks?.scripts.setup?.trim()
-  const localSetup = repo.hookSettings?.scripts.setup?.trim()
-  const rawPolicy = repo.hookSettings?.commandSourcePolicy
-  const policy = resolveHookCommandSourcePolicy(rawPolicy, {
-    hasLocalScript: Boolean(localSetup)
-  })
-
-  if (policy === 'local-only') {
-    return localSetup ? { source: 'local', command: localSetup } : null
-  }
-
-  if (policy === 'run-both' && yamlSetup && localSetup) {
-    return { source: 'both', command: `${yamlSetup}\n${localSetup}` }
-  }
-
-  if (yamlSetup) {
-    return { source: 'yaml', command: yamlSetup }
-  }
-
-  return null
+  return resolveSetupCommandSource(repo, loadHooks(worktreePath ?? repo.path))
 }
 
-export function runHook(
+export async function getSetupCommandSourceAsync(
+  repo: WorkspaceHookOwner,
+  worktreePath?: string
+): Promise<{ source: 'yaml' | 'local' | 'both'; command: string } | null> {
+  return resolveSetupCommandSource(repo, await loadHooksAsync(worktreePath ?? repo.path))
+}
+
+export async function runHook(
   hookName: 'setup' | 'archive',
   cwd: string,
   repo: WorkspaceHookOwner,
@@ -204,11 +200,11 @@ export function runHook(
 ): Promise<{ success: boolean; output: string; exitCode?: number }> {
   const timeoutMs = options.timeoutMs ?? HOOK_TIMEOUT
   // A caller that already resolved the hooks passes them, so orca.yaml is read once.
-  const hooks = options.hooks ?? getEffectiveHooks(repo, hooksPath)
+  const hooks = options.hooks ?? (await getEffectiveHooksAsync(repo, hooksPath))
   const script = hooks?.scripts[hookName]
 
   if (!script) {
-    return Promise.resolve({ success: true, output: '' })
+    return { success: true, output: '' }
   }
 
   const runtimeTarget = getHookRuntimeTarget(projectRuntime)
@@ -254,8 +250,8 @@ export function runHook(
   Object.assign(shellHookEnv, getSetupEnvVars(repo, cwd, options.identity))
   dropIncoherentCondaActivationEnv(shellHookEnv)
 
-  return getHookShell().then(
-    (shell) =>
+  return Promise.all([getHookShell(), resolveHookCommand(script)]).then(
+    ([shell, hookCommand]) =>
       new Promise<HookProcessOutcome>((resolve) => {
         // Settle at the deadline even if the hook traps SIGTERM or keeps running (#19334).
         let settled = false
@@ -268,12 +264,14 @@ export function runHook(
           if (deadline) {
             clearTimeout(deadline)
           }
+          // A timed-out runner is being killed anyway; deleting it stops cmd before its next line.
+          void hookCommand.cleanup?.()
           resolve(result)
         }
         // exec ignores detached; spawn creates the process group needed for tree termination.
         let child: ReturnType<typeof spawn>
         try {
-          child = spawn(script, {
+          child = spawn(hookCommand.command, {
             cwd,
             shell,
             // Unattended hooks must suppress interactive Git prompts while retaining cached auth (#7652).
@@ -328,6 +326,8 @@ export function runHook(
             }, SIGTERM_GRACE_MS).unref?.()
           }, timeoutMs)
         }
-      })
+      }),
+    // Writing the runner failed; runHook still reports a failed hook rather than rejecting.
+    (error: unknown) => hookSpawnFailure(error, { hookName, cwd })
   )
 }

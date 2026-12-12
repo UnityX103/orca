@@ -14,17 +14,22 @@ import {
 import {
   abortStagedUploadRequests,
   adjustTrackedPath,
+  clearRestoredNativeChatPaths,
   hasTrackedStagedPath,
-  resolveRestoredRemoteClientFiles,
-  restoredDraftPaths
+  moveRestoredNativeChatPaths,
+  resolveRestoredRemoteClientFiles
 } from './native-chat-staged-upload-queue'
 
-export { noteRestoredNativeChatDraft } from './native-chat-staged-upload-queue'
+export {
+  addRestoredNativeChatDraftImages,
+  hasRestoredNativeChatDraftPaths,
+  noteRestoredNativeChatDraft,
+  noteRestoredNativeChatHeldImages
+} from './native-chat-staged-upload-queue'
 
-export type NativeChatStagedInput = {
-  text: string
-  attachments?: readonly { path: string; connectionId?: string | null }[]
-}
+import type { NativeChatStagedInput } from './native-chat-staged-input'
+
+const UNRECONCILED = Symbol('unreconciled')
 
 type StagedFiles = {
   scope: string
@@ -32,7 +37,7 @@ type StagedFiles = {
   draftPaths: Set<string>
   heldInputs: Set<Set<string>>
   leases: Set<Set<string>>
-  draft?: NativeChatComposerDraft
+  draft: NativeChatComposerDraft | typeof UNRECONCILED | undefined
   referenceText?: string
   textReferences: Set<string>
   movedTo?: StagedFiles
@@ -68,6 +73,7 @@ export function stageNativeChatDraftFile(scope: string, path: string, inDraft = 
       draftPaths: new Set(),
       heldInputs: new Set(),
       leases: new Set(),
+      draft: UNRECONCILED,
       textReferences: new Set(),
       uploads: new Map(),
       activeRequests: new Map()
@@ -76,6 +82,7 @@ export function stageNativeChatDraftFile(scope: string, path: string, inDraft = 
   }
   adjustTrackedPath(files.paths, path, true)
   if (inDraft) {
+    files.draft = UNRECONCILED
     files.draftPaths.add(path)
   }
 }
@@ -84,13 +91,7 @@ export function moveNativeChatStagedFiles(from: string, to: string): void {
   if (from === to) {
     return
   }
-  const restored = restoredDraftPaths.get(from)
-  if (restored) {
-    const dest = restoredDraftPaths.get(to) ?? new Set<string>()
-    restored.forEach((p) => dest.add(p))
-    restoredDraftPaths.set(to, dest)
-    restoredDraftPaths.delete(from)
-  }
+  moveRestoredNativeChatPaths(from, to)
   const files = staged.get(from)
   if (!files) {
     return
@@ -125,7 +126,7 @@ export function moveNativeChatStagedFiles(from: string, to: string): void {
   files.scope = to
   staged.set(to, files)
   staged.delete(from)
-  files.draft = undefined
+  files.draft = UNRECONCILED
 }
 
 function pruneFiles(files: StagedFiles): void {
@@ -153,6 +154,7 @@ export function reconcileNativeChatStagedDraft(
   files.draft = draft
   if (
     previous &&
+    previous !== UNRECONCILED &&
     draft &&
     previous.text === draft.text &&
     previous.images === draft.images &&
@@ -219,7 +221,7 @@ function releaseFiles(files: StagedFiles, paths: string[]): void {
 }
 
 export function releaseNativeChatStagedFiles(scope: string): void {
-  restoredDraftPaths.delete(scope)
+  clearRestoredNativeChatPaths(scope)
   const files = staged.get(scope)
   if (files) {
     releaseFiles(files, [...files.paths])
@@ -281,7 +283,7 @@ export function captureNativeChatStagedInput(scope: string, input?: NativeChatSt
       const existing = await resolveRestoredRemoteClientFiles(
         files ? currentFiles(files).scope : scope,
         input,
-        combined,
+        files ? currentFiles(files).paths : new Set<string>(),
         session.worktreeId
       )
       if (released || controls?.signal?.aborted) {

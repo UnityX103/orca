@@ -69,7 +69,21 @@ export function registerFilesystemWriteHandlers(
         store,
         [args.filePath, filePath],
         args.expectedInstanceId,
-        () => writeLocalTextFileWithDiskPrecondition(filePath, args.content, args.diskPrecondition)
+        async () => {
+          let saved: ((saved: string) => void) | null | undefined
+          const result = await writeLocalTextFileWithDiskPrecondition(
+            filePath,
+            args.content,
+            args.diskPrecondition,
+            async (path) => {
+              saved = await context.beforeEditorSave?.(path)
+            }
+          )
+          if (result.ok) {
+            saved?.(args.content)
+          }
+          return result
+        }
       )
     }
   )
