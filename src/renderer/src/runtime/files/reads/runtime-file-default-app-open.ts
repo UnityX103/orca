@@ -1,4 +1,6 @@
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { showDownloadedFileToast } from '@/lib/files/download/downloaded-file-toast'
 import { basename } from '@/lib/path'
 import { RuntimeRpcCallError } from '../../rpc/calls/runtime-rpc-result'
 import type { RuntimeFileDownloadResult, RuntimeFileReadArgs } from '../runtime-file-client-types'
@@ -54,6 +56,10 @@ export async function openRuntimeFileWithDefaultApp(
     return window.api.shell.openFilePath(source.filePath, LOCAL_EXECUTION_HOST_ID)
   }
   if (download.canceled) {
+    return true
+  }
+  if (isWebClientLocation()) {
+    showDownloadedFileToast(download.destinationPath)
     return true
   }
   return window.api.shell.openFilePath(download.destinationPath, LOCAL_EXECUTION_HOST_ID)

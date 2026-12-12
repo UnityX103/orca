@@ -11,6 +11,7 @@ import {
 } from '@/lib/workspace/tabs/terminal-tab-owner-activation'
 import { readStructuredChatTabName } from '@/runtime/native-chat/naming/structured-chat-tab-name'
 import { getEditorDisplayLabel } from '@/components/editor/panel/header/editor-labels'
+import { ownWorkspaceEntries } from '@/lib/workspace/ownership/own-workspace-entries'
 import { getBrowserTabLabel } from '../../tab-bar/browser-tabs/browser-tab-label'
 
 export function findWorkspaceTabById(
@@ -29,7 +30,7 @@ export function findWorkspaceTabById(
       return activeMatch
     }
   }
-  for (const [worktreeId, tabs] of Object.entries(state.unifiedTabsByWorktree)) {
+  for (const [worktreeId, tabs] of ownWorkspaceEntries(state.unifiedTabsByWorktree)) {
     if (worktreeId === activeWorktreeId) {
       continue
     }

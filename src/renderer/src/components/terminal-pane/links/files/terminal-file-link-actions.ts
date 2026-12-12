@@ -139,19 +139,25 @@ export function buildFileLinkActions(
                   openWithSystemDefault: true
                 })
             }
-          : {
-              label: t(
-                'auto.components.terminal.pane.TerminalLinkActionPopover.downloadOpenWithDefaultApp',
-                'Download & open with default app'
-              ),
-              // Why the open flow, not a direct download: a path the host disowns may be on this computer.
-              run: () =>
-                openDetectedFilePath(filePath, line, column, {
-                  ...deps,
-                  openWithSystemDefault: true
-                })
-            }
-  // Why: a paired web client has no local disk to save into.
+          : isPairedWebClientWindow()
+            ? {
+                label: t('auto.components.right.sidebar.FileExplorerRow.c2112579f6', 'Download'),
+                run: () =>
+                  openDetectedFilePath(filePath, line, column, { ...deps, downloadOnly: true })
+              }
+            : {
+                label: t(
+                  'auto.components.terminal.pane.TerminalLinkActionPopover.downloadOpenWithDefaultApp',
+                  'Download & open with default app'
+                ),
+                // Why the open flow, not a direct download: a path the host disowns may be on this computer.
+                run: () =>
+                  openDetectedFilePath(filePath, line, column, {
+                    ...deps,
+                    openWithSystemDefault: true
+                  })
+              }
+  // Paired web already exposes Download as its alternate row above; desktop keeps both.
   const downloadRow =
     systemDefaultRow && !canOpenWithSystemDefault && !isPairedWebClientWindow()
       ? {

@@ -22,12 +22,8 @@ export function shouldShowRemoteDownloadAction(
   connectionId?: string | null,
   runtimeDownloadContext?: RuntimeFileOperationArgs | null
 ): boolean {
-  // Native save dialogs require desktop; no host serves a recursive folder transfer.
-  return (
-    !node.isDirectory &&
-    Boolean(connectionId || runtimeDownloadContext) &&
-    (globalThis as { __ORCA_WEB_CLIENT__?: boolean }).__ORCA_WEB_CLIENT__ !== true
-  )
+  // No host serves a recursive folder transfer; single files download on both desktop and paired web.
+  return !node.isDirectory && Boolean(connectionId || runtimeDownloadContext)
 }
 
 export function shouldShowCopyFileAction(

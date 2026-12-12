@@ -10,7 +10,6 @@ import {
 import { showDownloadedFileToast } from '@/lib/files/download/downloaded-file-toast'
 import { getRelativePathInsideWorktree } from '@/runtime/files/runtime-file-routing'
 import { hostStreamsGrantedFiles } from '@/runtime/files/grants/runtime-terminal-artifact-grant'
-import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
 import type {
   RuntimeFileOperationArgs,
   RuntimeFileReadArgs
@@ -76,8 +75,6 @@ export async function downloadAndOpenRemoteTerminalFile(
   const { target, worktreeId } = fileContext
   if (grant) {
     if (
-      // Why: a paired web client has no local file to stream into.
-      isPairedWebClientWindow() ||
       target.kind !== 'environment' ||
       !worktreeId ||
       !(await hostStreamsGrantedFiles(target.environmentId))

@@ -30,11 +30,8 @@ export function BinaryFileDefaultAppButton({
   const t = useTranslate()
   const [pending, setPending] = useState(false)
   const [openFailed, setOpenFailed] = useState(false)
-  // Why: a paired web client has no OS app to hand the file to.
-  if (isPairedWebClientWindow()) {
-    return null
-  }
-  const local = isClientLocalRuntimeFile(source)
+  const webClient = isPairedWebClientWindow()
+  const local = !webClient && isClientLocalRuntimeFile(source)
   const open = async (): Promise<void> => {
     setPending(true)
     setOpenFailed(false)
@@ -58,9 +55,14 @@ export function BinaryFileDefaultAppButton({
   return (
     <div className="flex flex-col items-center gap-2">
       <Button variant="outline" size="sm" disabled={pending} onClick={() => void open()}>
-        {local
-          ? t('auto.components.editor.BinaryFileDefaultAppButton.open', 'Open with default app')
-          : t('auto.components.editor.BinaryFileDefaultAppButton.downloadOpen', 'Download & open')}
+        {webClient
+          ? t('auto.components.right.sidebar.FileExplorerRow.c2112579f6', 'Download')
+          : local
+            ? t('auto.components.editor.BinaryFileDefaultAppButton.open', 'Open with default app')
+            : t(
+                'auto.components.editor.BinaryFileDefaultAppButton.downloadOpen',
+                'Download & open'
+              )}
       </Button>
       {openFailed && (
         <p className="text-xs text-muted-foreground" role="alert">
