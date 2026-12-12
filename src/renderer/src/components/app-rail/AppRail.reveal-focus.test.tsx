@@ -55,13 +55,13 @@ async function settle(): Promise<void> {
   })
 }
 
-it('shows Reveal current then Workspace board above the account button only on Workspaces', () => {
+it('shows Reveal current above the account button only on Workspaces', () => {
   renderRail()
   const reveal = item('revealCurrent')
   expect(reveal).not.toBeNull()
   expect(reveal?.parentElement).toBe(item('account')?.parentElement)
-  expect(reveal?.nextElementSibling).toBe(item('workspaceBoard'))
-  expect(item('workspaceBoard')?.nextElementSibling).toBe(item('account'))
+  expect(item('workspaceBoard')).toBeNull()
+  expect(reveal?.nextElementSibling).toBe(item('account'))
   act(() => useAppStore.setState({ activeView: 'tasks' }))
   expect(item('revealCurrent')).toBeNull()
   expect(item('workspaceBoard')).toBeNull()

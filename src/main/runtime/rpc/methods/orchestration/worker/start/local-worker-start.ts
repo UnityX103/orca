@@ -62,6 +62,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
     params,
     createsWorktree,
     existingWorktree,
+    reopensTerminal: args.followUp?.reopensTerminal,
     targetLabel,
     runtime,
     resolveTarget: async () =>
@@ -94,6 +95,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
     creationTarget,
     chat,
     requireChat: Boolean(personWorktree),
+    reopensTerminal: args.followUp?.reopensTerminal,
     resolvedLaunch
   })
   let { mode } = preflight

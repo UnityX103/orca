@@ -130,6 +130,7 @@
   System::Call "shell32::SHChangeNotify(i,i,i,i) (0x08000000, 0x1000, 0, 0)"
   !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "installed"
   System::Call 'kernel32::SetEnvironmentVariableW(w "ORCA_SORCA_DEFERRED_UNINSTALL_DIRECTORY", p 0)'
+  !insertmacro ORCA_REMOVE_INSTALL_LOCK
 !macroend
 
 ; Relocated hosts escape $INSTDIR’s process/file sweep, surviving updates but requiring real-uninstall cleanup.

@@ -127,7 +127,8 @@ export function buildDispatchPreamble(params: PreambleParams): string {
     : `The coordinator cannot see this ${surface}. Reach it with the \`${cli} orchestration\` commands
 below: ask, report a blocker, and finish with one worker_done; it needs no progress mail unless
 the task asks. An unthreaded status to your own coordinator is recorded passively and does not wake it when sent without --item.
-Use task-update --note for progress. ${AGENT_MAIL_ANSWER_RULE}`
+Use task-update --note for progress. ${AGENT_MAIL_ANSWER_RULE}
+If your work is waiting on CI or a review, send worker_done now and say what is still pending.`
   const coordinatorCommands = params.personInitiated
     ? ''
     : `  # Ask the coordinator, then end your turn; Orca wakes you with the answer.

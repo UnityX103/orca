@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isEditableTarget } from '@/lib/text-input/focus/editable-target'
+import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { useAppStore } from '@/store'
 import { isWorkspaceBoardAvailable } from '../../../../../../shared/settings/workspace-board-availability'
 import { setWorkspaceBoardOpenState } from './workspace-board-open-state'
@@ -142,7 +143,7 @@ export function useWorkspaceBoardPanel(): WorkspaceBoardPanelState {
     }
 
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') {
+      if (event.key !== 'Escape' || isImeOwnedKeyboardEvent(event)) {
         return
       }
       if (workspaceBoardMenuOpen) {

@@ -1,4 +1,5 @@
 import { CodexTurnOrdinals } from './codex-turn-ordinals'
+import { writeMcpAppRow } from '../../../native-chat/mcp-apps/mcp-app-row-write'
 import type { AgentJournalItemIdentity } from '../../../../shared/agent-session/journal/agent-session-journal-identity'
 import { codexJournalItem } from '../items/codex-structured-item-translation'
 import {
@@ -29,8 +30,8 @@ import {
   MAX_CODEX_IDENTITY_ENTRIES
 } from './codex-structured-journal-limits'
 import {
-  appendCodexJournalItem,
   appendCodexLifecycleItem,
+  appendCodexTranslatedItem,
   publishCodexLifecycle
 } from './codex-structured-journal-sink'
 import { readCodexJournalString } from './codex-structured-journal-translation-values'
@@ -66,6 +67,7 @@ export class CodexJournalItems {
       | 'now'
       | 'historyImport'
       | 'dispatchEchoes'
+      | 'mcpApps'
     > & { attributionFor: CodexRowAttribution },
     private readonly activeTurn: (threadId: string) => string | null,
     private readonly suppress: (threadId: string, turnId: string) => void,
@@ -166,15 +168,26 @@ export class CodexJournalItems {
       ...this.deps.attributionFor(event.threadId, turnId),
       ...(startedAt === undefined ? {} : { observedAt: startedAt })
     }
-    const admission = appendCodexJournalItem(
+    const admission = appendCodexTranslatedItem(
       this.deps.sink,
+      event.method,
       identity,
-      translated.body,
-      attribution,
-      event.method === 'item/completed'
+      translated,
+      attribution
     )
     if (!admission.accepted) {
       return { handled: true, admission }
+    }
+    const body = translated.body
+    // Live non-message rows are keyed by item id alone: each write claims the row from an earlier
+    // turn's call whose app is still being captured.
+    if (source === 'live' && identity.provider === 'orca') {
+      this.deps.mcpApps?.observe(event.threadId, turnId, item, (mcpApp) => {
+        if (body?.kind === 'tool-call') {
+          const options = this.deps.attributionFor(event.threadId, turnId)
+          writeMcpAppRow(this.deps.sink, identity, { ...body, mcpApp }, options)
+        }
+      })
     }
     if (event.method === 'item/completed') {
       citation?.commit(identity, attribution)

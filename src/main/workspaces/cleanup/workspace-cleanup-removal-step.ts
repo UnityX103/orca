@@ -1,3 +1,4 @@
+import { sameSelectedCheckout } from './workspace-cleanup-checkout-identity'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
 import { getEffectiveHooksAsync } from '../../workspace-hooks/hooks'
@@ -22,7 +23,11 @@ import {
   readPairedFolderChildren,
   type PairedFolderChildren
 } from './workspace-cleanup-paired-folder-children'
-import { readWorkspaceCleanupTerminalActivity } from './workspace-cleanup-terminal-activity'
+import {
+  readWorkspaceCleanupTerminalActivity,
+  TERMINAL_ACTIVITY_BLOCKER
+} from './workspace-cleanup-terminal-activity'
+import { evaluateWithCleanupBlocker } from './workspace-cleanup-host-evidence'
 import { keptRunOutcome } from './workspace-cleanup-run-summary'
 import {
   createBotUsageLimitHoldChecker,
@@ -61,14 +66,10 @@ async function decideWorkspaceCleanup(
     workspace.ref.worktreeId,
     workspace.paneAgentStates
   )
-  if (terminals !== 'idle') {
+  const terminalBlocker = TERMINAL_ACTIVITY_BLOCKER[terminals]
+  if (terminalBlocker) {
     // Probed only for a would-remove verdict; the evaluator still owns the cause and its priority.
-    const blocker = terminals === 'running' ? 'running-terminal' : 'terminal-liveness-unknown'
-    return evaluateWorkspaceCleanup(
-      { ...workspace.input, blockers: [...workspace.input.blockers, blocker] },
-      workspace.policy,
-      now
-    )
+    return evaluateWithCleanupBlocker(workspace.input, terminalBlocker, workspace.policy, now)
   }
   // Cold usage-limit reads run ONLY after every cheaper blocker and live terminal check passed.
   if (usageLimitChecker) {
@@ -78,9 +79,9 @@ async function decideWorkspaceCleanup(
       repo: workspace.repo
     })
     if (waitOutcome !== 'none') {
-      const blocker = waitOutcome === 'waiting' ? 'bot-work-active' : 'bot-storage-unverified'
-      return evaluateWorkspaceCleanup(
-        { ...workspace.input, blockers: [...workspace.input.blockers, blocker] },
+      return evaluateWithCleanupBlocker(
+        workspace.input,
+        waitOutcome === 'waiting' ? 'bot-work-active' : 'bot-storage-unverified',
         workspace.policy,
         now
       )
@@ -155,16 +156,6 @@ export type CleanupRemovalTarget<TRef> = {
   reason: NonNullable<WorkspaceCleanupRunRow['reason']>
 }
 
-function sameSelectedCheckout(
-  selected: WorkspaceCleanupWorkspace,
-  fresh: WorkspaceCleanupWorkspace
-): boolean {
-  return (
-    selected.ref.worktreeInstanceId === fresh.ref.worktreeInstanceId &&
-    (!selected.input.git.missingCheckout || fresh.input.git.missingCheckout === true)
-  )
-}
-
 type FolderRecheckResult =
   | { kind: 'failed'; error: string }
   | {
@@ -185,6 +176,7 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
   removals: readonly CleanupRemovalTarget<TRef>[]
   now: () => number
   readAutomationIndex?: () => BotAutomationIndex
+  expectedBranches?: Readonly<Record<string, string>>
   signal?: AbortSignal
 }): Promise<
   { ref: TRef; reason: NonNullable<WorkspaceCleanupRunRow['reason']>; outcome: RemovalOutcome }[]
@@ -253,6 +245,12 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
           const allGoing =
             fresh.length > 0 &&
             evaluations.every((entry) => entry.action !== 'keep') &&
+            (!args.expectedBranches ||
+              fresh.every(
+                (candidate) =>
+                  !(candidate.ref.worktreeId in args.expectedBranches!) ||
+                  candidate.ref.branch === args.expectedBranches![candidate.ref.worktreeId]
+              )) &&
             selected.every((original) => {
               const entry = byId.get(original.ref.worktreeId)
               return (
@@ -296,6 +294,7 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
         workspace: entry.workspace,
         recheck: entry.evaluation,
         readAutomationIndex,
+        now: args.now,
         signal
       })
       if (folderKey && outcome.outcome !== 'removed' && outcome.outcome !== 'archived') {

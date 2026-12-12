@@ -1,6 +1,6 @@
 import { resolveTerminalTitlePolicyAgentType } from '../../../../shared/agent-status/title/terminal-title-agent-type'
 import { isAntigravityIdleComposerBody } from '../../../../shared/terminal/input/antigravity-composer'
-import { hasAntigravityPermissionDialog } from './antigravity-permission-prompt'
+import { hasAntigravityInteractiveDialog } from './antigravity-permission-prompt'
 import type { RuledScreen } from './screen-input-veto'
 
 // Why String.raw: the orcad bundle must stay ASCII, and oxfmt unescapes \uXXXX in regex literals.
@@ -100,7 +100,7 @@ function findAnnouncementLineInRows(rows: readonly string[]): number {
     const top = rules[pair - 1]
     const bottom = rules[pair]
     const innerRows = bottom - top - 1
-    // Idle composer has `>` or `> <mode> mode: ... (shift+tab to cycle)` (up to 5 wrapped rows at 20 cols).
+    // Idle composer has `>` or the mode placeholder: up to 5 wrapped rows at 20 cols, or one `...`-ellipsized row.
     if (innerRows < 1 || !COMPOSER_CARET_RE.test(rows[top + 1])) {
       continue
     }
@@ -266,12 +266,12 @@ export function hasAntigravityFeedbackSurvey(lines: readonly string[]): boolean 
   return rows.toReversed().join('').replace(/\s+/g, '').toLowerCase().includes(FEEDBACK_SURVEY_TEXT)
 }
 
-/** Screen-level input veto for Antigravity: blocks settling during sign-in, banners, surveys, or permission prompts. */
+/** Screen-level input veto for Antigravity: blocks settling during sign-in, banners, surveys, or interactive prompts. */
 export function isAntigravityScreenInputVeto(screen: RuledScreen): boolean {
   return (
     isAntigravitySigningInScreen(screen.lines) ||
     hasAntigravityAnnouncementBanner(screen.lines) ||
     hasAntigravityFeedbackSurvey(screen.lines) ||
-    hasAntigravityPermissionDialog(screen.lines)
+    hasAntigravityInteractiveDialog(screen.lines)
   )
 }

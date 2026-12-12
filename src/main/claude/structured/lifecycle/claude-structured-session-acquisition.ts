@@ -7,7 +7,7 @@ import { claudeFrameSendFacts } from '../turns/claude-command-lifecycle'
 import { claudeSessionStateEndsTurn } from '../turns/claude-session-state-turn-over'
 import { settleClaudeTurnEndWaiters } from '../turns/claude-request-end-wait'
 import * as proof from '../startup/claude-structured-init-proof'
-import { structuredStreamJsonAccountEnv } from '../launch/claude-config-dir-pin'
+import { withClaudeConfigDirEnv } from '../launch/claude-config-dir-pin'
 import { claudeProcessIdentity } from './claude-structured-owner-identity'
 import { ClaudePromptRegistry } from '../permissions/claude-prompt-registry'
 import { adoptClaudeStructuredSpawnOptions } from '../launch/claude-structured-spawn-options'
@@ -132,7 +132,6 @@ export async function acquireClaudeSession({
     const observedAt =
       startsTurn || message.type === 'result' ? { observedAt: deps.now?.() ?? Date.now() } : {}
     const requestedAt = turnOrigin?.requestedAt
-    const sendFacts = claudeFrameSendFacts(liveSession, message, startsTurn)
     replay.withClaudeReplaySettlements(
       liveSession,
       settlements,
@@ -158,7 +157,7 @@ export async function acquireClaudeSession({
             ...(requestedAt === null || requestedAt === undefined ? {} : { requestedAt }),
             ...(turnOrigin?.clientMessageId ? { clientMessageId: turnOrigin.clientMessageId } : {}),
             ...(turnOrigin?.initialTurnId ? { initialTurnId: turnOrigin.initialTurnId } : {}),
-            ...sendFacts,
+            ...claudeFrameSendFacts(liveSession, message, startsTurn),
             ...observedAt
           })
           // Final snapshots and the turn settlement must reach the journal before its leaf can move.
@@ -195,7 +194,10 @@ export async function acquireClaudeSession({
           options: launch.options,
           cwd: launch.cwd,
           ...(deps.definition ? { agent: deps.definition.agent } : {}),
-          env: structuredStreamJsonAccountEnv(launch, deps.definition?.agent),
+          env: deps.definition?.agent
+            ? launch.env
+            : withClaudeConfigDirEnv(launch.env, launch.claudeConfigDir),
+          ...(launch.beforeSpawn ? { beforeSpawn: launch.beforeSpawn } : {}),
           ...(launch.envToDelete ? { envToDelete: launch.envToDelete } : {})
         },
         {

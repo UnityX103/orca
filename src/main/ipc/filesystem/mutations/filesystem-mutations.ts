@@ -11,6 +11,10 @@ import {
   resolveLocalRequestPath
 } from '../access/local-file-access-resolution'
 import type { LocalFileAccess } from '../../../../shared/file-access/local-file-access'
+import {
+  FileWriteRefusedError,
+  type LocalFileRenameResult
+} from '../../../../shared/file-write/file-write-disk-precondition'
 import { SshHostNotServedError } from '../../../providers/ssh-host-not-served-error'
 import { resolveLocalDroppedPathsForAgent } from './dropped-path-resolution'
 import type { SshMutationExpectation } from '../../../../shared/remote-runtime/ssh/ssh-types'
@@ -107,7 +111,7 @@ export function registerFilesystemMutationHandlers(
         connectionId?: string
         access?: LocalFileAccess
       } & FilesystemMutationExpectation
-    ): Promise<void> => {
+    ): Promise<LocalFileRenameResult> => {
       assertSshMutationExpectation(
         args.connectionId,
         args.expectedSshTargetId,
@@ -124,12 +128,19 @@ export function registerFilesystemMutationHandlers(
         args.access,
         store
       )
-      await withLocalRecycleFileAction(
-        store,
-        [args.oldPath, args.newPath, from, to],
-        args.expectedInstanceId,
-        () => renameLocalPathSerializedByDestination(from, to)
-      )
+      try {
+        await withLocalRecycleFileAction(
+          store,
+          [args.oldPath, args.newPath, from, to],
+          args.expectedInstanceId,
+          () => renameLocalPathSerializedByDestination(from, to)
+        )
+      } catch (error) {
+        if (error instanceof FileWriteRefusedError) {
+          return { ok: false, message: error.message }
+        }
+        throw error
+      }
     }
   )
 

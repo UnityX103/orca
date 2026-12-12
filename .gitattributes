@@ -85,3 +85,6 @@
 **/__snapshots__/*.snap text eol=lf
 # Generated, minified bundles (config/scripts/build-plugin-declarative-runtime.mjs).
 /resources/plugins/declarative/orca-test*.mjs linguist-generated=true -diff
+# Raw terminal captures and unified patch context retain their source whitespace.
+/src/main/runtime/__fixtures__/claude-2-1-316-default-unlabelled-*.txt -text -whitespace
+/config/patches/xterm-src/*.src.patch -whitespace

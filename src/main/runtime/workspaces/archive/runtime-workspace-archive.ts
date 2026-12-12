@@ -14,7 +14,7 @@ import { findPendingWorktreeRemovalConflict } from '../../../workspaces/removal/
 import { withProjectWorktreeCreate } from '../../../workspaces/creation/worktree-create-in-flight'
 import {
   getExplicitWorktreeIdSelector,
-  type RuntimeWorktreeRemovalTarget
+  type RemoveManagedWorktreeOptions
 } from '../catalog/runtime-worktree-selection'
 import { createdWorktreeLifecycleIdentity } from '../lifecycle/worktree-lifecycle-event'
 import { RuntimeNestedWorktreeRemoval } from '../removal/runtime-nested-worktree-removal'
@@ -60,11 +60,10 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
   /** Delete the checkout through the normal removal refusals, keeping the branch and every workspace record. */
   async archiveManagedWorktree(
     worktreeSelector: string,
-    options: {
-      hostId?: string
-      expectedInstanceId?: string
-      resolvedTarget?: RuntimeWorktreeRemovalTarget
-    } = {}
+    options: Pick<
+      RemoveManagedWorktreeOptions,
+      'expectedInstanceId' | 'hostId' | 'resolvedTarget' | 'beforePtyStop'
+    > = {}
   ): Promise<ArchiveManagedWorktreeResult> {
     const store = this.requireStore()
     const requiredHostId = parseExecutionHostId(options.hostId)?.id
@@ -92,7 +91,8 @@ export abstract class RuntimeWorkspaceArchive extends RuntimeNestedWorktreeRemov
           waitForBackgroundRemoval: true,
           expectedInstanceId: options.expectedInstanceId,
           resolvedTarget: target,
-          ...(options.hostId ? { hostId: options.hostId } : {})
+          ...(options.hostId ? { hostId: options.hostId } : {}),
+          beforePtyStop: options.beforePtyStop
         })
         if (removal.replacementCheckoutAtPath) {
           keptOutcome = true
