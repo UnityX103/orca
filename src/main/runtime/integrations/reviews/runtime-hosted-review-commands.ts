@@ -7,11 +7,9 @@ import type {
   GitHubPRRefreshReason,
   PRSnapshotReply
 } from '../../../../shared/github/pull-requests/refresh/pull-request-refresh-types'
-import type { Repo } from '../../../../shared/repository/repo-types'
 import type { CnbWriteResult } from '../../../../shared/cnb/cnb-tasks'
 import type { CnbHostedReviewMutationInput } from '../../../../shared/rpc-contract/source-control/hosted-review-params'
 import { mutateCnbHostedReview } from '../../../cnb/hosted-review-mutation'
-import type { HostPROutcomeRecorder } from '../../../github/pull-requests/refresh/host-pr-cache-backfill'
 import type { DeviceScope } from '../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { getRepoSlug, getRepoUpstream } from '../../../github/client/fetch/repo-slug-upstream'
 import {
@@ -32,10 +30,12 @@ import {
   type HostedReviewCreationEligibility,
   type HostedReviewCreationEligibilityArgs,
   type HostedReviewForBranchReply,
+  type HostedReviewProvider,
   hostedReviewForBranchReply
 } from '../../../../shared/source-control/hosted-review/hosted-review-contracts'
 import type { GitAdmissionTier } from '../../../../shared/rpc-contract/source-control/git-admission-tier-params'
 
+import { detectHostedReviewProvider } from '../../../source-control/forge-provider-detection'
 import { readHostedReviewForBranch } from '../../../source-control/hosted-review'
 import { getStoredRepoExecutionHostId } from '../../../workspaces/execution-host/repo-execution-host'
 import { hostedReviewSshConnectionId } from '../../../source-control/hosted-review-execution-host'
@@ -43,22 +43,13 @@ import {
   createHostedReview,
   getHostedReviewCreationEligibility
 } from '../../../source-control/hosted-review-creation'
-import type { HostedReviewExecutionOptions } from '../../../source-control/hosted-review-git-options'
 import { createStackedHostedReview } from '../../../source-control/stacked-hosted-review-creation'
 import { guardWslUncPathAccess } from '../../../wsl/filesystem/wsl-unc-access-gate'
 
-type HostedReviewTargetArgs = { repoSelector: string; worktreeSelector?: string }
-
-type RuntimeHostedReviewCommandsDeps = {
-  resolveRepo: (selector: string) => Promise<Repo>
-  resolveTarget: (args: HostedReviewTargetArgs) => Promise<{ repo: Repo; repoPath: string }>
-  getExecutionOptions: (
-    repo: Repo,
-    admissionTier?: GitAdmissionTier
-  ) => HostedReviewExecutionOptions | undefined
-  recordCreated: (repoId: string, number: number, url: string) => void
-  recordPROutcome?: HostPROutcomeRecorder
-}
+import type {
+  HostedReviewTargetArgs,
+  RuntimeHostedReviewCommandsDeps
+} from './runtime-hosted-review-command-dependencies'
 
 export class RuntimeHostedReviewCommands {
   constructor(private readonly deps: RuntimeHostedReviewCommandsDeps) {}
@@ -169,6 +160,22 @@ export class RuntimeHostedReviewCommands {
       )
     }
     return recordOutcome(await runHostedPRRead(candidate, prepared))
+  }
+
+  async detectHostedReviewProvider(repoSelector: string): Promise<HostedReviewProvider> {
+    const repo = await this.deps.resolveRepo(repoSelector)
+    const executionOptions = this.deps.getExecutionOptions(repo)
+    // Mobile probes on mount; do not wake a stopped WSL distro just to detect the forge.
+    return guardWslUncPathAccess(
+      repo.path,
+      () =>
+        detectHostedReviewProvider({
+          repoPath: repo.path,
+          executionHostId: getStoredRepoExecutionHostId(repo),
+          ...executionOptions
+        }),
+      { wslDistro: executionOptions?.localGitExecOptions?.wslDistro }
+    )
   }
 
   async getHostedReviewForBranch(args: {

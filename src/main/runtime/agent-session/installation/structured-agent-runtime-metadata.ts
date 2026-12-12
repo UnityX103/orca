@@ -1,7 +1,7 @@
 import { BOBOT_STRUCTURED_RUNTIME_METADATA } from '../../../bobot/bobot-structured-runtime'
 import { bobotModelCatalogDiscovery } from '../../../bobot/bobot-model-catalog'
 import { agentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
-import { applyStructuredAgentWorkspaceTrust } from '../../../agent-launch/trust/agent-workspace-trust-spawn'
+import { applyStructuredChatWorkspaceTrust } from '../../../agent-launch/trust/agent-workspace-trust-spawn'
 import { ACP_LAUNCH_SPECS } from '../../../acp/launch/acp-launch-registry'
 import type { AcpLaunchSpec } from '../../../acp/launch/acp-launch-contract'
 import { acpStructuredAgentDefinition } from '../../../acp/session/acp-structured-agent-definitions'
@@ -84,13 +84,22 @@ function cliChatProgram(agent: 'claude' | 'codex' | 'bobot'): StructuredAgentCha
 export const BOBOT_CHAT_PROGRAM = cliChatProgram('bobot')
 
 function acpMetadata(spec: AcpLaunchSpec): StructuredAgentRuntimeMetadata {
-  const { minimumVersions } = spec
+  const { minimumVersions, sharedToolProcess } = spec
   return {
     ...(spec.hostBackend?.followsSelectionBeforeFirstTurn
       ? { followsSelectionBeforeFirstTurn: true as const }
       : {}),
     definition: acpStructuredAgentDefinition(spec),
     chatProgram: acpChatProgram(spec),
+    ...(sharedToolProcess
+      ? {
+          chatToolIdentityGap: async (accountHome, agentVersion) =>
+            sharedToolProcess.sessionEnvGap({
+              env: spec.account.environment(accountHome, {}),
+              ...(agentVersion ? { agentVersion } : {})
+            })
+        }
+      : {}),
     supportsLocation: (location) => supportsAcpStructuredLocation(spec, location),
     ...(minimumVersions
       ? {
@@ -158,10 +167,10 @@ async function resolveCodexAccountHomePath(
       purpose === 'launch' ? services.prepareCodexLaunchHome : services.readCodexLaunchHome
   })
   if (purpose === 'launch' && workspacePath) {
-    await applyStructuredAgentWorkspaceTrust({
-      preset: 'codex',
+    await applyStructuredChatWorkspaceTrust('codex', {
       workspacePath: await workspacePath(),
       launchEnv,
+      wslDistro: null,
       codexHome,
       settings: services.workspaceTrustSettings(),
       repoDecision: services.workspaceTrustRepoDecision(location)

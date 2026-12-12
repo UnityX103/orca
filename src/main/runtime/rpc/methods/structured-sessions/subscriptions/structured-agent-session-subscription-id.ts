@@ -32,3 +32,17 @@ export function structuredAgentSessionTurnCompletionSubscriptionId(ctx: RpcConte
 export function structuredAgentSessionAvailabilitySubscriptionId(ctx: RpcContext): string {
   return withFrameId(ctx, `${SUBSCRIPTION_PREFIX}.availability:${ctx.connectionId ?? 'local'}`)
 }
+
+export function cleanupStructuredSessionSubscription(
+  ctx: RpcContext,
+  sessionId: string,
+  subscriptionId?: string | null
+): void {
+  const base = structuredAgentSessionSubscriptionBase(ctx, sessionId)
+  if (subscriptionId) {
+    ctx.runtime.cleanupSubscription(`${base}:${subscriptionId}`)
+  } else {
+    ctx.runtime.cleanupSubscription(base)
+    ctx.runtime.cleanupSubscriptionsByPrefix(`${base}:`)
+  }
+}

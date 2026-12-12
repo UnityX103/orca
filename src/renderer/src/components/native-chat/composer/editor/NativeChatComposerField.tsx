@@ -18,6 +18,7 @@ import { useLatestHandler } from '@/lib/use-latest-handler'
 import type { NativeChatComposerFieldProps } from '../../native-chat-composer-field-props'
 import { imeComposedSegment } from '@/lib/text-input/ime/ime-composed-segment'
 import {
+  nativeChatSuggestionCount,
   handleNativeChatSuggestionKey,
   insertNativeChatPromptSuggestion
 } from './native-chat-prompt-suggestion-accept'
@@ -26,9 +27,8 @@ import { useNativeChatComposerStash } from '../stash/use-native-chat-composer-st
 import { useNativeChatDockJoinedCard } from '../../pane/dock/native-chat-dock-joined-card'
 
 function noop(): void {}
-const NEVER_COMPOSING = (): boolean => false
 
-export type { NativeChatComposerFieldProps } from '../../native-chat-composer-field-props'
+export type { NativeChatComposerFieldProps }
 
 export function NativeChatComposerField({
   editSession,
@@ -104,12 +104,7 @@ export function NativeChatComposerField({
   const saveReason = editSession && sendButtonDisabled ? editSession.saveBlockedReason : undefined
   const draftNotSaved = useNativeChatComposerDraftUnsaved(draftScopeKey)
   const glowing = useNativeChatComposerGlow(draftScopeKey)
-  const optionCount =
-    autocomplete.mode === 'slash'
-      ? autocomplete.items.length
-      : autocomplete.mode === 'mention'
-        ? mentionFiles.files.length
-        : 0
+  const optionCount = nativeChatSuggestionCount(autocomplete, mentionFiles)
   // Value the IME started from, and whether a programmatic clear was dropped on top of it.
   const compositionBaseRef = useRef('')
   const imageRow = useMemo(() => imageAttachments.map(({ id }) => id), [imageAttachments])
@@ -224,13 +219,12 @@ export function NativeChatComposerField({
     enabled: !launchPrompt && !stashPending && !editSession,
     draftScopeKey,
     draft,
-    ...(stashFallbackWorkspaceId ? { fallbackWorkspaceId: stashFallbackWorkspaceId } : {}),
+    fallbackWorkspaceId: stashFallbackWorkspaceId,
     disabled,
     pastedTextSaving: stashPastedTextSaving ?? false,
     focusComposer,
-    isComposing: stashIsComposing ?? NEVER_COMPOSING
+    isComposing: stashIsComposing
   })
-  const stashControl = stash ?? ownedStash
   // A launch prompt sits in a popover, so it takes the app's surface instead of the chat's.
   const launch = launchPrompt !== undefined
   // A queued-message edit sits inside its queue row, so it skips the dock's strip, gutter and column.
@@ -295,7 +289,10 @@ export function NativeChatComposerField({
           >
             <NativeChatReplyStrip scopeKey={draftScopeKey} agent={agent} onDone={focusComposer} />
             {imageAttachments.length > 0 ? (
-              <div className="mb-2 flex flex-wrap gap-2 px-1 pt-1.5">
+              <div
+                data-native-chat-composer-attachments=""
+                className="mb-2 flex flex-wrap gap-2 px-1 pt-1.5"
+              >
                 {imageAttachments.map((attachment, index) => (
                   <NativeChatImageAttachmentPreview
                     key={attachment.id}
@@ -355,6 +352,13 @@ export function NativeChatComposerField({
                   launch
                     ? 'min-h-7 max-h-[calc(6lh+0.5rem)] text-foreground placeholder:text-muted-foreground [&_p.is-editor-empty:only-child]:before:!h-auto [&_p.is-editor-empty:only-child]:before:w-full [&_p.is-editor-empty:only-child]:before:mr-[-100%]'
                     : 'max-h-[calc(8lh+0.5rem)] text-chat-foreground-strong placeholder:text-chat-foreground-faint [[data-native-chat-dock-fit~=composer]_[data-native-chat-dock]:has([data-native-chat-question-card])_&]:max-h-[calc(3lh+0.5rem)]',
+                  // Under its own row of images, the message box gives up lines before the
+                  // transcript does, keeping 72 px: its height is its text up to that cap, so a
+                  // short message stays short. A queued edit keeps its own height.
+                  !launch &&
+                    !editSession &&
+                    imageAttachments.length > 0 &&
+                    '[[data-native-chat-dock-fit~=composer]_[data-native-chat-dock]:not(:has([data-native-chat-question-card]))_&]:max-h-[max(4.5rem,calc(3lh+0.5rem))]',
                   // A room's own hint is a reminder, not a status, so it reads paler than faint text.
                   showsIdleHint && '[&_p.is-editor-empty:only-child]:before:!text-chat-hint',
                   !launch &&
@@ -416,7 +420,7 @@ export function NativeChatComposerField({
                 focusComposer={focusComposer}
                 onExitGoalMode={goalMode?.active ? exitGoalMode : undefined}
                 launchPrompt={launch}
-                stash={stashControl}
+                stash={stash ?? ownedStash}
                 stashDisabled={disabled}
                 {...(agent ? { agent } : {})}
               />

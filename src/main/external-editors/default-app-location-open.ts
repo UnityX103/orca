@@ -1,7 +1,8 @@
 import { runProcess } from '@orca/process-host'
-import { app, shell } from 'electron'
+import { app } from 'electron'
 import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { openPathWithSystemDefault } from '../system-default-open-path'
 import { formatFileLinkLocation } from '../../shared/file-links/file-link-location'
 import {
   isRuntimeFileOpenPosition,
@@ -59,5 +60,5 @@ export async function openPathInDefaultApp(
   ) {
     return ''
   }
-  return shell.openPath(filePath)
+  return openPathWithSystemDefault(filePath)
 }
