@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import type { DeviceAccessPolicy } from '../../../../shared/remote-runtime/pairing/device-access-policy'
 
 export type PairedMobileDevice = {
   deviceId: string
@@ -9,6 +10,7 @@ export type PairedMobileDevice = {
   usesLegacyEncryption?: boolean
   // Paired by an app from before single-use pairing codes.
   olderPairingMethod?: true
+  accessPolicy?: DeviceAccessPolicy
 }
 
 type PairedMobileDevicesSnapshot = {

@@ -3,7 +3,10 @@ import {
   allowsMobilePushDelivery,
   mobilePushAlertContent
 } from '../../../shared/notifications/mobile-push-alert'
-import type { MobileNotificationEvent } from './notifications/runtime-mobile-notification-controller'
+import type {
+  MobileNotificationDispatchEvent,
+  MobileNotificationEvent
+} from './notifications/runtime-mobile-notification-controller'
 import {
   PushBurstSlots,
   pushBurstHolder,
@@ -47,6 +50,8 @@ type PushDispatcherOptions = {
   scheduleRetry?: (run: () => void, delayMs: number) => void
   coverage?: ExecutionHostPushCoverage
   onRegistrationsDropped?: () => void
+  /** Optional per-device visibility and notification filter evaluated before gateway delivery. */
+  allowsDeviceEvent?: (deviceId: string, event: MobileNotificationDispatchEvent) => boolean
 }
 
 export type PushCoverageRequest = NotificationPushCoverageRequest
@@ -64,10 +69,14 @@ export class PushDispatcher {
   private readonly scheduleRetry: (run: () => void, delayMs: number) => void
   private readonly coverage: ExecutionHostPushCoverage | undefined
   private readonly onRegistrationsDropped: (() => void) | undefined
+  private readonly allowsDeviceEvent:
+    | ((deviceId: string, event: MobileNotificationDispatchEvent) => boolean)
+    | undefined
 
   constructor(options: PushDispatcherOptions) {
     this.coverage = options.coverage
     this.onRegistrationsDropped = options.onRegistrationsDropped
+    this.allowsDeviceEvent = options.allowsDeviceEvent
     this.client = options.client
     this.registry = options.registry
     this.deliveryMode = options.deliveryMode ?? 'full'
@@ -93,13 +102,17 @@ export class PushDispatcher {
       return
     }
     const executionHost = event.type === 'notification' ? event.executionHost : undefined
-    const tokenDigests = executionHost
-      ? livePushTargets(this.registry.listDevices(), Date.now()).flatMap(({ registration }) =>
-          registration.tokenDigest && allowsMobilePushDelivery(registration.filter, event)
-            ? [registration.tokenDigest]
-            : []
-        )
-      : []
+    const tokenDigests =
+      event.type === 'notification' && executionHost
+        ? livePushTargets(this.registry.listDevices(), Date.now()).flatMap(
+            ({ deviceId, registration }) =>
+              registration.tokenDigest &&
+              allowsMobilePushDelivery(registration.filter, event) &&
+              (this.allowsDeviceEvent?.(deviceId, event) ?? true)
+                ? [registration.tokenDigest]
+                : []
+          )
+        : []
     if (!this.coverage || event.type !== 'notification' || !executionHost || !tokenDigests.length) {
       this.send(event, NO_COVERAGE)
       return
@@ -199,6 +212,7 @@ export class PushDispatcher {
       const { deviceId, registration } = target
       if (
         !allowsMobilePushDelivery(registration.filter, event) ||
+        !(this.allowsDeviceEvent?.(deviceId, event) ?? true) ||
         (registration.tokenDigest !== undefined && covered.has(registration.tokenDigest))
       ) {
         return []

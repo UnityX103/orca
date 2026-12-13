@@ -4,6 +4,7 @@ import type { MobileRelayStatusDetail } from '../../../shared/remote-runtime/rel
 import type { MobilePairingConnectionMode } from '../../../shared/remote-runtime/pairing/mobile-pairing-connection-mode'
 import type { RuntimePairingReach } from '../../../shared/remote-runtime/pairing/runtime-pairing-reach'
 import type { MobileRelayMintFailure } from '../../../shared/remote-runtime/relay/mobile-relay-mint-failure'
+import type { DeviceAccessPolicy } from '../../../shared/remote-runtime/pairing/device-access-policy'
 import type { PreloadApi } from '../../api-types'
 
 export const mobileApi = {
@@ -67,6 +68,7 @@ export const mobileApi = {
       lastSeenAt: number
       usesLegacyEncryption?: boolean
       olderPairingMethod?: true
+      accessPolicy?: DeviceAccessPolicy
     }[]
   }> => ipcRenderer.invoke('mobile:listDevices'),
 
@@ -77,6 +79,11 @@ export const mobileApi = {
 
   revokeRuntimeAccess: (args: { deviceId: string }): Promise<{ revoked: boolean }> =>
     ipcRenderer.invoke('mobile:revokeRuntimeAccess', args),
+
+  setDeviceAccessPolicy: (args: {
+    deviceId: string
+    accessPolicy: DeviceAccessPolicy | null
+  }): Promise<{ updated: boolean }> => ipcRenderer.invoke('mobile:setDeviceAccessPolicy', args),
 
   getRelayStatus: (): Promise<MobileRelayStatusDetail> =>
     ipcRenderer.invoke('mobile:getRelayStatus'),

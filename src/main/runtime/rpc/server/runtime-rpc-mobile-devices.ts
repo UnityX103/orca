@@ -23,6 +23,10 @@ import type {
   PairingRevokeDeviceResult
 } from '../../../../shared/remote-runtime/pairing/pairing-device-admin-contract'
 import { RuntimeRpcRequestAdmission } from './runtime-rpc-request-admission'
+import {
+  collectAffectedPolicyDeviceIds,
+  type DeviceAccessPolicy
+} from '../../../../shared/remote-runtime/pairing/device-access-policy'
 import { droppedDelegatedPhones, mayMintDelegatedDevices } from './pairing/delegated-mobile-devices'
 import { hostsRuntimeChildren } from './pairing/wsl-orcad-runtime-children'
 import { settleRemovedPairedClient } from '../../orchestration/federation/client-asks/client-ask-queue'
@@ -102,6 +106,16 @@ export class RuntimeRpcMobileDevices extends RuntimeRpcRequestAdmission {
   revokeRuntimeAccess(deviceId: string): boolean {
     const device = this.deviceRegistry?.getDevice(deviceId)
     return device?.scope === 'runtime' && this.revokeDevicesNow([device])
+  }
+
+  setDeviceAccessPolicy(deviceId: string, policy: DeviceAccessPolicy | null | undefined): boolean {
+    if (!this.deviceRegistry?.setAccessPolicy(deviceId, policy)) {
+      return false
+    }
+    // Reconnect this device and any forked/ephemeral children so streams and catalogs re-read under the new policy.
+    const affected = collectAffectedPolicyDeviceIds(deviceId, this.deviceRegistry.listDevices())
+    affected.forEach((targetId) => this.mobileSocketWiring?.terminateDeviceConnections(targetId))
+    return true
   }
 
   private revokeDevicesNow(roots: readonly DeviceEntry[]): boolean {

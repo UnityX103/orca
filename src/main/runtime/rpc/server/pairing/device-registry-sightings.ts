@@ -1,6 +1,11 @@
 import { withDeviceSighting, type DeviceSightingFraming } from './device-sighting'
 import { DeviceRegistryStore } from './device-registry-store'
-import type { DeviceEntry } from './device-entry'
+import { withAccessPolicy, type DeviceEntry } from './device-entry'
+import {
+  normalizeDeviceAccessPolicy,
+  resolveEffectiveDeviceAccessPolicy,
+  type DeviceAccessPolicy
+} from '../../../../../shared/remote-runtime/pairing/device-access-policy'
 import type { DeviceScope } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import type { MobilePairingConnectionMode } from '../../../../../shared/remote-runtime/pairing/mobile-pairing-connection-mode'
 import {
@@ -147,6 +152,21 @@ export class DeviceRegistrySightings extends DeviceRegistryStore {
         this.scheduleLastSeenFlush(FIRST_SIGHTING_RETRY_MS)
       }
     }
+  }
+
+  getEffectiveAccessPolicy(deviceId: string | undefined): DeviceAccessPolicy | undefined {
+    this.adoptExternalEdits()
+    return resolveEffectiveDeviceAccessPolicy(deviceId, this.devices)
+  }
+
+  setAccessPolicy(deviceId: string, policy: DeviceAccessPolicy | null | undefined): boolean {
+    this.adoptExternalEdits({ fresh: true })
+    const normalized = normalizeDeviceAccessPolicy(policy)
+    const updated = this.replaceRow(deviceId, (device) => withAccessPolicy(device, normalized))
+    if (updated) {
+      this.publishPairedDevicesChange(this.devices)
+    }
+    return updated
   }
 }
 

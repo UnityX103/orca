@@ -20,6 +20,7 @@ import {
 } from '../runtime/rpc/server/pairing/network/pairing-network-interfaces'
 import type { OrcaRuntimeRpcServer } from '../runtime/rpc/server/runtime-rpc'
 import type { MobileRelayStatusDetail } from '../../shared/remote-runtime/relay/mobile-relay-status'
+import type { DeviceAccessPolicy } from '../../shared/remote-runtime/pairing/device-access-policy'
 import {
   encodeMobilePairingQr,
   type MobilePairingQrResult
@@ -47,7 +48,8 @@ function toRuntimeAccessGrant(
     createdAt: device.pairedAt,
     lastSeenAt: device.lastSeenAt > 0 ? device.lastSeenAt : null,
     usesLegacyEncryption: usesLegacyE2EE(device),
-    ...(usesOlderPairingMethod(device, devices) ? { olderPairingMethod: true as const } : {})
+    ...(usesOlderPairingMethod(device, devices) ? { olderPairingMethod: true as const } : {}),
+    ...(device.accessPolicy ? { accessPolicy: device.accessPolicy } : {})
   }
 }
 
@@ -176,7 +178,8 @@ export function registerMobileHandlers(
           pairedAt: d.pairedAt,
           lastSeenAt: d.lastSeenAt,
           usesLegacyEncryption: usesLegacyE2EE(d),
-          ...(usesOlderPairingMethod(d, all) ? { olderPairingMethod: true as const } : {})
+          ...(usesOlderPairingMethod(d, all) ? { olderPairingMethod: true as const } : {}),
+          ...(d.accessPolicy ? { accessPolicy: d.accessPolicy } : {})
         }))
     }
   })
@@ -228,6 +231,14 @@ export function registerMobileHandlers(
     }
     return { revoked }
   })
+
+  ipc.handle(
+    'mobile:setDeviceAccessPolicy',
+    (_event, args: { deviceId: string; accessPolicy: DeviceAccessPolicy | null }) => {
+      const updated = rpcServer.setDeviceAccessPolicy(args.deviceId, args.accessPolicy)
+      return { updated }
+    }
+  )
 
   ipc.handle('mobile:getWindowsFirewallStatus', (_event, args?: { address?: string }) => {
     const port = getWebSocketPort(rpcServer.getWebSocketEndpoint())

@@ -2,6 +2,7 @@ import type { DeviceScope } from '../../../../../shared/remote-runtime/session-g
 import type { RelayDeviceBinding } from '../../../mobile-cloud-relay/pairing/relay-revoke-outbox'
 import type { DeviceEntry, DeviceOrcaAccount } from './device-entry'
 import { parseMobilePushRegistration } from '../../../../../shared/notifications/mobile-push-contract'
+import { parseDeviceAccessPolicy } from '../../../../../shared/remote-runtime/pairing/device-access-policy'
 import { isDevicePublicKeyB64 } from '../../../../../shared/remote-runtime/pairing/device-key-proof'
 import { isExchangeDeviceToken } from '../../../../../shared/remote-runtime/pairing/ticket-exchange-contract'
 import { RUNTIME_DEVICE_GRANTS, type RuntimeDeviceGrant } from '../../callers/rpc-method-permission'
@@ -100,6 +101,7 @@ export function normalizeLoadedDeviceRow(device: unknown): DeviceEntry | null {
         : 'network',
     // Bad push metadata must not fail registry load and strand all devices.
     pushRegistration: parseMobilePushRegistration(device.pushRegistration),
+    accessPolicy: parseDeviceAccessPolicy(device.accessPolicy),
     hasRegisteredOwnPush: device.hasRegisteredOwnPush === true ? true : undefined,
     parentDeviceId: typeof device.parentDeviceId === 'string' ? device.parentDeviceId : undefined,
     delegatedBrowser: device.delegatedBrowser === true ? true : undefined,

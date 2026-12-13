@@ -1,3 +1,5 @@
+import type { DeviceAccessPolicy } from '../pairing/device-access-policy'
+
 export type RuntimeAccessGrant = {
   deviceId: string
   name: string
@@ -7,4 +9,5 @@ export type RuntimeAccessGrant = {
   usesLegacyEncryption?: boolean
   // Signed in with the link but never swapped it for its own credential (an older Orca).
   olderPairingMethod?: true
+  accessPolicy?: DeviceAccessPolicy
 }

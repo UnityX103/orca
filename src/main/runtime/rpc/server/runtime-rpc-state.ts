@@ -184,7 +184,12 @@ export class RuntimeRpcState {
     this.runtime = runtime
     const registeredMethods = methods ?? EAGER_RPC_METHODS
     const lazyGroups = methods ? [] : DEFAULT_LAZY_RPC_METHOD_GROUPS
-    this.dispatcher = new RpcDispatcher({ runtime, methods: registeredMethods, lazyGroups })
+    this.dispatcher = new RpcDispatcher({
+      runtime,
+      methods: registeredMethods,
+      lazyGroups,
+      resolveDeviceAccessPolicy: (id) => this.deviceRegistry?.getEffectiveAccessPolicy(id)
+    })
     // By declaration, so every subscription, current or future, is classified the same way.
     this.streamingMethods = new Set([
       ...eraseRpcMethods(registeredMethods)
@@ -210,13 +215,11 @@ export class RuntimeRpcState {
     this.agentWaitLongPollCap = AGENT_WAIT_LONG_POLL_CAP
     this.metadataOwnershipPollMs = metadataOwnershipPollMs
     // Derive reservation from any caller-selected cap; do not make it independently configurable.
-    this.askLongPollCap = Math.max(1, Math.floor(longPollCap * ASK_LONG_POLL_SHARE))
-    this.browserHostLongPollCap = Math.max(
-      1,
-      Math.floor(longPollCap * BROWSER_HOST_LONG_POLL_SHARE)
-    )
+    const shareCap = (share: number): number => Math.max(1, Math.floor(longPollCap * share))
+    this.askLongPollCap = shareCap(ASK_LONG_POLL_SHARE)
+    this.browserHostLongPollCap = shareCap(BROWSER_HOST_LONG_POLL_SHARE)
     this.browserHostLongPollCapPerDevice = Math.max(1, Math.floor(this.browserHostLongPollCap / 2))
-    this.specializedLongPollCap = Math.max(1, Math.floor(longPollCap * SPECIALIZED_LONG_POLL_SHARE))
+    this.specializedLongPollCap = shareCap(SPECIALIZED_LONG_POLL_SHARE)
     this.relayRevokeOutbox = new RelayRevokeOutbox(userDataPath)
     this.pushUnregisterOutbox = new PushUnregisterOutbox(userDataPath)
     this.phoneCredentialOutbox = new BotSharePhoneCredentialOutbox(
@@ -287,14 +290,10 @@ export class RuntimeRpcState {
     let id = 'unknown'
     try {
       const parsed: unknown = JSON.parse(rawMessage)
-      if (
-        typeof parsed === 'object' &&
-        parsed !== null &&
-        'id' in parsed &&
-        typeof parsed.id === 'string' &&
-        parsed.id.length > 0
-      ) {
-        id = parsed.id
+      const parsedId =
+        typeof parsed === 'object' && parsed !== null && 'id' in parsed ? parsed.id : null
+      if (typeof parsedId === 'string' && parsedId.length > 0) {
+        id = parsedId
       }
     } catch {}
     if (this.candidateFenced) {

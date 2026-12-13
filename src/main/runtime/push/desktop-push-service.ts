@@ -25,6 +25,7 @@ import {
   type MobilePushDeliveryMode
 } from './mobile-push-delivery-policy'
 import type { PushUnregisterOutbox } from './push-unregister-outbox'
+import { createDeviceNotificationAllowance } from '../rpc/device-visibility/device-visibility-scope'
 
 const OUTBOX_RETRY_BASE_MS = 30_000
 const OUTBOX_RETRY_MAX_MS = 10 * 60_000
@@ -79,7 +80,11 @@ export class DesktopPushService {
       registry,
       deliveryMode: this.deliveryMode,
       coverage: options.coverage,
-      onRegistrationsDropped: () => this.badgeSync.noteRegistrationsChanged()
+      onRegistrationsDropped: () => this.badgeSync.noteRegistrationsChanged(),
+      allowsDeviceEvent: createDeviceNotificationAllowance(
+        (id) => this.registry.getEffectiveAccessPolicy(id),
+        this.runtime
+      )
     })
     this.registerThrottle = options.registerThrottle ?? new PushRegisterThrottle()
     this.scheduleRetry =

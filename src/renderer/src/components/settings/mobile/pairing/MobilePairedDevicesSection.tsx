@@ -1,8 +1,13 @@
-import { Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { SlidersHorizontal, Trash2 } from 'lucide-react'
 import { Button } from '../../../ui/button'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
-import type { PairedMobileDevice } from '../../../mobile/paired-mobile-devices'
+import {
+  refreshPairedMobileDevices,
+  type PairedMobileDevice
+} from '../../../mobile/paired-mobile-devices'
 import { LegacyEncryptionNotice } from '../../legacy-encryption-notice'
+import { DeviceAccessPolicyBadge, DeviceAccessPolicyDialog } from './DeviceAccessPolicyDialog'
 
 type MobilePairedDevicesSectionProps = {
   devices: readonly PairedMobileDevice[]
@@ -17,6 +22,7 @@ export function MobilePairedDevicesSection({
 }: MobilePairedDevicesSectionProps): React.JSX.Element {
   const t = useTranslate()
   const intlLocale = useIntlLocale()
+  const [editingDevice, setEditingDevice] = useState<PairedMobileDevice | null>(null)
   return (
     <div>
       <h3 className="mb-2 text-sm font-medium">
@@ -44,6 +50,7 @@ export function MobilePairedDevicesSection({
                   {t('auto.components.settings.MobilePane.254a6d09e4', 'Paired')}
                   {new Date(device.pairedAt).toLocaleDateString(intlLocale)}
                 </div>
+                <DeviceAccessPolicyBadge policy={device.accessPolicy} />
                 {device.usesLegacyEncryption ? (
                   <LegacyEncryptionNotice
                     message={t(
@@ -60,17 +67,41 @@ export function MobilePairedDevicesSection({
                   </div>
                 ) : null}
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onRevokeDevice(device.deviceId)}
-                className="text-destructive hover:text-destructive"
-                aria-label={t('auto.components.mobile.MobileHero.34f878d04f', 'Revoke {{value0}}', {
-                  value0: device.name
-                })}
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
+              <div className="flex items-center gap-1">
+                {window.api.mobile.setDeviceAccessPolicy ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setEditingDevice(device)}
+                    aria-label={t(
+                      'auto.components.settings.DeviceAccessPolicy.configureDeviceAria',
+                      'Configure visibility and notifications for {{name}}',
+                      { name: device.name }
+                    )}
+                    title={t(
+                      'auto.components.settings.DeviceAccessPolicy.configureDeviceTitle',
+                      'Visibility and notification filters'
+                    )}
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                  </Button>
+                ) : null}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onRevokeDevice(device.deviceId)}
+                  className="text-destructive hover:text-destructive"
+                  aria-label={t(
+                    'auto.components.mobile.MobileHero.34f878d04f',
+                    'Revoke {{value0}}',
+                    {
+                      value0: device.name
+                    }
+                  )}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
             </div>
           ))}
         </div>
@@ -83,6 +114,22 @@ export function MobilePairedDevicesSection({
           )}
         </p>
       )}
+      {editingDevice ? (
+        <DeviceAccessPolicyDialog
+          open
+          deviceId={editingDevice.deviceId}
+          deviceName={editingDevice.name}
+          initialPolicy={editingDevice.accessPolicy}
+          onOpenChange={(open) => {
+            if (!open) {
+              setEditingDevice(null)
+            }
+          }}
+          onSaved={() => {
+            void refreshPairedMobileDevices({ force: true }).catch(() => {})
+          }}
+        />
+      ) : null}
     </div>
   )
 }

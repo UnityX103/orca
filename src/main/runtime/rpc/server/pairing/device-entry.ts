@@ -1,6 +1,7 @@
 import type { DeviceScope } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import type { MobilePairingConnectionMode } from '../../../../../shared/remote-runtime/pairing/mobile-pairing-connection-mode'
 import type { MobilePushRegistration } from '../../../../../shared/notifications/mobile-push-contract'
+import type { DeviceAccessPolicy } from '../../../../../shared/remote-runtime/pairing/device-access-policy'
 import type { RuntimePairingReach } from '../../../../../shared/remote-runtime/pairing/runtime-pairing-reach'
 import type { RelayDeviceBinding } from '../../../mobile-cloud-relay/pairing/relay-revoke-outbox'
 import type { RuntimeDeviceGrant } from '../../callers/rpc-method-permission'
@@ -35,6 +36,8 @@ export type DeviceEntry = {
   pairingReach?: RuntimePairingReach
   // Persist push across desktop restart; older registries have none.
   pushRegistration?: MobilePushRegistration
+  // Per-device visibility restriction and notification filter configured by host owner.
+  accessPolicy?: DeviceAccessPolicy
   // True once a forked mobile row stored its own push registration; stops repeated opt-outs from clearing a distinct-token anchor.
   hasRegisteredOwnPush?: true
   // Relayed phones lose access with their parent desktop grant.
@@ -253,4 +256,12 @@ export function withPushRegistration(
         ...(device.forkedFrom !== undefined ? { hasRegisteredOwnPush: true as const } : {})
       }
     : rest
+}
+
+export function withAccessPolicy(
+  device: DeviceEntry,
+  policy: DeviceAccessPolicy | undefined
+): DeviceEntry {
+  const { accessPolicy: _dropped, ...rest } = device
+  return policy ? { ...rest, accessPolicy: policy } : rest
 }

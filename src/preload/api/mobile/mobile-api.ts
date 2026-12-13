@@ -4,6 +4,7 @@ import type { MobilePairingConnectionMode } from '../../../shared/remote-runtime
 import type { RuntimePairingReach } from '../../../shared/remote-runtime/pairing/runtime-pairing-reach'
 import type { MobileRelayMintFailure } from '../../../shared/remote-runtime/relay/mobile-relay-mint-failure'
 import type { RuntimeAccessGrant } from '../../../shared/remote-runtime/host-catalog/runtime-access-grants'
+import type { DeviceAccessPolicy } from '../../../shared/remote-runtime/pairing/device-access-policy'
 
 export type MobileApi = {
   listNetworkInterfaces: () => Promise<{
@@ -78,6 +79,7 @@ export type MobileApi = {
       lastSeenAt: number
       usesLegacyEncryption?: boolean
       olderPairingMethod?: true
+      accessPolicy?: DeviceAccessPolicy
     }[]
   }>
   revokeDevice: (args: {
@@ -87,6 +89,10 @@ export type MobileApi = {
   revokeRuntimeAccess: (args: {
     deviceId: string
   }) => Promise<{ revoked: boolean; alreadyRevoked?: boolean }>
+  setDeviceAccessPolicy?: (args: {
+    deviceId: string
+    accessPolicy: DeviceAccessPolicy | null
+  }) => Promise<{ updated: boolean }>
   getRelayStatus: () => Promise<MobileRelayStatusDetail>
   onRelayStatusChanged: (callback: (detail: MobileRelayStatusDetail) => void) => () => void
   /** Fires when a paired phone or runtime grant changes so open lists can refetch. */

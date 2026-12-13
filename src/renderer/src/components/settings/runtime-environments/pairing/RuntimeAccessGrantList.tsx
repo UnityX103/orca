@@ -1,11 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, SlidersHorizontal } from 'lucide-react'
 import type { RuntimeAccessGrant } from '../../../../../../shared/remote-runtime/host-catalog/runtime-access-grants'
 import { Button } from '../../../ui/button'
 import { cn } from '@/lib/class-names'
 import { getIntlLocale, translate } from '@/i18n/i18n'
 import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
 import { LegacyEncryptionNotice } from '../../legacy-encryption-notice'
+import {
+  DeviceAccessPolicyBadge,
+  DeviceAccessPolicyDialog
+} from '../../mobile/pairing/DeviceAccessPolicyDialog'
 
 function formatAccessTimestamp(timestamp: number, intlLocale: string = getIntlLocale()): string {
   return new Intl.DateTimeFormat(intlLocale, {
@@ -116,6 +120,7 @@ export function RuntimeAccessGrantList({
 }: RuntimeAccessGrantListProps): React.JSX.Element {
   const t = useTranslate()
   const intlLocale = useIntlLocale()
+  const [editingGrant, setEditingGrant] = useState<RuntimeAccessGrant | null>(null)
   return (
     <div className={className}>
       <div className="mb-2 flex items-center justify-between gap-3">
@@ -172,6 +177,7 @@ export function RuntimeAccessGrantList({
                           'Not used yet'
                         )}
                   </div>
+                  <DeviceAccessPolicyBadge policy={grant.accessPolicy} />
                   {grant.usesLegacyEncryption ? (
                     <LegacyEncryptionNotice
                       message={t(
@@ -188,21 +194,42 @@ export function RuntimeAccessGrantList({
                     </div>
                   ) : null}
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => onRevoke(grant)}
-                  disabled={isRevoking}
-                  aria-label={t(
-                    'auto.components.settings.RuntimeAccessGrantList.6f6d5188ed',
-                    'Revoke {{value0}}',
-                    { value0: grantDisplayName(grant, t, intlLocale) }
-                  )}
-                >
-                  {isRevoking ? <Loader2 className="animate-spin" /> : null}
-                  {t('auto.components.settings.RuntimeAccessGrantList.revoke', 'Revoke')}
-                </Button>
+                <div className="flex shrink-0 items-center gap-1">
+                  {window.api.mobile.setDeviceAccessPolicy ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => setEditingGrant(grant)}
+                      aria-label={t(
+                        'auto.components.settings.DeviceAccessPolicy.configureGrantAria',
+                        'Configure visibility for {{name}}',
+                        { name: grantDisplayName(grant, t, intlLocale) }
+                      )}
+                      title={t(
+                        'auto.components.settings.DeviceAccessPolicy.configureGrantTitle',
+                        'Configure visibility and notifications'
+                      )}
+                    >
+                      <SlidersHorizontal className="size-3.5" />
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => onRevoke(grant)}
+                    disabled={isRevoking}
+                    aria-label={t(
+                      'auto.components.settings.RuntimeAccessGrantList.6f6d5188ed',
+                      'Revoke {{value0}}',
+                      { value0: grantDisplayName(grant, t, intlLocale) }
+                    )}
+                  >
+                    {isRevoking ? <Loader2 className="animate-spin" /> : null}
+                    {t('auto.components.settings.RuntimeAccessGrantList.revoke', 'Revoke')}
+                  </Button>
+                </div>
               </div>
             )
           })}
@@ -215,6 +242,19 @@ export function RuntimeAccessGrantList({
             'Revoking a link also revokes links made in terminals it opened. Anyone with a terminal on this computer, over SSH or through a link, can still pair again.'
           )}
         </p>
+      ) : null}
+      {editingGrant ? (
+        <DeviceAccessPolicyDialog
+          open
+          deviceId={editingGrant.deviceId}
+          deviceName={grantDisplayName(editingGrant, t, intlLocale)}
+          initialPolicy={editingGrant.accessPolicy}
+          onOpenChange={(open) => {
+            if (!open) {
+              setEditingGrant(null)
+            }
+          }}
+        />
       ) : null}
     </div>
   )
