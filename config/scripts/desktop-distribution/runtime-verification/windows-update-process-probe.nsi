@@ -17,8 +17,10 @@ LangString appCannotBeClosed 1033 "App could not be closed"
   LangString uninstallFailed 1033 "Uninstall failed"
 !endif
 !include "${ORCA_PROBE_PROCESS_CHECK}"
+Var installMode
 
 Section
+  StrCpy $installMode "CurrentUser"
   ReadEnvStr $INSTDIR ORCA_SORCA_EXPECTED_INSTALL_DIRECTORY
   ${If} $INSTDIR == ""
     SetErrorLevel 3
@@ -52,5 +54,6 @@ Section
       !insertmacro customUnInstallCheck
     ${EndIf}
     !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "installed"
+    !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
   !endif
 SectionEnd

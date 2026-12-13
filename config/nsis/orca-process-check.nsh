@@ -16,6 +16,9 @@
 !ifndef ORCA_MAX_ORPHAN_CLEANUPS
   !define ORCA_MAX_ORPHAN_CLEANUPS 16
 !endif
+!ifndef ORCA_INSTALL_LOCK_DIR
+  !define ORCA_INSTALL_LOCK_DIR "$LOCALAPPDATA\Orca"
+!endif
 !define ORCA_ERROR_INVALID_PARAMETER 87
 !define ORCA_ERROR_NO_MORE_FILES 18
 
@@ -86,6 +89,7 @@
     ${If} $R1 == 1
     ${OrIf} $R0 != 0
       !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "previous-uninstall-failed"
+      !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
       SetErrorLevel 2
       Quit
     ${EndIf}
@@ -95,6 +99,7 @@
   ${ElseIf} $R0 != 0
     MessageBox MB_OK|MB_ICONEXCLAMATION "$(uninstallFailed): $R0"
     DetailPrint "Uninstall was not successful. Uninstaller error code: $R0."
+    !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -109,9 +114,9 @@
   ${If} $installMode == "all"
     SetShellVarContext current
   ${EndIf}
-  CreateDirectory "$LOCALAPPDATA\Orca"
-  StrCpy $R5 "$LOCALAPPDATA\Orca\install.lock.${PID_REG}.tmp"
-  StrCpy $R6 "$LOCALAPPDATA\Orca\install.lock"
+  CreateDirectory "${ORCA_INSTALL_LOCK_DIR}"
+  StrCpy $R5 "${ORCA_INSTALL_LOCK_DIR}\install.lock.${PID_REG}.tmp"
+  StrCpy $R6 "${ORCA_INSTALL_LOCK_DIR}\install.lock"
   ClearErrors
   FileOpen $R4 "$R5" w
   ${IfNot} ${Errors}
@@ -140,7 +145,7 @@
   ${If} $installMode == "all"
     SetShellVarContext current
   ${EndIf}
-  Delete "$LOCALAPPDATA\Orca\install.lock"
+  Delete "${ORCA_INSTALL_LOCK_DIR}\install.lock"
   ClearErrors
   ${If} $installMode == "all"
     SetShellVarContext all

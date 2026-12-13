@@ -37,6 +37,21 @@ async function resolveCompiler() {
   return getMakeNsisPath()
 }
 
+async function runChecked(label, spec) {
+  const result = await runProcess(spec)
+  assert.equal(
+    result.timedOut,
+    false,
+    `${label} timed out:\n${result.stdout}\n${result.stderr}`.trim()
+  )
+  assert.equal(
+    result.code,
+    0,
+    `${label} exited with code ${result.code} (signal ${result.signal}):\n${result.stdout}\n${result.stderr}`.trim()
+  )
+  return result
+}
+
 async function verifyProcessCheck(compiler) {
   const {
     applySOrcaWindowsPackage,
@@ -48,6 +63,8 @@ async function verifyProcessCheck(compiler) {
   const localAppData = process.env.LOCALAPPDATA
   const targetDir = join(root, 'Programs', 'orca')
   const siblingDir = join(root, 'Programs', 'orca-other')
+  const lockDir = join(root, 'Orca')
+  const lockFile = join(lockDir, 'install.lock')
   const installer = join(root, 'installer.exe')
   const uninstaller = join(root, 'old-uninstaller.exe')
   const desktop = join(targetDir, 'Orca.exe')
@@ -70,7 +87,7 @@ async function verifyProcessCheck(compiler) {
     await mkdir(targetDir, { recursive: true })
     await mkdir(siblingDir)
     await writeFile(join(targetDir, 'Uninstall Orca.exe'), '')
-    await runProcess({
+    await runChecked('csc.exe', {
       program: join(
         process.env.SystemRoot,
         'Microsoft.NET',
@@ -86,12 +103,13 @@ async function verifyProcessCheck(compiler) {
       { output: installer, definitions: [] },
       { output: uninstaller, definitions: ['/DBUILD_UNINSTALLER'] }
     ]) {
-      await runProcess({
+      await runChecked(`makensis (${output})`, {
         program: compiler.path,
         args: [
           '/WX',
           `/DORCA_PROBE_EXE=${output}`,
           `/DORCA_PROBE_PROCESS_CHECK=${check}`,
+          `/DORCA_INSTALL_LOCK_DIR=${lockDir}`,
           ...definitions,
           installerFixture
         ],
@@ -105,7 +123,7 @@ async function verifyProcessCheck(compiler) {
     }
 
     async function spawnOrphan(program, args, stop = stopFile) {
-      const { stdout } = await runProcess({
+      const { stdout } = await runChecked('spawn-orphan', {
         program: process.execPath,
         args: [script, '--spawn-orphan', program, ...args],
         env: { ...env, ORCA_PROBE_STOP_FILE: stop }
@@ -148,6 +166,7 @@ async function verifyProcessCheck(compiler) {
           { code: exitCode, receipt: { outcome, version: offeredVersion } }
         )
         assert.equal(await consume(), undefined)
+        await assert.rejects(stat(lockFile), { code: 'ENOENT' })
       } finally {
         await discardSOrcaWindowsPackage(staged.root).catch(console.warn)
       }
