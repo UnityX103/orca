@@ -216,4 +216,35 @@ describe('MobileSessionHeaderMoreMenu file sharing', () => {
     })
     expect(mocks.lastGroups[0]?.find((action) => action.id === 'share')).toBeUndefined()
   })
+
+  it('exposes Copy Tab ID for open tabs and copies the formatted desktop tab reference', async () => {
+    const chatTab = {
+      type: 'agent-session' as const,
+      id: 'tab-chat-1',
+      sessionId: 'sess-123',
+      agent: 'codex' as const,
+      title: 'Codex',
+      isActive: true
+    }
+    const controller = makeController(chatTab)
+
+    act(() => {
+      renderer = create(
+        <MobileSessionHeaderMoreMenu controller={controller} anchorRef={{ current: null }} />
+      )
+    })
+
+    const copyAction = mocks.lastGroups[0]?.find((action) => action.id === 'copyTabId')
+    expect(copyAction).toMatchObject({ id: 'copyTabId', label: 'Copy Tab ID' })
+
+    await act(async () => {
+      copyAction?.onPress()
+      await Promise.resolve()
+    })
+    expect(controller.copyMarkdownText).toHaveBeenCalledWith(
+      'orcaTabId: tab-chat-1\ntabKind: chat\norcaSessionId: sess-123',
+      'Tab ID copied',
+      'Could not copy tab ID'
+    )
+  })
 })

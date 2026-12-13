@@ -4098,7 +4098,10 @@
     "headerMoreActionsSheet": {
       "agentHistory": "История агентов",
       "agentHistoryHint": "Просмотр и возобновление сессий агентов",
-      "checks": "Проверки"
+      "checks": "Проверки",
+      "copyTabId": "Копировать ID вкладки",
+      "tabIdCopied": "ID вкладки скопирован",
+      "copyTabIdFailed": "Не удалось скопировать ID вкладки"
     },
     "markdownReader": {
       "changedOnDesktop": "Изменён на компьютере",

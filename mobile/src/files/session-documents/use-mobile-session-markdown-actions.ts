@@ -99,13 +99,17 @@ export function useMobileSessionMarkdownActions(scope: MobileSessionMarkdownActi
   )
 
   const copyMarkdownText = useCallback(
-    async (text: string, copied = translate('common.copied', 'Copied')) => {
+    async (
+      text: string,
+      copied = translate('common.copied', 'Copied'),
+      failed = translate('session.useMarkdownActions.copyFailed', "Couldn't copy")
+    ) => {
       // Contain fire-and-forget clipboard refusal so Copied cannot remain as false success feedback.
       try {
         await clipboard.writeText(text)
       } catch {
         triggerError()
-        showToast(translate('session.useMarkdownActions.copyFailed', "Couldn't copy"), 1500)
+        showToast(failed, 1500)
         return
       }
       showToast(copied)

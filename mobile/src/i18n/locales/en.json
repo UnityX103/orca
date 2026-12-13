@@ -2868,7 +2868,10 @@
     "headerMoreActionsSheet": {
       "agentHistory": "Agent history",
       "agentHistoryHint": "Browse and resume agent sessions",
-      "checks": "Checks"
+      "checks": "Checks",
+      "copyTabId": "Copy Tab ID",
+      "tabIdCopied": "Tab ID copied",
+      "copyTabIdFailed": "Could not copy tab ID"
     },
     "routeScreen": {
       "openingWorkspace": "Opening workspace"

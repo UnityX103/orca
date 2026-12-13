@@ -29,6 +29,7 @@ import { useWorkspaceOnPairedHost } from '../navigation/workspace-execution-host
 import { isTerminalPhoneDisplayMode } from '../terminal/session/pane-layout/terminal-phone-display-mode'
 import { getMobileTerminalActionSheetActions } from '../terminal/session/tab-actions/mobile-terminal-action-sheet-actions'
 import { useMobileAllowAutoCloseActions, workerSubjectOf } from './tabs/mobile-worker-auto-close'
+import { formatMobileTabReference } from './tabs/mobile-tab-reference'
 import type { MobileSessionTab } from './tabs/mobile-session-tabs'
 import {
   mobileSessionHeaderMenuScopeKey,
@@ -293,6 +294,25 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
           : []
     }
   }
+  const copyTabIdActions = (): ActionSheetAction[] => {
+    const tab = menuTab
+    if (!tab) {
+      return []
+    }
+    return [
+      {
+        id: 'copyTabId',
+        label: t('session.headerMoreActionsSheet.copyTabId', 'Copy Tab ID'),
+        icon: Copy,
+        onPress: () =>
+          void controller.copyMarkdownText(
+            formatMobileTabReference(tab),
+            t('session.headerMoreActionsSheet.tabIdCopied', 'Tab ID copied'),
+            t('session.headerMoreActionsSheet.copyTabIdFailed', 'Could not copy tab ID')
+          )
+      }
+    ]
+  }
   return (
     <PullDownMenu
       visible={menu.visible}
@@ -301,7 +321,7 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
       footer={browserProfileFooter}
       // A builder, so a closed menu scans no tabs on the header's renders.
       groups={() => [
-        [...tabRows(), ...workerActions],
+        [...tabRows(), ...workerActions, ...copyTabIdActions()],
         workspace,
         menuTab ? controller.closeWithBulkActions(menuTab) : []
       ]}
