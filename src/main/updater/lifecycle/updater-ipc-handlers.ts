@@ -5,16 +5,11 @@ import type {
   UpdateCheckOptions
 } from '../../../shared/updater/update-status-types'
 import { RELEASE_CHANNELS, type ReleaseChannel } from '../../../shared/updater/release-channel'
-import { isTrustedUIRenderer, getTrustedUIRendererWindow } from '../../ipc/ui'
+import { isFullTrustUIRenderer } from '../../ipc/ui'
 import { updaterErrorMessage } from './updater-coded-error'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import { getLoadedUpdateStatus, loadUpdaterService } from '../updater-service-slot'
 import { ensureAutoUpdaterConfigured } from './main-window-updater'
-import {
-  chooseSOrcaLocalUpdatePackage,
-  clearSOrcaLocalUpdatePackage,
-  getSOrcaLocalUpdateStatus
-} from '../local-package/sorca-local-update'
 
 const UPDATER_IPC_CHANNELS = [
   'updater:getStatus',
@@ -22,15 +17,13 @@ const UPDATER_IPC_CHANNELS = [
   'updater:check',
   'updater:download',
   'updater:quitAndInstall',
+  'updater:getInstallReadiness',
   'updater:dismissNudge',
   'updater:dismissAvailableUpdate',
   'updater:snoozeRequiredUpdate',
   'updater:getLinuxPackageInstallInstructions',
   'updater:showLinuxPackage',
-  'updater:listBuilds',
-  'updater:sorcaLocalPackageStatus',
-  'updater:chooseSorcaLocalPackage',
-  'updater:clearSorcaLocalPackage'
+  'updater:listBuilds'
 ] as const
 
 export function registerUpdaterHandlers(): void {
@@ -40,18 +33,6 @@ export function registerUpdaterHandlers(): void {
 
   ipcMain.handle('updater:getStatus', () => getLoadedUpdateStatus())
   ipcMain.handle('updater:getVersion', () => app.getVersion())
-  ipcMain.handle('updater:sorcaLocalPackageStatus', (event) => {
-    assertTrustedUpdaterRecoverySender(event)
-    return getSOrcaLocalUpdateStatus()
-  })
-  ipcMain.handle('updater:chooseSorcaLocalPackage', (event) => {
-    assertTrustedUpdaterRecoverySender(event)
-    return chooseSOrcaLocalUpdatePackage(getTrustedUIRendererWindow())
-  })
-  ipcMain.handle('updater:clearSorcaLocalPackage', (event) => {
-    assertTrustedUpdaterRecoverySender(event)
-    return clearSOrcaLocalUpdatePackage()
-  })
   ipcMain.handle('updater:check', async (_event, options?: UpdateCheckOptions) => {
     await ensureAutoUpdaterConfigured()
     return (await loadUpdaterService()).checkForUpdatesFromMenu(options)
@@ -59,6 +40,11 @@ export function registerUpdaterHandlers(): void {
   ipcMain.handle('updater:download', async () => (await loadUpdaterService()).downloadUpdate())
   ipcMain.handle('updater:quitAndInstall', async () =>
     (await loadUpdaterService()).quitAndInstall()
+  )
+  ipcMain.handle('updater:getInstallReadiness', async (_event, expectedVersion?: unknown) =>
+    (await loadUpdaterService()).getInstallReadiness(
+      typeof expectedVersion === 'string' ? expectedVersion : undefined
+    )
   )
   ipcMain.handle('updater:dismissNudge', async () => (await loadUpdaterService()).dismissNudge())
   ipcMain.handle('updater:dismissAvailableUpdate', async () =>
@@ -104,7 +90,7 @@ export function registerUpdaterHandlers(): void {
 }
 
 function assertTrustedUpdaterRecoverySender(event: IpcMainInvokeEvent): void {
-  if (!isTrustedUIRenderer(event.sender)) {
+  if (!isFullTrustUIRenderer(event.sender)) {
     throw new Error('Unauthorized updater package recovery sender')
   }
 }

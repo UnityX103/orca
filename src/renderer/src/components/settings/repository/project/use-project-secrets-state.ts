@@ -21,6 +21,7 @@ import {
   syncProjectConfigToRemoteHost
 } from '@/lib/project-secrets/project-secret-host-client'
 import { useTranslate } from '@/i18n/use-translate'
+import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
 import type { SecretBindingSaveInput } from './ProjectSecretBindingDialog'
 
 export type SecretBindingTarget = {
@@ -136,7 +137,7 @@ export function useProjectSecretsState(project: Project | null, yamlHooks: OrcaH
         return
       }
       setUnsupportedHostId((prev) => (prev === activeHostId ? null : prev))
-      setCheckError(error instanceof Error ? error.message : String(error))
+      setCheckError(readIpcErrorDetail(error) ?? String(error))
     }
   }, [project, activeHostId])
 
@@ -179,7 +180,7 @@ export function useProjectSecretsState(project: Project | null, yamlHooks: OrcaH
         setCheckError(null)
         return
       }
-      setCheckError(error instanceof Error ? error.message : String(error))
+      setCheckError(readIpcErrorDetail(error) ?? String(error))
     }
   }
 
@@ -274,9 +275,7 @@ export function useProjectSecretsState(project: Project | null, yamlHooks: OrcaH
                 checking: false,
                 error: isProjectSecretsMethodUnsupportedError(error)
                   ? null
-                  : error instanceof Error
-                    ? error.message
-                    : String(error),
+                  : (readIpcErrorDetail(error) ?? String(error)),
                 unsupported: isProjectSecretsMethodUnsupportedError(error)
               }
             : prev

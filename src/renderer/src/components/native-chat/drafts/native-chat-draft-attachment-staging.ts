@@ -1,7 +1,11 @@
 import { nativeChatTextAttachmentParts } from '../../../../../shared/native-chat/attachments/native-chat-text-attachment-references'
 import type { NativeChatRuntimeSessionAttachmentOwner } from '../attachments/uploads/native-chat-attachment-owner'
 import type { NativeChatComposerDraft } from './native-chat-composer-draft-storage'
-import { leaseStagedDraftPaths } from './native-chat-staged-file-lease'
+import {
+  canAbortCapturedStagedPath,
+  leaseStagedDraftPaths,
+  pickCapturedStagedLease
+} from './native-chat-staged-file-lease'
 import { releaseBrowserAttachmentFiles } from '@/lib/files/drop/browser-attachment-files'
 import {
   getNativeChatStagedUploadState,
@@ -17,7 +21,8 @@ import {
   clearRestoredNativeChatPaths,
   hasTrackedStagedPath,
   moveRestoredNativeChatPaths,
-  resolveRestoredRemoteClientFiles
+  resolveRestoredRemoteClientFiles,
+  stagedInputPaths
 } from './native-chat-staged-upload-queue'
 
 export {
@@ -48,19 +53,21 @@ const staged = new Map<string, StagedFiles>()
 
 const currentFiles = (f: StagedFiles): StagedFiles => (f.movedTo ? currentFiles(f.movedTo) : f)
 
-function inputPaths(files: StagedFiles, input: NativeChatStagedInput): string[] {
-  const referenced = new Set(
-    nativeChatTextAttachmentParts(input.text, true, (path) => files.paths.has(path)).flatMap(
-      (part) => (part.path ? [part.path] : [])
-    )
-  )
-  return [...files.paths].filter(
-    (path) => input.attachments?.some((image) => image.path === path) || referenced.has(path)
-  )
-}
-
 export const isNativeChatStagedUploadPath = (path: string): boolean =>
   getNativeChatStagedUploadState(path) !== undefined || hasTrackedStagedPath(path)
+
+export const getNativeChatStagedFilePaths = (s: string): string[] => [
+  ...(staged.get(s)?.paths ?? [])
+]
+
+/** Drop local staging tracking without unlinking temp files when ownership transfers to another window. */
+export const detachNativeChatStagedFiles = (scope: string): void => {
+  const files = staged.get(scope)
+  if (files) {
+    files.paths.forEach((path) => adjustTrackedPath(files.paths, path, false))
+    staged.delete(scope)
+  }
+}
 
 export const hasNativeChatStagedFiles = (s: string): boolean => (staged.get(s)?.paths.size ?? 0) > 0
 
@@ -191,7 +198,7 @@ export function holdNativeChatStagedInput(
     if (!options.keepEarlier) {
       files.heldInputs.clear()
     }
-    files.heldInputs.add(new Set(inputPaths(files, input)))
+    files.heldInputs.add(new Set(stagedInputPaths(files.paths, input)))
     pruneFiles(files)
   }
 }
@@ -250,19 +257,15 @@ setNativeChatStagedUploadRetryHandler((s, o, p) => void startNativeChatStagedUpl
 export function captureNativeChatStagedInput(scope: string, input?: NativeChatStagedInput) {
   let files = staged.get(scope)
   let released = false
-  const paths = files ? (input ? inputPaths(files, input) : [...files.paths]) : []
-  const matching = [...(files?.heldInputs ?? [])].filter(
-    (held) => paths.length === held.size && paths.every((path) => held.has(path))
-  )
-  // Two held messages naming the same files each take their own set; a retry re-adopts its leased one.
-  const lease = matching.find((held) => !files?.leases.has(held)) ?? matching[0] ?? new Set(paths)
+  const paths = files ? (input ? stagedInputPaths(files.paths, input) : [...files.paths]) : []
+  const lease = pickCapturedStagedLease(files, paths)
   files?.leases.add(lease)
   return {
     release: (input?: NativeChatStagedInput): void => {
       released = true
       if (files) {
         const owner = currentFiles(files)
-        const released = input ? inputPaths(owner, input) : [...lease]
+        const released = input ? stagedInputPaths(owner.paths, input) : [...lease]
         released.forEach((path) => lease.delete(path))
         if (!lease.size) {
           owner.leases.delete(lease)
@@ -279,7 +282,7 @@ export function captureNativeChatStagedInput(scope: string, input?: NativeChatSt
       if (!session.runtimeEnvironmentId) {
         return input
       }
-      const combined = new Set(files ? inputPaths(currentFiles(files), input) : [])
+      const combined = new Set(files ? stagedInputPaths(currentFiles(files).paths, input) : [])
       const existing = await resolveRestoredRemoteClientFiles(
         files ? currentFiles(files).scope : scope,
         input,
@@ -303,13 +306,8 @@ export function captureNativeChatStagedInput(scope: string, input?: NativeChatSt
         return input
       }
       const captured = files
-      const canAbortPath = (path: string): boolean => {
-        const owner = currentFiles(captured)
-        return (
-          !owner.draftPaths.has(path) &&
-          ![...owner.heldInputs, ...owner.leases].some((set) => set !== lease && set.has(path))
-        )
-      }
+      const canAbortPath = (path: string): boolean =>
+        canAbortCapturedStagedPath(currentFiles(captured), lease, path)
       return prepareStagedInputUploads(
         () => currentFiles(captured),
         input,

@@ -12,10 +12,6 @@ const HALF_CLOSE_GRACE_MS = 30_000
 const LINUX_MACHINE_ID_PATH = '/etc/machine-id'
 const LINUX_BOOT_ID_PATH = '/proc/sys/kernel/random/boot_id'
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /** Mirrors `orcadStdioBridge(port, 'raw')` for AOT `orcad` binaries without `BUN_BE_BUN=1`. */
 export function runOrcadInternalStdioBridge(portArg: string | undefined): void {
   const port = Number(portArg)
@@ -59,11 +55,11 @@ export function runOrcadInternalReadReadinessPid(readinessPath: string | undefin
     process.exit(1)
   }
   try {
-    const parsed: unknown = JSON.parse(readFileSync(readinessPath, 'utf8'))
-    if (!isRecord(parsed) || parsed.type !== 'orca_server_ready' || !isRecord(parsed.health)) {
-      process.exit(1)
-    }
-    const pid = parsed.health.pid
+    const parsed: {
+      type?: unknown
+      health?: { pid?: unknown; stopRequests?: unknown }
+    } = JSON.parse(readFileSync(readinessPath, 'utf8'))
+    const pid = parsed?.type === 'orca_server_ready' ? parsed.health?.pid : null
     if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1) {
       process.exit(1)
     }
@@ -79,17 +75,7 @@ export function runOrcadInternalReadReadinessPid(readinessPath: string | undefin
 export function runOrcadInternalOwnerAdmission(ownersJson: string | undefined): void {
   let owners: { name: string; path: string }[]
   try {
-    const parsed: unknown = JSON.parse(ownersJson ?? '[]')
-    if (
-      !Array.isArray(parsed) ||
-      !parsed.every(
-        (owner: unknown): owner is { name: string; path: string } =>
-          isRecord(owner) && typeof owner.name === 'string' && typeof owner.path === 'string'
-      )
-    ) {
-      throw new Error('Invalid owner list')
-    }
-    owners = parsed
+    owners = JSON.parse(ownersJson ?? '[]')
   } catch {
     process.stdout.write('UNVERIFIABLE owner-list\n', () => process.exit(0))
     return
@@ -143,10 +129,13 @@ export function runOrcadInternalOwnerAdmission(ownersJson: string | undefined): 
       ) {
         return invalid(owner)
       }
-      const record: unknown = JSON.parse(buffer.subarray(0, bytes).toString('utf8'))
-      if (!isRecord(record)) {
-        return invalid(owner)
-      }
+      const record: {
+        pid?: unknown
+        machineIdentity?: unknown
+        bootId?: unknown
+        acquiredAt?: unknown
+        startedAt?: unknown
+      } = JSON.parse(buffer.subarray(0, bytes).toString('utf8'))
       const pid = record?.pid
       if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) {
         return invalid(owner)
@@ -179,7 +168,7 @@ export function runOrcadInternalOwnerAdmission(ownersJson: string | undefined): 
         process.kill(pid, 0)
         return `LIVE ${owner.name} ${String(pid)}${startToken}`
       } catch (error: unknown) {
-        const code = isRecord(error) ? error.code : undefined
+        const code = (error as NodeJS.ErrnoException | null)?.code
         if (code === 'ESRCH') {
           return null
         }
@@ -189,7 +178,7 @@ export function runOrcadInternalOwnerAdmission(ownersJson: string | undefined): 
         return invalid(owner)
       }
     } catch (error: unknown) {
-      return (isRecord(error) ? error.code : undefined) === 'ENOENT' ? null : invalid(owner)
+      return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT' ? null : invalid(owner)
     } finally {
       if (fd !== undefined) {
         try {

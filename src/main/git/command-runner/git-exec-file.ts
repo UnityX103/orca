@@ -181,10 +181,11 @@ async function gitExecFileAsyncUnlocked(
           workerLossEndsLifetime: holdsNoFence,
           ...(options.onStderr && { onStderr: options.onStderr }),
           ...(options.progressTimeout && { progressTimeout: options.progressTimeout }),
-          ...(timeoutMs !== undefined && {
-            createTimeoutError: (expiredTimeoutMs = timeoutMs) =>
-              new GitCommandTimeoutError(expiredTimeoutMs)
-          })
+          ...(timeoutMs !== undefined &&
+            !options.noTimeout && {
+              createTimeoutError: (expiredTimeoutMs = timeoutMs) =>
+                new GitCommandTimeoutError(expiredTimeoutMs)
+            })
         }
         const { binary, args: resolvedArgs, termination } = command
         const captured = options.terminationBarrier
@@ -193,6 +194,7 @@ async function gitExecFileAsyncUnlocked(
               resolvedArgs,
               {
                 ...captureOptions,
+                timeout: options.noTimeout ? null : timeoutMs,
                 allowTruncatedOutput: options.allowTruncatedOutput,
                 onTreeTerminationVerified: reportTreeVerified
               },

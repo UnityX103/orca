@@ -1,6 +1,5 @@
 import { OrcaRuntimeWithForegroundInspection } from './workspace-foreground-inspection'
 import {
-  type RuntimeNavigationTarget,
   navigationTargetsClients,
   navigationTargetsHost,
   resolveRuntimeNavigationTarget
@@ -33,7 +32,6 @@ import {
 } from './runtime-worktree-terminal-provisioning'
 import { waitForTerminalComposer } from '../../terminal/wait/terminal-composer-lifetime'
 import { pasteStartupDraftInCustody } from './startup-draft-custody'
-import { worktreeRowTarget } from '../../../persistence/host-qualified-worktree-meta'
 import { assertRecycleRequestInstance } from '../../../workspaces/recycle/worktree-recycle-host'
 import {
   readPtyFreshComposerHold,
@@ -41,10 +39,12 @@ import {
   watchLaunchComposer,
   type FreshComposerPtyHost
 } from '../../terminal/wait/launch-composer-watch'
-import { ownsHostReadMarks } from '../../../bots/team-share/teammate-rules'
-import type { RpcCallerScope } from '../../rpc/callers/rpc-caller-scope'
-
-type HostWindowOutcome = 'requested' | 'none' | 'unavailable'
+import {
+  clearUnreadOnNonHostActivation,
+  type ActivateManagedWorktreeOptions,
+  type ActivateManagedWorktreeResult,
+  type HostWindowOutcome
+} from './workspace-activation-helpers'
 
 export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntimeWithForegroundInspection {
   protected abstract toAgentSessionOptions(
@@ -57,24 +57,8 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
 
   async activateManagedWorktree(
     worktreeSelector: string,
-    opts: {
-      notifyClients?: boolean
-      clientKind?: 'mobile' | 'runtime'
-      navigation?: RuntimeNavigationTarget
-      expectedInstanceId?: string
-      checkRecycleInstance?: boolean
-      /** Whose read clears the unread mark: a teammate's leaves the owner's (rule 6). */
-      reader?: RpcCallerScope | undefined
-    } = {}
-  ): Promise<{
-    repoId: string
-    worktreeId: string
-    activated: boolean
-    /** unsupported-headless means no renderer holds wake records; clients must not claim agents resumed. */
-    sleepingAgentWake: 'requested' | 'unsupported-headless' | 'not-applicable'
-    /** Request delivery to the host window, without an acknowledgement of navigation. */
-    hostWindow?: HostWindowOutcome
-  }> {
+    opts: ActivateManagedWorktreeOptions = {}
+  ): Promise<ActivateManagedWorktreeResult> {
     this.assertGraphReady()
     const worktree = await this.resolveGitWorktreeSelector(worktreeSelector)
     const repo = this.store?.getRepo(worktree.repoId)
@@ -91,17 +75,9 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
     const targetsHost = navigationTargetsHost(navigation)
     const targetsClients = navigationTargetsClients(navigation)
 
-    const target = this.store ? worktreeRowTarget(this.store, worktree) : undefined
-    if (
-      !targetsHost &&
-      ownsHostReadMarks(opts.reader) &&
-      target &&
-      this.store?.getWorktreeMetaForHost?.(target.id, target.hostId)?.isUnread
-    ) {
-      // Mobile/web activation bypasses renderer selection, so main must acknowledge unread state.
-      this.store.setWorktreeMeta(target, { isUnread: false })
-      this.notifyWorktreesChanged(repo.id)
-    }
+    clearUnreadOnNonHostActivation(this.store, worktree, targetsHost, opts.reader, (repoId) =>
+      this.notifyWorktreesChanged(repoId)
+    )
 
     let sleepingAgentWake: 'requested' | 'unsupported-headless' | 'not-applicable' =
       'not-applicable'
@@ -109,7 +85,15 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
     if (targetsHost || targetsClients) {
       // Inactive renderer-owned panes may need desktop activation to gain PTYs.
       if (targetsHost) {
-        const requested = this.notifyHostActivateWorktree(repo.id, worktree.id)
+        const requested = this.notifyHostActivateWorktree(
+          repo.id,
+          worktree.id,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { hostId: getRepoExecutionHostId(repo) }
+        )
         hostWindow = requested
           ? 'requested'
           : this.hasAuthoritativeWindow()
@@ -213,21 +197,15 @@ export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntime
     if (!this.store) {
       throw new Error('runtime_unavailable')
     }
+    const { launchScope, ...startupInputs } = launchInputs ?? {}
     return buildWorktreeStartupForAgent({
       repo,
       agent,
       ...(prompt !== undefined ? { prompt } : {}),
       ...(launchPreferences ? { launchPreferences } : {}),
-      ...(launchInputs?.agentArgs !== undefined ? { agentArgs: launchInputs.agentArgs } : {}),
-      ...(launchInputs?.sessionOptions ? { sessionOptions: launchInputs.sessionOptions } : {}),
-      ...(launchInputs?.extraAgentArgs ? { extraAgentArgs: launchInputs.extraAgentArgs } : {}),
-      ...(launchInputs?.suppressStartupUpdatePrompt ? { suppressStartupUpdatePrompt: true } : {}),
-      ...(launchInputs?.launchSource ? { launchSource: launchInputs.launchSource } : {}),
-      ...(launchInputs?.onPromptCarry ? { onPromptCarry: launchInputs.onPromptCarry } : {}),
-      ...(launchInputs?.forceLine ? { forceLine: true } : {}),
+      ...startupInputs,
       settings: this.store.getSettings(),
-      getLaunchRuntime: (agent) =>
-        this.resolveStartupAgentLaunchRuntime(repo, agent, launchInputs?.launchScope),
+      getLaunchRuntime: (agent) => this.resolveStartupAgentLaunchRuntime(repo, agent, launchScope),
       toSessionOptions: (preferences) => this.toAgentSessionOptions(preferences)
     })
   }

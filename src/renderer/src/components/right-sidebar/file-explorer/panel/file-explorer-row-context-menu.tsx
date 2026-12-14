@@ -51,6 +51,7 @@ import { copyFileToOsClipboard, downloadRemoteFile } from './file-explorer-row-f
 import { fileExplorerNodeTabRelativePath } from '../tree/file-explorer-directory-listing'
 import { getFileExplorerOperationExecutionHostId } from '../navigation/file-explorer-operation-owner'
 import { isFloatingWorkspaceId } from '../../../../../../shared/workspace/identity/floating-workspace-worktree'
+import { appStoreActions } from '@/store/actions'
 
 const isMac = navigator.userAgent.includes('Mac')
 
@@ -107,7 +108,7 @@ export function FileExplorerRowContextMenu({
   onFindInFolder
 }: FileExplorerRowContextMenuProps): React.JSX.Element {
   const t = useTranslate()
-  const openMarkdownPreview = useAppStore((s) => s.openMarkdownPreview)
+  const openMarkdownPreview = appStoreActions.openMarkdownPreview
   const activeWorktreeId = useAppStore((s) => s.activeWorktreeId)
   const copyPathShortcutLabel = useShortcutLabel('fileExplorer.copyPath')
   const copyRelativePathShortcutLabel = useShortcutLabel('fileExplorer.copyRelativePath')

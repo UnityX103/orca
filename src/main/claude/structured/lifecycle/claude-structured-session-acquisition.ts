@@ -27,6 +27,7 @@ import * as outcome from '../startup/claude-structured-startup-outcome'
 import { claudeStartupResultError } from '../../sdk-transport/claude-stream-json-exit-error'
 import * as ui from './claude-structured-plugin-ui-recovery'
 import { observeClaudeRootInit } from '../permissions/claude-permission-mode-ladder'
+import { claudeBypassRefused } from '../permissions/claude-full-access-refusal'
 import {
   acceptsClaudeAcquisitionMessage,
   withoutKeptClaudeUsage,
@@ -132,6 +133,7 @@ export async function acquireClaudeSession({
     const observedAt =
       startsTurn || message.type === 'result' ? { observedAt: deps.now?.() ?? Date.now() } : {}
     const requestedAt = turnOrigin?.requestedAt
+    const sendFacts = claudeFrameSendFacts(liveSession, message, startsTurn)
     replay.withClaudeReplaySettlements(
       liveSession,
       settlements,
@@ -156,8 +158,7 @@ export async function acquireClaudeSession({
             ...(startsTurn ? { startsTurn: true } : {}),
             ...(requestedAt === null || requestedAt === undefined ? {} : { requestedAt }),
             ...(turnOrigin?.clientMessageId ? { clientMessageId: turnOrigin.clientMessageId } : {}),
-            ...(turnOrigin?.initialTurnId ? { initialTurnId: turnOrigin.initialTurnId } : {}),
-            ...claudeFrameSendFacts(liveSession, message, startsTurn),
+            ...sendFacts,
             ...observedAt
           })
           // Final snapshots and the turn settlement must reach the journal before its leaf can move.
@@ -181,7 +182,9 @@ export async function acquireClaudeSession({
       attempt
     })
     launched = withClaudeAcquisitionUsage(input, deps.bindAccountRateLimits, launch)
-    const permissions = claudeLaunchPermissions({ sessionId, prompts, emit }, launch)
+    const permissions = claudeLaunchPermissions({ sessionId, prompts, emit }, launch, () =>
+      liveSession ? claudeBypassRefused(liveSession) : false
+    )
     naming?.launch(launch)
     attempt.launch = launch
     observedLeafUuid = launch.resumeLeafUuid
@@ -193,10 +196,7 @@ export async function acquireClaudeSession({
           prefixArgs: launch.prefixArgs,
           options: launch.options,
           cwd: launch.cwd,
-          ...(deps.definition ? { agent: deps.definition.agent } : {}),
-          env: deps.definition?.agent
-            ? launch.env
-            : withClaudeConfigDirEnv(launch.env, launch.claudeConfigDir),
+          env: withClaudeConfigDirEnv(launch.env, launch.claudeConfigDir),
           ...(launch.beforeSpawn ? { beforeSpawn: launch.beforeSpawn } : {}),
           ...(launch.envToDelete ? { envToDelete: launch.envToDelete } : {})
         },

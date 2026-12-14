@@ -1,6 +1,9 @@
 import { app } from 'electron'
 import type { SOrcaReleaseBuild } from '../releases/sorca-release-feed'
-import type { UpdateStatus } from '../../../shared/updater/update-status-types'
+import type {
+  QuitAndInstallAdmission,
+  UpdateStatus
+} from '../../../shared/updater/update-status-types'
 import { updaterCodedMessage } from '../../../shared/updater/updater-failure-copy'
 import { managesUpdates } from '../releases/updater-release-policy'
 import { AUTO_UPDATE_RETRY_INTERVAL_MS } from './updater-state'
@@ -49,18 +52,19 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     )
   }
 
-  protected restartStagedRelease(): void {
+  protected restartStagedRelease(): QuitAndInstallAdmission {
     const update = this.stagedRelease
-    if (
-      this.holdForkUpdateForTeam(true) ||
-      !update ||
-      !hasStagedSOrcaPublishedUpdate(update.canInstall)
-    ) {
+    if (this.holdForkUpdateForTeam(true)) {
       this.sendToMainWindow('updater:quitAndInstallAborted')
-      return
+      return { accepted: false, reason: 'team-policy' }
+    }
+    if (!update || !hasStagedSOrcaPublishedUpdate(update.canInstall)) {
+      this.sendToMainWindow('updater:quitAndInstallAborted')
+      return { accepted: false, reason: 'unsupported-install' }
     }
     this.quitAndInstallInProgress = true
     void this.restartIntoStagedRelease(update)
+    return { accepted: true }
   }
 
   protected cancelStagedReleaseRestart(): void {

@@ -4,7 +4,7 @@ import type {
   SetupTrustMismatch
 } from '../../../../shared/worktree/create-types'
 import type { WorkspaceHookOwner } from '../../../../shared/workspace-setup/hooks/workspace-hook-owner'
-import { loadHooksAsync, runHook } from '../../../workspace-hooks/hooks'
+import { getEffectiveHooksAsync, loadHooksAsync, runHook } from '../../../workspace-hooks/hooks'
 import {
   createSetupRunnerScript,
   resolveSetupRunnerShell
@@ -24,12 +24,31 @@ import { scopeHooksToRepoKind } from '../../../../shared/folder-workspaces/folde
 import { isFolderRepo } from '../../../../shared/repository/repo-kind'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
+import { WorktreeCreateSetupChoiceRefusedError } from './worktree-create-setup-choice-refusal'
 
 /** Share setup decision between pre-add admission and post-add execution so allowed creates cannot fail after making the worktree. */
 export function resolveRuntimeSetupDecision(
   request: Pick<RuntimeManagedWorktreeCreateArgs, 'runHooks' | 'setupDecision'>
 ): SetupDecision {
   return request.runHooks ? 'run' : (request.setupDecision ?? 'inherit')
+}
+
+// Resolve ask setup before Git work; checking after add formerly orphaned refused worktrees.
+export async function assertRuntimeLocalWorktreeCreateSetupAllowed(
+  repo: WorkspaceHookOwner,
+  request: Pick<RuntimeManagedWorktreeCreateArgs, 'runHooks' | 'setupDecision'>
+): Promise<void> {
+  if (!(await getEffectiveHooksAsync(repo))?.scripts.setup) {
+    return
+  }
+  try {
+    shouldRunSetupForCreate(repo, resolveRuntimeSetupDecision(request))
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Setup decision required for this repository') {
+      throw new WorktreeCreateSetupChoiceRefusedError(error.message, { cause: error })
+    }
+    throw error
+  }
 }
 
 export async function prepareRuntimeLocalWorktreeSetup(args: {

@@ -1,5 +1,4 @@
 // Layout-owner build: a window tab's agent launch and startup draft, run by main as its pane would.
-import { ORCA_LAYOUT_OWNER_IS_MAIN } from '../../../../shared/workspace-layout/layout-owner-switch'
 import {
   beginPaneAgentLaunch,
   endPaneAgentLaunch,
@@ -15,8 +14,6 @@ import { AgentLaunchTabClosedError } from '../../../../shared/agent-launch/contr
 import { agentLaunchFailureCode } from '../../rpc/methods/agent-launch/agent-launch-failure-code'
 import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
 import type { RuntimeTerminalCreate } from '../../../../shared/terminal/runtime/runtime-terminal-create-contract'
-import type { TerminalCreateParams } from '../../../../shared/rpc-contract/terminal/terminal-unary-params'
-import type { z } from 'zod'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import type { Store } from '../../../persistence/loading-store/store'
 import type { TerminalCreateOptions } from './terminal-create-options'
@@ -55,7 +52,7 @@ export async function writeWindowTab(
   pane: { worktreeId: string; tabId: string; leafId: string },
   tabCreate: CommandOf<'createTerminalTab'> | undefined
 ): Promise<void> {
-  if (!ORCA_LAYOUT_OWNER_IS_MAIN || !tabCreate) {
+  if (!tabCreate) {
     return
   }
   if (
@@ -78,9 +75,6 @@ export async function writeWindowTab(
 export async function windowTabCreateReply(
   start: Promise<RuntimeTerminalCreate>
 ): Promise<WindowTabCreateReply> {
-  if (!ORCA_LAYOUT_OWNER_IS_MAIN) {
-    return { terminal: await start }
-  }
   try {
     return { terminal: await start }
   } catch (error) {
@@ -95,30 +89,34 @@ export async function windowTabCreateReply(
   }
 }
 
+type StartInputParams = {
+  telemetry?: TerminalCreateOptions['telemetry']
+  agentLaunch?: unknown
+  startupAgent?: TuiAgent
+  agentArgs?: string | null
+  launchPreferences?: TerminalCreateOptions['launchPreferences']
+  startupPrompt?: string
+  startupPromptDelivery?: 'auto-submit' | 'draft'
+  draftPaste?: { agent: TuiAgent; content: string }
+  initialAgentStatus?: { agent: TuiAgent; prompt: string }
+  windowTabCreate?: CommandOf<'createTerminalTab'>
+}
+
 /** The window tab's start inputs from its `terminal.create` params, as main's create reads them. */
 export function windowTabStartOptions(
-  params: z.infer<typeof TerminalCreateParams>
-): WindowTabCreateOptions & WindowTabStartInputs {
-  const startup: WindowTabCreateOptions = {
-    command: params.command,
-    ...(params.cwd ? { cwd: params.cwd } : {}),
-    ...(params.shell ? { shellOverride: params.shell } : {}),
-    startupCommandDelivery: params.startupCommandDelivery,
-    env: params.env,
-    envToDelete: params.envToDelete,
-    ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
-    ...(params.resumeProviderSession
-      ? { resumeProviderSession: params.resumeProviderSession }
-      : {}),
-    ...(params.launchToken ? { launchToken: params.launchToken } : {}),
-    ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
-    ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {})
-  }
-  if (!ORCA_LAYOUT_OWNER_IS_MAIN) {
-    return startup
-  }
+  params: StartInputParams
+): Pick<
+  TerminalCreateOptions,
+  | 'telemetry'
+  | 'startupAgent'
+  | 'agentArgs'
+  | 'launchPreferences'
+  | 'startupPrompt'
+  | 'startupPromptDelivery'
+  | 'startupPromptCarry'
+> &
+  WindowTabStartInputs {
   return {
-    ...startup,
     ...(params.telemetry ? { telemetry: params.telemetry } : {}),
     ...(params.agentLaunch !== undefined ? { agentLaunch: params.agentLaunch } : {}),
     ...(params.startupAgent ? { startupAgent: params.startupAgent } : {}),
@@ -161,9 +159,6 @@ export async function startWindowTabWithInputs(
   }: WindowTabCreateOptions & WindowTabStartInputs,
   create: Create
 ): Promise<RuntimeTerminalCreate> {
-  if (!ORCA_LAYOUT_OWNER_IS_MAIN) {
-    throw new Error('host_not_owned')
-  }
   if (opts.startupAgent && opts.resumeProviderSession) {
     // As the window's own model start refuses it: a model launch cannot resume a session.
     return create({ ...opts, startFailure: new Error('capability_unsupported') })

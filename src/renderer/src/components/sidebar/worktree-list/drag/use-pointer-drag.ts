@@ -189,6 +189,9 @@ export function useWorktreePointerDrag(args: {
       )
       worktreePointerDragRef.current = {
         pointerId: event.pointerId,
+        pointerType: event.pointerType,
+        aliasedPointerId: null,
+        ignoredPenPointerIds: new Set(),
         sourceRow,
         startX: event.clientX,
         startY: event.clientY,

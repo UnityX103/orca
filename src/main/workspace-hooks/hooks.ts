@@ -1,5 +1,6 @@
 import { classifyHookProcessResult, type HookProcessOutcome } from './hook-process-outcome'
 import { readFileSync, existsSync } from 'node:fs'
+import { windowsComSpec } from '@orca/process-host/windows-system-binary'
 import { wslBridgeOfflineDistroOfPath } from '../wsl/host-lifecycle/wsl-bridge-offline'
 import { access, open } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -68,7 +69,7 @@ function hookSpawnFailure(
 
 async function getHookShell(): Promise<string> {
   if (process.platform === 'win32') {
-    return process.env.ComSpec || 'cmd.exe'
+    return windowsComSpec()
   }
   // Why: keep /bin/bash wherever it exists; non-FHS Linux (NixOS) has bash only on PATH.
   return access('/bin/bash').then(

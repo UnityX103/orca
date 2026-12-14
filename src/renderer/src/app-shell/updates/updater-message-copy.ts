@@ -7,6 +7,7 @@ import {
   UPDATER_FAILURE_COPY,
   type UpdaterFailureCode
 } from '../../../../shared/updater/updater-failure-copy'
+import { LINUX_PACKAGE_UPDATER_FAILURE_COPY } from './updater-linux-package-failure-copy'
 
 const CHANNEL_LABELS: Record<ReleaseChannel, (t: Translate) => string> = {
   stable: (t) => t('auto.components.settings.ReleaseChannelSection.stableLabel', 'Stable'),
@@ -74,6 +75,35 @@ const COPY: Record<UpdaterFailureCode, (param: Param, count: CountParam) => stri
       'updates.failure.automaticInstallCheckpointFailed',
       UPDATER_FAILURE_COPY.automaticInstallCheckpointFailed
     ),
+  restartToInstallFailedMac: () =>
+    translate(
+      'updates.failure.restartToInstallFailedMac',
+      UPDATER_FAILURE_COPY.restartToInstallFailedMac
+    ),
+  installerStartFailed: () =>
+    translate('updates.failure.installerStartFailed', UPDATER_FAILURE_COPY.installerStartFailed),
+  runningInstancesCheckFailed: () =>
+    translate(
+      'updates.failure.runningInstancesCheckFailed',
+      UPDATER_FAILURE_COPY.runningInstancesCheckFailed
+    ),
+  serveRestartPrepareFailed: () =>
+    translate(
+      'updates.failure.serveRestartPrepareFailed',
+      UPDATER_FAILURE_COPY.serveRestartPrepareFailed
+    ),
+  serveNotSupervised: () =>
+    translate('updates.failure.serveNotSupervised', UPDATER_FAILURE_COPY.serveNotSupervised),
+  serveUpdateIncomplete: (param) => {
+    const reason = param('reason')
+    return reason === null
+      ? null
+      : translate(
+          'updates.failure.serveUpdateIncomplete',
+          UPDATER_FAILURE_COPY.serveUpdateIncomplete,
+          { reason }
+        )
+  },
   releaseNotReady: () =>
     translate('updates.failure.releaseNotReady', UPDATER_FAILURE_COPY.releaseNotReady),
   updateServerUnreachable: () =>
@@ -112,55 +142,7 @@ const COPY: Record<UpdaterFailureCode, (param: Param, count: CountParam) => stri
           channel: getReleaseChannelLabel(channel)
         })
   },
-  linuxPackageMissing: () =>
-    translate('updates.failure.linuxPackageMissing', UPDATER_FAILURE_COPY.linuxPackageMissing),
-  linuxPackageNotRegular: () =>
-    translate(
-      'updates.failure.linuxPackageNotRegular',
-      UPDATER_FAILURE_COPY.linuxPackageNotRegular
-    ),
-  linuxPackageHashMismatch: () =>
-    translate(
-      'updates.failure.linuxPackageHashMismatch',
-      UPDATER_FAILURE_COPY.linuxPackageHashMismatch
-    ),
-  linuxPackageReadFailed: () =>
-    translate(
-      'updates.failure.linuxPackageReadFailed',
-      UPDATER_FAILURE_COPY.linuxPackageReadFailed
-    ),
-  linuxPackageNoSudo: () =>
-    translate('updates.failure.linuxPackageNoSudo', UPDATER_FAILURE_COPY.linuxPackageNoSudo),
-  linuxPackageNoPackageManager: () =>
-    translate(
-      'updates.failure.linuxPackageNoPackageManager',
-      UPDATER_FAILURE_COPY.linuxPackageNoPackageManager
-    ),
-  linuxPackageInvalidPath: () =>
-    translate(
-      'updates.failure.linuxPackageInvalidPath',
-      UPDATER_FAILURE_COPY.linuxPackageInvalidPath
-    ),
-  linuxPackageMarkerUnusable: () =>
-    translate(
-      'updates.failure.linuxPackageMarkerUnusable',
-      UPDATER_FAILURE_COPY.linuxPackageMarkerUnusable
-    ),
-  linuxPackageExternallyManaged: () =>
-    translate(
-      'updates.failure.linuxPackageExternallyManaged',
-      UPDATER_FAILURE_COPY.linuxPackageExternallyManaged
-    ),
-  linuxPackageManualInstall: () =>
-    translate(
-      'updates.failure.linuxPackageManualInstall',
-      UPDATER_FAILURE_COPY.linuxPackageManualInstall
-    ),
-  linuxPackageMetadataUnusable: () =>
-    translate(
-      'updates.failure.linuxPackageMetadataUnusable',
-      UPDATER_FAILURE_COPY.linuxPackageMetadataUnusable
-    ),
+  ...LINUX_PACKAGE_UPDATER_FAILURE_COPY,
   teamUpdatePolicy: () =>
     translate('updates.failure.teamUpdatePolicy', 'Your team manages Orca updates.'),
   unknownReleaseChannel: (param) => {

@@ -13,29 +13,6 @@ export function isDescendantOrEqual(resolvedTarget: string, resolvedBase: string
   return ancestor !== null && isSameFilesystemObject(ancestor, resolvedBase)
 }
 
-export async function isDescendantOrEqualAsync(
-  resolvedTarget: string,
-  resolvedBase: string
-): Promise<boolean> {
-  if (isDescendantOrEqualExact(resolvedTarget, resolvedBase)) {
-    return true
-  }
-  const ancestor = foldedContainmentAncestor(resolvedTarget, resolvedBase)
-  if (ancestor === null) {
-    return false
-  }
-  try {
-    // NTFS file IDs can lose precision when represented as numbers.
-    const [ancestorStat, baseStat] = await Promise.all([
-      statBigIntWithoutArchiveLock(ancestor),
-      statBigIntWithoutArchiveLock(resolvedBase)
-    ])
-    return hasSameFilesystemIdentity(ancestorStat, baseStat)
-  } catch {
-    return false
-  }
-}
-
 /** Containment as spelled, with no filesystem I/O. */
 export function isDescendantOrEqualExact(resolvedTarget: string, resolvedBase: string): boolean {
   if (resolvedTarget === resolvedBase) {
@@ -74,6 +51,15 @@ function foldedContainmentAncestor(resolvedTarget: string, resolvedBase: string)
   return ancestor
 }
 
+/** Unicode-equivalent names can refer to different filesystem objects. */
+function hasSameFilesystemIdentity(
+  statA: Stats | BigIntStats,
+  statB: Stats | BigIntStats
+): boolean {
+  return Boolean(statA.ino) && statA.dev === statB.dev && statA.ino === statB.ino
+}
+
+/** Fail closed unless both spellings have a nonzero inode and match filesystem identity; folded names alone can be distinct on ext4. */
 function isSameFilesystemObject(pathA: string, pathB: string): boolean {
   try {
     return hasSameFilesystemIdentity(statSync(pathA), statSync(pathB))
@@ -82,12 +68,44 @@ function isSameFilesystemObject(pathA: string, pathB: string): boolean {
   }
 }
 
-/** Unicode-equivalent names can refer to different filesystem objects. */
-function hasSameFilesystemIdentity(
-  statA: Stats | BigIntStats,
-  statB: Stats | BigIntStats
-): boolean {
-  return Boolean(statA.ino) && statA.dev === statB.dev && statA.ino === statB.ino
+async function isSameFilesystemObjectAsync(pathA: string, pathB: string): Promise<boolean> {
+  try {
+    // NTFS file IDs can lose precision when represented as numbers.
+    const [statA, statB] = await Promise.all([
+      statBigIntWithoutArchiveLock(pathA),
+      statBigIntWithoutArchiveLock(pathB)
+    ])
+    return hasSameFilesystemIdentity(statA, statB)
+  } catch {
+    return false
+  }
+}
+
+/** isDescendantOrEqual for event-loop callers: the Unicode identity proof stats without blocking. */
+export async function isDescendantOrEqualAsync(
+  resolvedTarget: string,
+  resolvedBase: string
+): Promise<boolean> {
+  return isDescendantOrEqualToAnyAsync(resolvedTarget, [resolvedBase])
+}
+
+/** Whether any base contains the target; the I/O-free exact pass runs first so only a Unicode-equivalent spelling waits. */
+export async function isDescendantOrEqualToAnyAsync(
+  resolvedTarget: string,
+  resolvedBases: Iterable<string>
+): Promise<boolean> {
+  // Snapshot before awaiting: callers pass live registries.
+  const bases = [...resolvedBases]
+  if (bases.some((base) => isDescendantOrEqualExact(resolvedTarget, base))) {
+    return true
+  }
+  for (const base of bases) {
+    const ancestor = foldedContainmentAncestor(resolvedTarget, base)
+    if (ancestor !== null && (await isSameFilesystemObjectAsync(ancestor, base))) {
+      return true
+    }
+  }
+  return false
 }
 
 // Match the full Node phrase so unrelated ENOENT mentions cannot imply absence.

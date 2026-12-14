@@ -1,6 +1,9 @@
 import { app, shell, type BrowserWindow } from 'electron'
 import type { ReleaseBuild, ReleaseChannel } from '../../../shared/updater/release-channel'
-import type { UpdateCheckOptions } from '../../../shared/updater/update-status-types'
+import type {
+  QuitAndInstallAdmission,
+  UpdateCheckOptions
+} from '../../../shared/updater/update-status-types'
 import {
   isSOrcaVersion,
   SORCA_DEVELOPMENT_VERSION
@@ -178,14 +181,17 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
   override quitAndInstall(
     trigger: UpdateInstallTrigger = 'manual',
     isCurrentTeamRestart?: () => boolean
-  ): void {
+  ): QuitAndInstallAdmission {
     if (!this.usesFork) {
       return super.quitAndInstall(trigger, isCurrentTeamRestart)
     }
-    if (trigger !== 'manual' || this.quitAndInstallInProgress) {
-      return
+    if (trigger !== 'manual') {
+      return { accepted: false, reason: 'unsupported-install' }
     }
-    this.restartStagedRelease()
+    if (this.quitAndInstallInProgress) {
+      return { accepted: true, deferred: true }
+    }
+    return this.restartStagedRelease()
   }
 
   cancelSOrcaUpdateRestart(): void {

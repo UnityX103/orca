@@ -4,10 +4,12 @@ export const HIDDEN_WEBGL_CANVAS_RELEASE_DELAY_MS = 30_000
 export const CHAT_COVER_WEBGL_CANVAS_RELEASE_DELAY_MS = 5_000
 
 type CanvasRelease = {
+  terminalKey?: object
   view: Window & typeof globalThis
   resize: ResizeObserver
   mutation: MutationObserver
   timer: number | null
+  unsubscribeReleasable: (() => void) | null
   // A zero-size element yields no initial ResizeObserver entry, so "no box" is the default until one reports.
   hasBox: boolean
   occluded: boolean
@@ -78,12 +80,13 @@ export function shrinkHiddenWebglAtlasTextures(webglAddon: unknown): void {
  * IntersectionObserver task lands a frame later, and not every engine re-sizes the canvas itself.
  * `canRelease` vetoes panes whose reveal must stay allocation-free.
  */
-export function releaseWebglCanvasBackingWhileHidden<Terminal extends object>(
+export function releaseWebglCanvasBackingWhileHidden(
   canvas: HTMLCanvasElement,
   canRelease: () => boolean,
   restore: (devicePixelSize: { width: number; height: number } | null) => void,
   onRelease?: () => void,
-  terminalKey?: Terminal
+  terminalKey?: object,
+  subscribeReleasable?: (onReleasable: () => void) => (() => void) | null
 ): void {
   const view = canvas.ownerDocument.defaultView
   if (!view?.ResizeObserver || !view.MutationObserver || releasesByCanvas.has(canvas)) {
@@ -94,7 +97,12 @@ export function releaseWebglCanvasBackingWhileHidden<Terminal extends object>(
   }
   const initiallyOccluded = terminalKey ? occludedTerminals.has(terminalKey) : false
   const isEffectivelyHidden = (): boolean => !release.hasBox || release.occluded
+  const clearReleasableSubscription = (): void => {
+    release.unsubscribeReleasable?.()
+    release.unsubscribeReleasable = null
+  }
   const cancelRelease = (): void => {
+    clearReleasableSubscription()
     if (release.timer !== null) {
       view.clearTimeout(release.timer)
       release.timer = null
@@ -117,6 +125,14 @@ export function releaseWebglCanvasBackingWhileHidden<Terminal extends object>(
         return
       }
       if (!canRelease()) {
+        if (subscribeReleasable) {
+          clearReleasableSubscription()
+          release.unsubscribeReleasable = subscribeReleasable(() => {
+            clearReleasableSubscription()
+            scheduleRelease()
+          })
+          return
+        }
         scheduleRelease()
         return
       }
@@ -138,6 +154,7 @@ export function releaseWebglCanvasBackingWhileHidden<Terminal extends object>(
     }
   }
   const release: CanvasRelease = {
+    terminalKey,
     view,
     resize: new view.ResizeObserver((entries) => {
       const entry = entries.at(-1)
@@ -159,6 +176,7 @@ export function releaseWebglCanvasBackingWhileHidden<Terminal extends object>(
     // Why: a resize while hidden regrows the backing without a box change, so no resize entry follows.
     mutation: new view.MutationObserver(() => scheduleRelease()),
     timer: null,
+    unsubscribeReleasable: null,
     hasBox: false,
     occluded: initiallyOccluded,
     released: false,
@@ -187,10 +205,7 @@ export function setWebglCanvasOccluded(canvas: HTMLCanvasElement, occluded: bool
 }
 
 /** Marks a terminal's WebGL canvas occluded by an opaque Native Chat cover so its GPU backing/atlas release without destroying the context. */
-export function setWebglChatCoverOccluded<Terminal extends object>(
-  terminal: Terminal,
-  occluded: boolean
-): void {
+export function setWebglChatCoverOccluded(terminal: object, occluded: boolean): void {
   if (occluded) {
     occludedTerminals.add(terminal)
   } else {
@@ -207,11 +222,16 @@ export function stopReleasingWebglCanvasBacking(canvas: HTMLCanvasElement): void
   if (!release) {
     return
   }
+  release.unsubscribeReleasable?.()
+  release.unsubscribeReleasable = null
   if (release.timer !== null) {
     release.view.clearTimeout(release.timer)
   }
   release.resize.disconnect()
   release.mutation.disconnect()
+  if (release.terminalKey && canvasByTerminal.get(release.terminalKey) === canvas) {
+    canvasByTerminal.delete(release.terminalKey)
+  }
   releasesByCanvas.delete(canvas)
 }
 

@@ -1,5 +1,6 @@
 import type { ConfirmationDialogContextValue } from '@/components/dismiss/confirmation/confirmation-dialog-context'
 import { translate } from '@/i18n/i18n'
+import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
 import {
   getFileExplorerOperationRoute,
   getFileExplorerOwnerUnresolvedMessage
@@ -15,16 +16,14 @@ export function isLocalDeleteNode(node: TreeNode): boolean {
   return (node.operationOwner ?? { kind: 'unresolved' as const }).kind === 'local'
 }
 
-export function getFileDeleteErrorMessage(error: unknown): string | null {
-  if (!(error instanceof Error)) {
-    return null
-  }
-  return error.message === getFileExplorerOwnerUnresolvedMessage()
+export function getFileDeleteErrorMessage(error: unknown): string | undefined {
+  const message = readIpcErrorDetail(error)
+  return message === getFileExplorerOwnerUnresolvedMessage()
     ? translate(
         'auto.components.right.sidebar.useFileDeletion.8b8ee9d22f',
         "Couldn't determine which host owns this file. Check the workspace connection and try again."
       )
-    : error.message
+    : message
 }
 
 // Remote deletes bypass Trash and may be unrecoverable.
@@ -86,4 +85,40 @@ export function mixedBatchDeleteDescription(isWindows: boolean): string {
         'auto.components.right.sidebar.useFileDeletion.mixedTrash',
         'Remote items are permanently deleted and cannot be undone. Local items move to the Trash.'
       )
+}
+
+export function confirmBatchDelete(
+  confirm: ConfirmationDialogContextValue,
+  itemCount: number,
+  hasLocalDelete: boolean,
+  isWindows: boolean
+): Promise<boolean> {
+  return confirm({
+    title: translate('common.delete', 'Delete'),
+    // Count selected children even when ancestor roots subsume their deletes.
+    description: [
+      hasLocalDelete
+        ? translate(
+            'auto.components.right.sidebar.useFileDeletion.deleteItems',
+            'Delete {{count}} items?',
+            { count: itemCount, defaultValue_one: 'Delete {{count}} item?' }
+          )
+        : translate(
+            'auto.components.right.sidebar.useFileDeletion.permanentlyDeleteItems',
+            'Permanently delete {{count}} items?',
+            {
+              count: itemCount,
+              defaultValue_one: 'Permanently delete {{count}} item?'
+            }
+          ),
+      !hasLocalDelete
+        ? translate(
+            'auto.components.right.sidebar.useFileDeletion.dd029aa5cd',
+            'This permanently deletes the selected items and any directory contents on the remote host. This cannot be undone.'
+          )
+        : mixedBatchDeleteDescription(isWindows)
+    ].join('\n'),
+    confirmLabel: translate('auto.components.right.sidebar.useFileDeletion.92276aceb7', 'Delete'),
+    confirmVariant: 'destructive'
+  })
 }

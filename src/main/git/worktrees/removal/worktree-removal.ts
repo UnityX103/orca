@@ -1,19 +1,20 @@
-import { lstat } from 'node:fs/promises'
 import { gitEnvWithoutYesNoPrompt } from '../../command-runner/git-environment/git-no-prompt-env'
 import type { RemoveWorktreeResult } from '../../../../shared/worktree/create-types'
 import {
   assertWorktreeUnlockedForRemoval,
-  differentCheckoutAtPathError
+  differentCheckoutAtPathError,
+  isSubmoduleWorktreeRemovalRefusal
 } from '../../../../shared/worktree/removal/removal'
+import { readGitCommandFailureText } from '../../../../shared/git/commands/git-command-failure-text'
 import { enrichGitRemovalBusyError } from '../../../filesystem/host-tree-removal-failure'
 import { removeUnregisteredHostCheckout } from '../../../filesystem/host-tree-removal'
 import { withSpan } from '../../../observability/tracer'
-import { parseWslPath } from '../../../wsl/filesystem/unc-path-access'
 import { gitExecFileAsync } from '../../command-runner/git-exec-file'
 import { runWithGitReadCacheInvalidation } from '../../source-control/git-read-cache-invalidation'
 import { withGitCatFileBatchPoolSuspended } from '../../source-control/diffs/git-cat-file-batch-pool'
 import { deleteBranchAfterWorktreeRemoval, localBranchExists } from './worktree-branch-removal'
 import {
+  includeCommitsSinceListing,
   preserveDetachedHeadAfterWorktreeRemoval,
   readDetachedHeadBeforeRemoval
 } from './detached-worktree-head-preservation'
@@ -21,7 +22,6 @@ import { invalidateWslLinkedWorktreeGitRouting } from '../../command-runner/host
 
 import {
   type RemoveWorktreeOptions,
-  getErrorCode,
   gitExecOptions,
   normalizeLocalBranchRef
 } from '../worktree-operation-options'
@@ -30,12 +30,14 @@ import { withRepoRefMaintenancePaused } from '../../refs/maintenance/local-repo-
 import { bumpWorktreeScanGeneration, listWorktreeGraph } from '../catalog/worktree-scan-cache'
 import { invalidateSparseCheckoutState } from '../sparse-checkout/worktree-sparse-checkout-cache'
 import { runUnderWorktreeDeleteLimit } from './worktree-delete-limit'
+import { recheckSubmoduleCheckoutBeforeForce } from './worktree-removal-preflight'
 import { removeWindowsCheckout, usesNativeWindowsRemoval } from './windows-worktree-removal'
 import { listWorktreesStrict } from '../catalog/worktree-listing'
 import { isWorktreePathMissing } from '../../../workspaces/removal/worktree-removal-safety'
 import { readCheckoutMarkerState } from '../../../workspaces/removal/worktree-removal-gitdir-identity'
 import { runKeyedSerializedOperation } from '../../../../shared/concurrency/keyed-serialized-operations'
 import { removeMissingWorktreeRegistration } from './missing-worktree-registration-removal'
+import { removeCheckoutLeftByGit } from './worktree-removal-leftover'
 import {
   captureHostPreGitRemoveState,
   combineRemovalSignals,
@@ -161,7 +163,12 @@ async function performRemoveWorktree(
           })
         : removeWindowsCheckout(repoPath, worktreePath, force, {
             ...options,
-            knownRemovedWorktree: removedWorktree
+            knownRemovedWorktree: await includeCommitsSinceListing(
+              repoPath,
+              removedWorktree,
+              detachedHead,
+              options
+            )
           }))
       // Release only this administrative entry, and never override a newly acquired Git lock.
       if (
@@ -177,19 +184,27 @@ async function performRemoveWorktree(
       try {
         await gitExecFileAsync(args, execOptions)
       } catch (error) {
-        if (
-          await tryRecoverMissingGitLinkRemovalError({
-            repoPath,
-            targetPath,
-            originalError: error,
-            options: cleanupOptions,
-            beforeCheckoutDelete: options.beforeCheckoutDelete,
-            requireDirectoryRemoved: hadMarker
-          })
-        ) {
-          return
+        // Git refuses every checkout holding submodules; force only after rechecking nothing would be lost.
+        const forceable =
+          isSubmoduleWorktreeRemovalRefusal(readGitCommandFailureText(error)) &&
+          (await recheckSubmoduleCheckoutBeforeForce(targetPath, cleanupOptions))
+        if (!forceable) {
+          if (
+            await tryRecoverMissingGitLinkRemovalError({
+              repoPath,
+              targetPath,
+              originalError: error,
+              options: cleanupOptions,
+              beforeCheckoutDelete: options.beforeCheckoutDelete,
+              requireDirectoryRemoved: hadMarker
+            })
+          ) {
+            return
+          }
+          throw error
         }
-        throw error
+        await options.beforeCheckoutDelete?.()
+        await gitExecFileAsync(['worktree', 'remove', '--force', worktreePath], execOptions)
       }
       await removeCheckoutLeftByGit(worktreePath, options, expectedRoot)
     }
@@ -297,32 +312,4 @@ function trackRemovalWriters(options: RemoveWorktreeOptions): {
     }
   }
   return { writers, options: workerOptions }
-}
-
-// Git can exit 0 leaving the emptied checkout directory; finish that accepted delete.
-async function removeCheckoutLeftByGit(
-  worktreePath: string,
-  options: RemoveWorktreeOptions,
-  expectedRoot?: string
-): Promise<void> {
-  // WSL-owned checkouts must be removed inside the distro.
-  if (options.wslDistro || parseWslPath(worktreePath)) {
-    return
-  }
-  try {
-    await lstat(worktreePath)
-  } catch (error) {
-    if (getErrorCode(error) === 'ENOENT') {
-      return
-    }
-    throw error
-  }
-  // Git removed the accepted checkout; a different root inode means a recreated folder, while the same inode is a leftover.
-  // Defer process inspection until after runUnderWorktreeDeleteLimit releases the deletion slot.
-  await removeUnregisteredHostCheckout(worktreePath, options.checkoutDeleteSignal, {
-    forbidAnyMarker: true,
-    requireMarker: true,
-    identifyBlockingProcesses: false,
-    ...(expectedRoot ? { expectedRoot } : {})
-  })
 }

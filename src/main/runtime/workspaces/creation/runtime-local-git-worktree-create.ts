@@ -13,12 +13,8 @@ import type {
 } from '../../../git/worktrees/worktree-operation-options'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
-import type {
-  RemoteFetchResult,
-  RemoteTrackingBase
-} from '../../repositories/runtime-remote-fetch-controller'
-import { staleRemoteTrackingBaseWarning } from '../../repositories/runtime-remote-tracking-base-fetch'
 import type { RuntimeLocalWorktreeCreateBase } from './runtime-local-worktree-create-base'
+import type { RuntimeLocalBaseRefRefresh } from './runtime-local-base-ref-refresh'
 import { isGeneratedWorktreeCreateName } from '../../../../shared/new-workspace/worktree-create-retry-policy'
 import {
   consumePreparedWorktreeCreate,
@@ -33,56 +29,10 @@ import { exactNameLateCollision } from '../../../workspaces/creation/worktree-cr
 import { runtimePathExists } from '../catalog/runtime-worktree-filesystem'
 import type { RecycledCheckoutClaim } from '../../../workspaces/recycle/worktree-recycle-claim'
 
-export type RuntimeLocalBaseRefRefresh = {
-  /** Awaits the deferred refresh started before naming, if any; returns a warning when it failed. */
-  finish: (checkoutExistingBranch: boolean) => Promise<string | undefined>
-}
-
-// Refresh cannot change base/name; overlap it with naming's PR lookup, then await before add as desktop does.
-export function startRuntimeLocalBaseRefRefresh(args: {
-  repoPath: string
-  base: RuntimeLocalWorktreeCreateBase
-  localWorktreeGitOptions: LocalGitExecOptions
-  refreshRemoteTrackingBase: (
-    repoPath: string,
-    base: RemoteTrackingBase,
-    options?: LocalGitExecOptions
-  ) => Promise<RemoteFetchResult>
-  fetchRemote: (repoPath: string, remote: string, options?: LocalGitExecOptions) => Promise<void>
-  timing: WorktreeCreateTimingRecorder
-}): RuntimeLocalBaseRefRefresh {
-  const { remoteTrackingBase, deferredRefresh } = args.base
-  if (remoteTrackingBase && deferredRefresh === 'tracking_ref') {
-    const refresh = args.refreshRemoteTrackingBase(
-      args.repoPath,
-      remoteTrackingBase,
-      args.localWorktreeGitOptions
-    )
-    // Handle refresh rejection even if naming throws before finish awaits it.
-    void refresh.catch(() => undefined)
-    return {
-      finish: async (checkoutExistingBranch) =>
-        staleRemoteTrackingBaseWarning(
-          await args.timing.time('refresh_base_ref', () => refresh),
-          remoteTrackingBase,
-          checkoutExistingBranch
-        )
-    }
-  }
-  if (deferredRefresh === 'origin') {
-    const originFetch = args.fetchRemote(args.repoPath, 'origin', args.localWorktreeGitOptions)
-    void originFetch.catch(() => undefined)
-    return {
-      finish: async () => {
-        try {
-          await args.timing.time('refresh_base_ref', () => originFetch)
-        } catch {}
-        return undefined
-      }
-    }
-  }
-  return { finish: async () => undefined }
-}
+export {
+  startRuntimeLocalBaseRefRefresh,
+  type RuntimeLocalBaseRefRefresh
+} from './runtime-local-base-ref-refresh'
 
 export async function createRuntimeLocalGitWorktree(args: {
   request: RuntimeManagedWorktreeCreateArgs
@@ -112,8 +62,11 @@ export async function createRuntimeLocalGitWorktree(args: {
   addResult: AddWorktreeResult
   staleBaseWarning?: string
 }> {
+  const staleBaseWarning = await args.baseRefRefresh.finish(args.checkoutExistingBranch, {
+    skipRequiredBaseSettlement:
+      args.request.branchIntent === 'open-existing-v2' && args.checkoutExistingBranch
+  })
   const { baseBranch, remoteTrackingBase } = args.base
-  const staleBaseWarning = await args.baseRefRefresh.finish(args.checkoutExistingBranch)
   const sparseDirectories = args.request.sparseCheckout
     ? normalizeSparseDirectories(args.request.sparseCheckout.directories)
     : []
@@ -136,6 +89,7 @@ export async function createRuntimeLocalGitWorktree(args: {
     ...preparedWorktreeOptions,
     // Name resolution only picks a path that does not exist and claims it.
     pathProvenAbsent: true,
+    ...(args.base.verifiedBase ? { verifiedBase: args.base.verifiedBase } : {}),
     ...(args.checkoutExistingBranch ? { checkoutExistingBranch: true } : {}),
     ...(args.request.branchIntent === 'open-existing-v2' && !args.checkoutExistingBranch
       ? { trackRemoteBranch: true }

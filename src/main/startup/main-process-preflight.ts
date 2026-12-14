@@ -8,15 +8,14 @@ import { configureSOrcaProfile } from './profile-startup/sorca-profile-preflight
 import { argvRequestsServeMode, normalizeServeModeArgv } from './serve-launch/serve-mode-argv'
 import {
   configureDevUserDataPath,
+  configureDisabledChromiumFeatures,
   configureElectronNetworkCompatibility,
   configureOrcaUserDataPathEnv,
-  disableUnsupportedChromiumFeatures,
   enableMainProcessGpuFeatures,
   installDevParentDisconnectQuit,
   installDevParentSignalQuit,
   installDevParentWatchdog,
-  patchPackagedProcessPath,
-  optOutOfHiddenPageWakeUpThrottling
+  patchPackagedProcessPath
 } from './configure-process'
 import * as serveUpdateHandoff from '../updater/serve-update-handoff'
 import {
@@ -97,7 +96,6 @@ import {
   failMainProcessPreflight
 } from './main-process-preflight-failure'
 import { ensureWindowsAppDataPath } from './windows-startup/windows-app-data-path'
-import { warnIfLayoutOwnerFlagMoved } from '../layout-owner/desktop-layout-owner-flag'
 
 export type MainProcessPreflightOptions = {
   focusExistingWindow: (request: { background?: boolean }) => void
@@ -203,7 +201,6 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
     setAppEnvironment(new ElectronAppEnvironment())
     // Capture after overrides, before ready-time app naming can change userData on case-sensitive filesystems.
     initDataPath()
-    void warnIfLayoutOwnerFlagMoved(getCanonicalUserDataPath())
     startEventLoopDelayProbe('main', getCanonicalUserDataPath(), process.env, readMainPowerContext)
     if (process.platform === 'win32') {
       void Promise.all([
@@ -281,7 +278,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
     installDevParentDisconnectQuit(shouldCoupleToDevParent)
     installDevParentWatchdog(shouldCoupleToDevParent)
     installDevParentSignalQuit(shouldCoupleToDevParent)
-    // #16761: supervised launches pin userData and must handle a disconnect before yielding.
+    // #16761: install supervisor disconnect after canonical path setup but before any await, which would allow orphaning before listener installation.
     serveUpdateHandoff.installServeSupervisorDisconnectQuit(state.isServeMode)
     // Use captured userData for the next-launch press-and-hold record.
     applyMacPressAndHoldDefaultAtStartup(getCanonicalUserDataPath())
@@ -311,9 +308,8 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
       platform: process.platform,
       ...getMainProcessLifecycleIdentity()
     })
-    disableUnsupportedChromiumFeatures()
-    // Keep unconditional because GPU-fallback launches skip feature setup.
-    optOutOfHiddenPageWakeUpThrottling()
+    // GPU fallback launches need the same disabled features.
+    configureDisabledChromiumFeatures()
     configureElectronNetworkCompatibility()
     configureLinuxDevShmUsage()
     maybeApplyGpuFallbackForThisLaunch()
