@@ -77,6 +77,10 @@ export function MobileImageViewer({
     close()
     return true
   })
+  const swipe = useMemo(
+    () => (onPrevious !== undefined || onNext !== undefined ? { onPrevious, onNext } : null),
+    [onPrevious, onNext]
+  )
   return (
     <Modal visible transparent animationType="none" onRequestClose={close}>
       <Animated.View style={[styles.backdrop, style]}>
@@ -88,6 +92,7 @@ export function MobileImageViewer({
             size={size}
             upscale={upscale}
             insets={contentInsets}
+            swipe={swipe}
           />
         </Animated.View>
         {onPrevious !== undefined || onNext !== undefined ? (

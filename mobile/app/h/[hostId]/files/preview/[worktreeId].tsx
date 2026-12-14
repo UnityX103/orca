@@ -37,6 +37,7 @@ export default withWorkspaceRoute(function MobileFilePreviewRoute() {
     column?: string | string[]
     name?: string | string[]
     worktreeName?: string | string[]
+    mediaSiblings?: string | string[]
   }>()
   const route = normalizeMobileFilePreviewRouteParams(params, t)
   const executionHost = useWorkspaceExecutionHost()

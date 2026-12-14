@@ -1,4 +1,5 @@
 import { MobileMarkdownPreviewImage } from './MobileMarkdownPreviewImage'
+import { MobileMarkdownImageGalleryProvider } from './MobileMarkdownImageGallery'
 import type { MobileFilePreviewRpcSender } from '../preview/mobile-file-preview-operations'
 import { classifyMobileArtifact } from '../preview/mobile-artifact-kind'
 import { ScrollView } from 'react-native'
@@ -40,42 +41,44 @@ export function MobileFileMarkdownPreview({
   const styles = useThemedStyles(filePreviewStylesSheet)
   const insets = useSafeAreaInsets()
   return mode === 'preview' ? (
-    <ScrollView
-      style={styles.scroll}
-      contentContainerStyle={[
-        styles.markdownContent,
-        { paddingBottom: insets.bottom + spacing.xl }
-      ]}
-    >
-      {truncated ? <MobileFilePreviewTruncatedNote byteLength={byteLength} /> : null}
-      <MobileMarkdown
-        content={content}
-        textScale={MOBILE_MARKDOWN_DOCUMENT_SCALE}
-        onOpenFile={onOpenFile}
-        renderImage={
-          worktreeId
-            ? (href, alt) => {
-                if (!/^https?:\/\//i.test(href)) {
-                  const kind = classifyMobileArtifact(href.split(/[?#]/, 1)[0] ?? '')
-                  if (kind !== 'image' && kind !== 'vector') {
-                    return null
+    <MobileMarkdownImageGalleryProvider>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.markdownContent,
+          { paddingBottom: insets.bottom + spacing.xl }
+        ]}
+      >
+        {truncated ? <MobileFilePreviewTruncatedNote byteLength={byteLength} /> : null}
+        <MobileMarkdown
+          content={content}
+          textScale={MOBILE_MARKDOWN_DOCUMENT_SCALE}
+          onOpenFile={onOpenFile}
+          renderImage={
+            worktreeId
+              ? (href, alt) => {
+                  if (!/^https?:\/\//i.test(href)) {
+                    const kind = classifyMobileArtifact(href.split(/[?#]/, 1)[0] ?? '')
+                    if (kind !== 'image' && kind !== 'vector') {
+                      return null
+                    }
                   }
+                  return (
+                    <MobileMarkdownPreviewImage
+                      key={`${worktreeId}:${relativePath}:${href}`}
+                      client={client ?? null}
+                      worktreeId={worktreeId}
+                      documentPath={relativePath}
+                      href={href}
+                      alt={alt}
+                    />
+                  )
                 }
-                return (
-                  <MobileMarkdownPreviewImage
-                    key={`${worktreeId}:${relativePath}:${href}`}
-                    client={client ?? null}
-                    worktreeId={worktreeId}
-                    documentPath={relativePath}
-                    href={href}
-                    alt={alt}
-                  />
-                )
-              }
-            : undefined
-        }
-      />
-    </ScrollView>
+              : undefined
+          }
+        />
+      </ScrollView>
+    </MobileMarkdownImageGalleryProvider>
   ) : (
     <MobileFilePreviewSourceText
       relativePath={relativePath}

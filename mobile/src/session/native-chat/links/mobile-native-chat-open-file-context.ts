@@ -1,6 +1,10 @@
 import { createContext, useContext } from 'react'
 
-type OpenFile = (pathText: string) => void
+export type MobileNativeChatOpenFileOptions = {
+  mediaSiblings?: readonly string[]
+}
+
+type OpenFile = (pathText: string, options?: MobileNativeChatOpenFileOptions) => void
 
 /** The chat's one file opener, provided by its view; undefined where the chat cannot open files. */
 export const MobileNativeChatOpenFileContext = createContext<OpenFile | undefined>(undefined)

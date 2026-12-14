@@ -14,10 +14,16 @@ import { useThemedStyles } from '../../theme/themed-styles'
 import { recomputeOn } from '../../hooks/recompute-on'
 import { chatAttachmentPreviewStylesSheet } from '../preview/mobile-file-preview-styles'
 import { formatPreviewByteLength } from '../preview/mobile-file-preview-response'
-import type { MobileFilePreviewRouteParams } from '../preview/mobile-file-preview-route'
+import {
+  parseMobileMediaSiblingsParam,
+  type MobileFilePreviewRouteParams
+} from '../preview/mobile-file-preview-route'
 import { MobileMediaPlayback } from '../media/MobileMediaPlayback'
 import { MobileDocumentPreview } from '../media/MobileDocumentPreview'
 import { MobilePanZoomImage } from '../media/presentation/MobilePanZoomImage'
+import { MobileMediaSwipeStage } from '../media/presentation/MobileMediaSwipeStage'
+import type { MobileMediaSwipe } from '../media/presentation/mobile-media-swipe'
+import { isSwipeableMobileMediaPath } from '../media/mobile-swipeable-media'
 import { isOfficeDocumentMime, mobileFileMediaMime } from '../media/mobile-file-media'
 import { createMobileMediaSink } from '../media/mobile-media-preview-cache'
 import {
@@ -53,32 +59,65 @@ type State =
   | { status: 'error'; error: unknown }
 
 export function MobileChatAttachmentRoute({ params }: { params: MobileFilePreviewRouteParams }) {
-  const path = params.absolutePath ?? ''
+  const initialPath = params.absolutePath ?? ''
+  const siblings = useMemo(() => {
+    const parsed = parseMobileMediaSiblingsParam(params.mediaSiblings).filter((candidate) =>
+      isSwipeableMobileMediaPath(candidate)
+    )
+    return parsed.length > 1 && parsed.includes(initialPath) ? parsed : []
+  }, [initialPath, params.mediaSiblings])
+  const [activePath, setActivePath] = useState(initialPath)
+  const path = siblings.length > 1 && siblings.includes(activePath) ? activePath : initialPath
+  const activeIndex = siblings.indexOf(path)
+  const effectiveParams = useMemo(
+    () => (path === initialPath ? params : { ...params, absolutePath: path, name: undefined }),
+    [initialPath, params, path]
+  )
+  const mediaNav = useMemo<{ swipe: MobileMediaSwipe; positionLabel: string } | null>(() => {
+    if (siblings.length < 2 || activeIndex === -1) {
+      return null
+    }
+    return {
+      swipe: {
+        onPrevious: activeIndex > 0 ? () => setActivePath(siblings[activeIndex - 1]!) : null,
+        onNext:
+          activeIndex < siblings.length - 1 ? () => setActivePath(siblings[activeIndex + 1]!) : null
+      },
+      positionLabel: `${activeIndex + 1} / ${siblings.length}`
+    }
+  }, [activeIndex, siblings])
   const kind = nativeChatAttachmentPreviewKind(path)
   // Markdown attachments render as prose with a Preview/Source switch and workspace-resolved file links.
   if (kind === 'text' && isMarkdownPath(path)) {
-    return <MobileChatAttachmentMarkdownPreview params={params} />
+    return <MobileChatAttachmentMarkdownPreview params={effectiveParams} />
   }
   // React Native's Image draws no SVG, so its markup reads as text; an image whose size can't be
   // checked before decoding (AVIF) gets the no-preview state.
   return kind === 'text' ||
     kind === 'csv' ||
     filePreviewForPath(path)?.mimeType === 'image/svg+xml' ? (
-    <MobileChatAttachmentPreview params={params} />
+    <MobileChatAttachmentPreview params={effectiveParams} />
   ) : (
     <MobileChatAttachmentFilePreview
-      params={params}
+      key={path}
+      params={effectiveParams}
       kind={kind === 'image' && !isRasterImagePath(path) ? 'none' : kind}
+      swipe={mediaNav?.swipe ?? null}
+      positionLabel={mediaNav?.positionLabel ?? null}
     />
   )
 }
 
 function MobileChatAttachmentFilePreview({
   params,
-  kind
+  kind,
+  swipe = null,
+  positionLabel = null
 }: {
   params: MobileFilePreviewRouteParams
   kind: NativeChatAttachmentPreviewKind
+  swipe?: MobileMediaSwipe | null
+  positionLabel?: string | null
 }) {
   const styles = useThemedStyles(chatAttachmentPreviewStylesSheet)
   const colors = useMobileColors()
@@ -176,34 +215,39 @@ function MobileChatAttachmentFilePreview({
       </View>
     )
   } else if (state.status === 'error') {
-    body =
-      state.error instanceof Error && state.error.message === TEXT_ATTACHMENT_HOST_UPDATE_ERROR ? (
-        <HostUpdateNotice
-          variant="screen"
-          hostId={params.hostId}
-          feature={t(
-            'chat.attachmentPreview.hostUpdateFeature',
-            'Attachment previews need a newer version.'
-          )}
-        />
-      ) : (
-        <MobileLoadErrorState
-          error={
-            state.error instanceof AttachmentOverSizeLimitError
-              ? new Error(
-                  t('chat.attachmentPreview.tooLarge', 'This file is too large to preview.')
-                )
-              : state.error
-          }
-          onRetry={() => setAttempt(attempt + 1)}
-        />
-      )
+    body = (
+      <MobileMediaSwipeStage swipe={swipe}>
+        {state.error instanceof Error &&
+        state.error.message === TEXT_ATTACHMENT_HOST_UPDATE_ERROR ? (
+          <HostUpdateNotice
+            variant="screen"
+            hostId={params.hostId}
+            feature={t(
+              'chat.attachmentPreview.hostUpdateFeature',
+              'Attachment previews need a newer version.'
+            )}
+          />
+        ) : (
+          <MobileLoadErrorState
+            error={
+              state.error instanceof AttachmentOverSizeLimitError
+                ? new Error(
+                    t('chat.attachmentPreview.tooLarge', 'This file is too large to preview.')
+                  )
+                : state.error
+            }
+            onRetry={() => setAttempt(attempt + 1)}
+          />
+        )}
+      </MobileMediaSwipeStage>
+    )
   } else if (state.status === 'ready') {
     body =
       kind === 'image' ? (
         <View style={styles.imageContainer}>
           <MobilePanZoomImage
             uri={state.uri}
+            swipe={swipe}
             onError={() =>
               setState({
                 status: 'error',
@@ -214,30 +258,39 @@ function MobileChatAttachmentFilePreview({
           />
         </View>
       ) : (
-        <MobileMediaPlayback key={state.uri} uri={state.uri} mimeType={mimeType} title={name} />
+        <MobileMediaPlayback
+          key={state.uri}
+          uri={state.uri}
+          mimeType={mimeType}
+          title={name}
+          swipe={swipe}
+        />
       )
   } else {
     const progressPercent =
       state.total > 0 ? Math.min(100, Math.round((state.bytes / state.total) * 100)) : 0
     body = (
-      <View style={styles.state}>
-        <ActivityIndicator color={colors.textSecondary} />
-        <Text style={styles.stateText}>
-          {state.total
-            ? t('files.fileMediaPreview.downloading', 'Downloading {{bytes}} of {{total}}', {
-                bytes: formatPreviewByteLength(state.bytes, t, locale),
-                total: formatPreviewByteLength(state.total, t, locale)
-              })
-            : t('chat.attachmentPreview.loading', 'Loading attachment…')}
-        </Text>
-        {state.total > 0 ? (
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
-          </View>
-        ) : null}
-      </View>
+      <MobileMediaSwipeStage swipe={swipe}>
+        <View style={styles.state}>
+          <ActivityIndicator color={colors.textSecondary} />
+          <Text style={styles.stateText}>
+            {state.total
+              ? t('files.fileMediaPreview.downloading', 'Downloading {{bytes}} of {{total}}', {
+                  bytes: formatPreviewByteLength(state.bytes, t, locale),
+                  total: formatPreviewByteLength(state.total, t, locale)
+                })
+              : t('chat.attachmentPreview.loading', 'Loading attachment…')}
+          </Text>
+          {state.total > 0 ? (
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
+            </View>
+          ) : null}
+        </View>
+      </MobileMediaSwipeStage>
     )
   }
+  const detailSubtitle = size > 0 ? `${type} · ${formatPreviewByteLength(size, t, locale)}` : type
   return (
     <SafeAreaView edges={['bottom']} style={styles.container}>
       <SafeAreaView edges={['top']} style={styles.header}>
@@ -250,7 +303,7 @@ function MobileChatAttachmentFilePreview({
             />
           }
           title={name}
-          subtitle={size > 0 ? `${type} · ${formatPreviewByteLength(size, t, locale)}` : type}
+          subtitle={positionLabel ? `${positionLabel} · ${detailSubtitle}` : detailSubtitle}
         />
       </SafeAreaView>
       {body}

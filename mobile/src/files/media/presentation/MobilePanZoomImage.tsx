@@ -3,6 +3,8 @@ import type {
   PanZoomInsets,
   PanZoomSize
 } from '../../../../../src/shared/document-preview/pan-zoom-view'
+import { SIDEBAR_SWIPE_OWNER_ATTRIBUTE } from '../../../terminal/document/surface-input/sidebar-swipe-handoff'
+import { hasMobileMediaSwipe, type MobileMediaSwipe } from './mobile-media-swipe'
 import { useMobilePanZoom } from './use-mobile-pan-zoom'
 
 type Props = {
@@ -13,6 +15,7 @@ type Props = {
   /** Let fit enlarge past natural size; vectors stay sharp. */
   upscale?: boolean
   insets?: PanZoomInsets
+  swipe?: MobileMediaSwipe | null
   onError?: () => void
 }
 
@@ -23,11 +26,13 @@ export function MobilePanZoomImage({
   size = null,
   upscale = false,
   insets,
+  swipe,
   onError
 }: Props) {
   const [loaded, setLoaded] = useState<{ uri: string; size: PanZoomSize } | null>(null)
   const content = size ?? (loaded?.uri === uri ? loaded.size : null)
-  const panZoom = useMobilePanZoom(content, upscale, insets)
+  const panZoom = useMobilePanZoom(content, upscale, insets, swipe)
+  const ownsSwipe = hasMobileMediaSwipe(swipe)
 
   const onLoad = (event: SyntheticEvent<HTMLImageElement>): void => {
     const { naturalWidth: width, naturalHeight: height } = event.currentTarget
@@ -37,7 +42,12 @@ export function MobilePanZoomImage({
   }
 
   return (
-    <div ref={panZoom.setCanvas} style={CANVAS_STYLE} {...panZoom.handlers}>
+    <div
+      ref={panZoom.setCanvas}
+      {...(ownsSwipe ? { [SIDEBAR_SWIPE_OWNER_ATTRIBUTE]: '1' } : {})}
+      style={CANVAS_STYLE}
+      {...panZoom.handlers}
+    >
       <img
         src={uri}
         alt={label}
@@ -51,7 +61,10 @@ export function MobilePanZoomImage({
                 left: panZoom.offset.x,
                 top: panZoom.offset.y,
                 width: content.width * panZoom.scale,
-                height: content.height * panZoom.scale
+                height: content.height * panZoom.scale,
+                ...(panZoom.swipeOffsetX !== 0
+                  ? { transform: `translateX(${panZoom.swipeOffsetX}px)` }
+                  : {})
               }
             : HIDDEN_IMAGE_STYLE
         }

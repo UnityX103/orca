@@ -23,6 +23,7 @@ export default withWorkspaceRoute(function MobileFilePreviewRoute() {
     column?: string | string[]
     name?: string | string[]
     worktreeName?: string | string[]
+    mediaSiblings?: string | string[]
   }>()
   return <MobileFilePreviewScreen route={normalizeMobileFilePreviewRouteParams(params, t)} />
 })

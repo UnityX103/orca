@@ -3,6 +3,13 @@ import type { MobileFilePreviewRpcSender } from '../preview/mobile-file-preview-
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { FlatList, View, Text, Pressable, Platform, type ListRenderItem } from 'react-native'
 import { Copy, MessageSquare, Send } from 'lucide-react-native'
+import { MobileMediaSwipeStage } from '../media/presentation/MobileMediaSwipeStage'
+import {
+  MobileSessionSiblingMediaBar,
+  MobileSessionSiblingMediaContent,
+  useSessionFileMediaNavigation,
+  type MobileSessionFileMediaContext
+} from './MobileSessionSiblingMediaBar'
 import {
   buildPlainMobileDiffSyntaxLines,
   highlightMobileDiffLines,
@@ -43,6 +50,7 @@ type FileReaderProps = {
   diffCommentActions?: DiffCommentActions
   // Where an unsaved note waits through leaving the file and the app being killed.
   noteDraftKey?: string
+  mediaSession?: MobileSessionFileMediaContext
 }
 
 export function FileReader(props: FileReaderProps) {
@@ -58,7 +66,8 @@ function FileReaderDocument({
   relativePath,
   language,
   diffCommentActions,
-  noteDraftKey
+  noteDraftKey,
+  mediaSession
 }: FileReaderProps) {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
@@ -73,6 +82,11 @@ function FileReaderDocument({
   const [diffSyntax, setDiffSyntax] = useState<DiffSyntaxState | null>(null)
   const [activeCommentLine, setActiveCommentLine] = useState<number | null>(null)
   const [previewMode, setPreviewMode] = useState<MobilePreviewMode>('preview')
+  const {
+    swipe: mediaSwipe,
+    browsedSibling,
+    positionLabel: folderPositionLabel
+  } = useSessionFileMediaNavigation(relativePath, mediaSession)
   const [keptNote, setKeptNote] = useDurableDraftField(noteDraftKey ?? null, 'note')
   const [localNote, setLocalNote] = useState('')
   const [commentDraft, setCommentDraft] = noteDraftKey
@@ -176,11 +190,40 @@ function FileReaderDocument({
     return () => clearTimeout(timer)
   }, [diffLanguage, doc])
 
+  if (folderPositionLabel && browsedSibling && mediaSession && mediaSwipe) {
+    return (
+      <View style={styles.markdownEditor}>
+        <MobileSessionSiblingMediaBar
+          name={browsedSibling.name}
+          positionLabel={folderPositionLabel}
+          onPrevious={mediaSwipe.onPrevious ?? null}
+          onNext={mediaSwipe.onNext ?? null}
+        />
+        <MobileSessionSiblingMediaContent
+          key={browsedSibling.relativePath}
+          client={client}
+          worktreeId={mediaSession.worktreeId}
+          relativePath={browsedSibling.relativePath}
+          title={browsedSibling.name}
+          swipe={mediaSwipe}
+        />
+      </View>
+    )
+  }
+
   if (!doc || doc.status === 'loading') {
-    return <MobileStateView loading title={t('session.fileReader.loading', 'Loading file…')} />
+    return (
+      <MobileMediaSwipeStage swipe={mediaSwipe}>
+        <MobileStateView loading title={t('session.fileReader.loading', 'Loading file…')} />
+      </MobileMediaSwipeStage>
+    )
   }
   if (doc.status === 'error') {
-    return <MobileLoadErrorState error={doc.message} />
+    return (
+      <MobileMediaSwipeStage swipe={mediaSwipe}>
+        <MobileLoadErrorState error={doc.message} />
+      </MobileMediaSwipeStage>
+    )
   }
 
   if (doc.kind === 'diff') {
@@ -265,17 +308,36 @@ function FileReaderDocument({
     )
   }
 
-  if (doc.kind === 'media') {
-    return <MobileFileMediaPreview media={doc.media} client={client} title={title} />
-  }
-  if (doc.kind === 'image') {
-    return (
-      <View style={styles.imagePreviewContainer}>
-        <MobilePanZoomImage
-          uri={doc.dataUri}
-          label={t('session.fileReader.imageLabel', '{{title}} image', { title })}
+  if (doc.kind === 'media' || doc.kind === 'image') {
+    const mediaBody =
+      doc.kind === 'media' ? (
+        <MobileFileMediaPreview
+          media={doc.media}
+          client={client}
+          title={title}
+          swipe={mediaSwipe}
         />
+      ) : (
+        <View style={styles.imagePreviewContainer}>
+          <MobilePanZoomImage
+            uri={doc.dataUri}
+            swipe={mediaSwipe}
+            label={t('session.fileReader.imageLabel', '{{title}} image', { title })}
+          />
+        </View>
+      )
+    return folderPositionLabel && mediaSwipe ? (
+      <View style={styles.markdownEditor}>
+        <MobileSessionSiblingMediaBar
+          name={title}
+          positionLabel={folderPositionLabel}
+          onPrevious={mediaSwipe.onPrevious ?? null}
+          onNext={mediaSwipe.onNext ?? null}
+        />
+        {mediaBody}
       </View>
+    ) : (
+      mediaBody
     )
   }
 

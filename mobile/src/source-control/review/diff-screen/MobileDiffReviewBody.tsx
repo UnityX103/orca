@@ -12,6 +12,7 @@ import { HostUpdateNotice } from '../../../host-update-notice/HostUpdateNotice'
 import { MobileDiffReviewLines, type LineRange } from './MobileDiffReviewLines'
 import { MobileFileMediaPreview } from '../../../files/media/MobileFileMediaPreview'
 import { MobilePanZoomImage } from '../../../files/media/presentation/MobilePanZoomImage'
+import type { MobileMediaSwipe } from '../../../files/media/presentation/mobile-media-swipe'
 import type { MobileFilePreviewRpcSender } from '../../../files/preview/mobile-file-preview-operations'
 import { filePreviewStylesSheet } from '../../../files/preview/mobile-file-preview-styles'
 import type {
@@ -48,6 +49,7 @@ type Props = {
   offline: boolean
   /** The section this screen walks; an empty one means the reader finished it. */
   filter: MobileDiffReviewQueueFilter
+  mediaSwipe?: MobileMediaSwipe | null
   onBack: () => void
 }
 
@@ -70,6 +72,7 @@ export function MobileDiffReviewBody({
   onRetry,
   offline,
   filter,
+  mediaSwipe = null,
   onBack
 }: Props) {
   const t = useMobileTranslation()
@@ -138,6 +141,7 @@ export function MobileDiffReviewBody({
         key={diffState.dataUri}
         diffState={diffState}
         title={currentItem?.filePath ?? ''}
+        swipe={mediaSwipe}
       />
     )
   }
@@ -147,6 +151,7 @@ export function MobileDiffReviewBody({
         media={diffState.media}
         client={client}
         title={currentItem?.filePath ?? ''}
+        swipe={mediaSwipe}
       />
     )
   }
@@ -175,10 +180,12 @@ export function MobileDiffReviewBody({
 /** Same view as the file tab: the image after the change, or the deleted one. */
 function DiffImage({
   diffState,
-  title
+  title,
+  swipe
 }: {
   diffState: Extract<ReviewDiffState, { kind: 'image' }>
   title: string
+  swipe: MobileMediaSwipe | null
 }) {
   const filePreviewStyles = useThemedStyles(filePreviewStylesSheet)
   const t = useMobileTranslation()
@@ -191,6 +198,7 @@ function DiffImage({
     <View style={filePreviewStyles.imageContainer}>
       <MobilePanZoomImage
         uri={diffState.dataUri}
+        swipe={swipe}
         onError={() => setFailed(true)}
         label={t('files.filePreviewBody.imageLabel', '{{title}} image', { title })}
       />

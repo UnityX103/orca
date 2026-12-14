@@ -22,6 +22,7 @@ import type { MobileNativeChatPromptCard } from './input/prompts/MobileNativeCha
 import type { MobileNativeChatInputLockStatus } from './composer/field/MobileNativeChatInputLockStatus'
 import type { MobileNativeChatPendingItem } from './transcript/projection/mobile-native-chat-render-data'
 import type { MobileWorkerApprovals } from './input/prompts/use-mobile-worker-approvals'
+import type { MobileNativeChatOpenFileOptions } from './links/mobile-native-chat-open-file-context'
 
 // unreachable: the host is out and nothing can wait for it, so the composer gives way to why.
 export type MobileNativeChatInputLockReason = 'disconnected' | 'unreachable' | 'waiting'
@@ -99,6 +100,6 @@ export type MobileNativeChatViewProps = MobileNativeChatSendProps &
     structuredComposer?: MobileNativeChatStructuredComposer | null
     askRequiresTerminal?: boolean
     promptKey?: string | null
-    onOpenFile?: (relativePath: string) => void
+    onOpenFile?: (relativePath: string, options?: MobileNativeChatOpenFileOptions) => void
     keyboardInset?: number
   }

@@ -25,6 +25,8 @@ import { createMobileMediaSink } from './mobile-media-preview-cache'
 import { MobileMediaPlayback } from './MobileMediaPlayback'
 import { MobileDocumentPreview } from './MobileDocumentPreview'
 import { MobilePanZoomImage } from './presentation/MobilePanZoomImage'
+import { MobileMediaSwipeStage } from './presentation/MobileMediaSwipeStage'
+import type { MobileMediaSwipe } from './presentation/mobile-media-swipe'
 import { filePreviewStylesSheet } from '../preview/mobile-file-preview-styles'
 import { formatPreviewByteLength } from '../preview/mobile-file-preview-response'
 import { MobileLoadErrorState } from '../../components/feedback/MobileStateView'
@@ -44,6 +46,7 @@ type Props = {
   media: MobileFileMedia
   client: MobileFilePreviewRpcSender | null
   title: string
+  swipe?: MobileMediaSwipe | null
   refreshTerminalArtifactSource?: (
     source: MobileTerminalArtifactPreviewSource,
     refusal: RpcFailure['error']
@@ -64,7 +67,7 @@ export function MobileFileMediaPreview(props: Props) {
   return <MediaDownload key={key} {...props} />
 }
 
-function MediaDownload({ media, client, title, refreshTerminalArtifactSource }: Props) {
+function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSource }: Props) {
   const styles = useThemedStyles(filePreviewStylesSheet)
   const colors = useMobileColors()
   const t = useMobileTranslation()
@@ -162,9 +165,11 @@ function MediaDownload({ media, client, title, refreshTerminalArtifactSource }: 
   }, [client, mediaKey, mediaPath, mimeType, isImage, attempt])
   if (!client) {
     return (
-      <View style={styles.state}>
-        <Text style={styles.stateText}>{t('common.waitingForHost', 'Waiting for host…')}</Text>
-      </View>
+      <MobileMediaSwipeStage swipe={swipe}>
+        <View style={styles.state}>
+          <Text style={styles.stateText}>{t('common.waitingForHost', 'Waiting for host…')}</Text>
+        </View>
+      </MobileMediaSwipeStage>
     )
   }
   if ('uri' in state) {
@@ -173,6 +178,7 @@ function MediaDownload({ media, client, title, refreshTerminalArtifactSource }: 
         <View style={styles.imageContainer}>
           <MobilePanZoomImage
             uri={state.uri}
+            swipe={swipe}
             onError={() =>
               setState({
                 error: translate('files.filePreviewScreen.loadFailed', 'Unable to load preview')
@@ -189,6 +195,7 @@ function MediaDownload({ media, client, title, refreshTerminalArtifactSource }: 
         uri={state.uri}
         mimeType={mimeType}
         title={title}
+        swipe={swipe}
         shareTarget={
           media.source === 'terminalArtifact'
             ? null
@@ -199,36 +206,44 @@ function MediaDownload({ media, client, title, refreshTerminalArtifactSource }: 
   }
   if ('hostOutdated' in state) {
     return (
-      <HostUpdateNotice
-        variant="screen"
-        feature={t(
-          'files.fileMediaPreview.needsNewerOrca',
-          'Previewing media needs a newer version.'
-        )}
-      />
+      <MobileMediaSwipeStage swipe={swipe}>
+        <HostUpdateNotice
+          variant="screen"
+          feature={t(
+            'files.fileMediaPreview.needsNewerOrca',
+            'Previewing media needs a newer version.'
+          )}
+        />
+      </MobileMediaSwipeStage>
     )
   }
   if ('error' in state) {
-    return <MobileLoadErrorState error={state.error} onRetry={() => setAttempt(attempt + 1)} />
+    return (
+      <MobileMediaSwipeStage swipe={swipe}>
+        <MobileLoadErrorState error={state.error} onRetry={() => setAttempt(attempt + 1)} />
+      </MobileMediaSwipeStage>
+    )
   }
   const progressPercent =
     state.total > 0 ? Math.min(100, Math.round((state.bytes / state.total) * 100)) : 0
   return (
-    <View style={styles.state}>
-      <ActivityIndicator color={colors.textSecondary} />
-      <Text style={styles.stateText}>
-        {state.total
-          ? t('files.fileMediaPreview.downloading', 'Downloading {{bytes}} of {{total}}', {
-              bytes: formatPreviewByteLength(state.bytes, t, locale),
-              total: formatPreviewByteLength(state.total, t, locale)
-            })
-          : t('files.fileMediaPreview.loading', 'Loading media...')}
-      </Text>
-      {state.total > 0 ? (
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
-        </View>
-      ) : null}
-    </View>
+    <MobileMediaSwipeStage swipe={swipe}>
+      <View style={styles.state}>
+        <ActivityIndicator color={colors.textSecondary} />
+        <Text style={styles.stateText}>
+          {state.total
+            ? t('files.fileMediaPreview.downloading', 'Downloading {{bytes}} of {{total}}', {
+                bytes: formatPreviewByteLength(state.bytes, t, locale),
+                total: formatPreviewByteLength(state.total, t, locale)
+              })
+            : t('files.fileMediaPreview.loading', 'Loading media...')}
+        </Text>
+        {state.total > 0 ? (
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
+          </View>
+        ) : null}
+      </View>
+    </MobileMediaSwipeStage>
   )
 }

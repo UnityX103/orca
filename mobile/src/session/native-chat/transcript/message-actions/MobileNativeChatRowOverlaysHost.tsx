@@ -1,4 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import type { AgentSessionRewindSurface } from '../../../../../../src/shared/agent-session/lifecycle/rewind/agent-session-rewind-request'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import { triggerMediumImpact } from '../../../../platform/haptics/haptics'
@@ -14,6 +21,8 @@ import {
   type MobileNativeChatRowActionsOptions,
   type MobileNativeChatViewedImage
 } from './mobile-native-chat-row-overlays'
+import { MobileViewerImageSet, type RegisteredViewerImage } from './mobile-native-chat-image-set'
+import { recomputeOn } from '../../../../hooks/recompute-on'
 import {
   useMobileNativeChatConversationState,
   type MobileNativeChatConversation
@@ -62,6 +71,7 @@ export function MobileNativeChatRowOverlaysHost({
     dialog,
     close: closeRewind
   } = useMobileNativeChatRewindDialog(rewind, unavailableLine)
+  const [imageSet] = useState(() => new MobileViewerImageSet())
   // Keep pressed message text with its conversation so streaming cannot rewrite an open sheet.
   const [shown, setShown] = useMobileNativeChatConversationState<{
     image?: MobileNativeChatViewedImage
@@ -71,6 +81,8 @@ export function MobileNativeChatRowOverlaysHost({
   const overlays = useMemo(
     () => ({
       openImage: (image: MobileNativeChatViewedImage) => setShown({ image }),
+      registerImage: (entry: RegisteredViewerImage) => imageSet.upsert(entry),
+      unregisterImage: (id: number) => imageSet.remove(id),
       openActions: (
         message: NativeChatMessage,
         via: 'longPress' | 'press' = 'longPress',
@@ -84,7 +96,7 @@ export function MobileNativeChatRowOverlaysHost({
       openRewind,
       imageSource
     }),
-    [setShown, openRewind, imageSource]
+    [imageSet, setShown, openRewind, imageSource]
   )
   // Why a ref: every markdown block reads openLink, so a reconnect must not change its identity.
   const linkRouteRef = useRef({ linkOpenMode, onOpenUrlInOrca })
@@ -104,7 +116,12 @@ export function MobileNativeChatRowOverlaysHost({
   const opened = useMemo(() => {
     const close = () => setShown(null)
     return shown?.image ? (
-      <MobileImageViewer {...shown.image} actions={MobileImageViewerActions} onClose={close} />
+      <ChatImageViewerOverlay
+        image={shown.image}
+        imageSet={imageSet}
+        onSelect={(next) => setShown({ image: next })}
+        onClose={close}
+      />
     ) : shown?.actionsFor ? (
       <MobileNativeChatMessageActionsSheet
         message={shown.actionsFor.message}
@@ -115,7 +132,7 @@ export function MobileNativeChatRowOverlaysHost({
     ) : shown?.link ? (
       <MobileLinkActionSheet url={shown.link} onClose={close} openInOrca={onOpenUrlInOrca} />
     ) : null
-  }, [shown, setShown, onOpenUrlInOrca, unavailableLine])
+  }, [imageSet, shown, setShown, onOpenUrlInOrca, unavailableLine])
   return (
     <MobileNativeChatRowOverlaysContext.Provider value={overlays}>
       <MarkdownLinkHandlerContext.Provider value={openLink}>
@@ -126,5 +143,57 @@ export function MobileNativeChatRowOverlaysHost({
       </MarkdownLinkHandlerContext.Provider>
       {dialog ? <MobileNativeChatRewindDialog dialog={dialog} onClose={closeRewind} /> : null}
     </MobileNativeChatRowOverlaysContext.Provider>
+  )
+}
+
+function ChatImageViewerOverlay({
+  image,
+  imageSet,
+  onSelect,
+  onClose
+}: {
+  image: MobileNativeChatViewedImage
+  imageSet: MobileViewerImageSet
+  onSelect: (next: MobileNativeChatViewedImage) => void
+  onClose: () => void
+}): React.JSX.Element {
+  // Only the open viewer subscribes, so mounting new thumbnails under streaming replies never re-renders the transcript.
+  const version = useSyncExternalStore(imageSet.subscribe, imageSet.getVersion)
+  const step = useMemo(
+    () =>
+      recomputeOn([version], () =>
+        image.id !== undefined ? imageSet.neighborsOf(image.id) : null
+      ),
+    [image.id, imageSet, version]
+  )
+  const current = step?.current ?? image
+  const many = step !== null && step.total > 1
+  return (
+    <MobileImageViewer
+      uri={current.uri}
+      label={current.label}
+      actions={MobileImageViewerActions}
+      onClose={onClose}
+      {...(many
+        ? {
+            onPrevious: step.previous
+              ? () =>
+                  onSelect({
+                    id: step.previous!.id,
+                    uri: step.previous!.uri,
+                    label: step.previous!.label
+                  })
+              : null,
+            onNext: step.next
+              ? () =>
+                  onSelect({
+                    id: step.next!.id,
+                    uri: step.next!.uri,
+                    label: step.next!.label
+                  })
+              : null
+          }
+        : {})}
+    />
   )
 }

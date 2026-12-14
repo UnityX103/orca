@@ -34,6 +34,7 @@ import { useChatAccountSignIn } from '../accounts/sign-in/use-chat-account-sign-
 import { useHostProfile } from '../host-catalog/use-host-profile'
 import { useHostDisplay } from '../host-descriptors/use-host-display'
 import { FileReader } from '../files/session-documents/MobileSessionFileReader'
+import { buildSessionFileMediaContext } from '../files/session-documents/MobileSessionSiblingMediaBar'
 import { MobileSessionContentState } from './MobileSessionContentState'
 import { MobileStateView } from '../components/feedback/MobileStateView'
 import { MarkdownReader } from '../files/session-documents/MobileSessionMarkdownReader'
@@ -200,6 +201,7 @@ export function MobileSessionActiveContent(props: {
           title={activeFileTab.title || t('session.activeContent.fileTitle', 'File')}
           relativePath={activeFileTab.relativePath}
           language={activeFileTab.language}
+          mediaSession={buildSessionFileMediaContext(controller, activeFileTab, executionHost)}
           noteDraftKey={
             fileTabTakesNotes
               ? workspaceDraftRowKey(

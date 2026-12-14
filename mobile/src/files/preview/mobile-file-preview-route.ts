@@ -21,6 +21,7 @@ export type MobileFilePreviewRouteParams = {
   column?: string
   name?: string
   worktreeName?: string
+  mediaSiblings?: string
 }
 
 export type MobileFilePreviewRouteState =
@@ -49,6 +50,7 @@ type RawPreviewRouteParams = {
   column?: MobileFilePreviewParamValue
   name?: MobileFilePreviewParamValue
   worktreeName?: MobileFilePreviewParamValue
+  mediaSiblings?: MobileFilePreviewParamValue
 }
 
 function singleParam(value: MobileFilePreviewParamValue): string | null {
@@ -84,7 +86,8 @@ export function normalizeMobileFilePreviewRouteParams(
             worktreeId,
             source,
             absolutePath,
-            name: optionalSingleParam(params.name)
+            name: optionalSingleParam(params.name),
+            mediaSiblings: optionalSingleParam(params.mediaSiblings)
           }
         }
       : {
@@ -162,4 +165,52 @@ export function createMobileFilePreviewHref(
 
 export function displayNameFromPreviewPath(relativePath: string): string {
   return relativePath.split(/[\\/]/).findLast(Boolean) ?? relativePath
+}
+
+const MAX_MEDIA_SIBLINGS_ITEMS = 30
+const MAX_MEDIA_SIBLINGS_PARAM_LENGTH = 4096
+
+export function encodeMobileMediaSiblingsParam(paths: readonly string[]): string | undefined {
+  const unique: string[] = []
+  const seen = new Set<string>()
+  for (const path of paths) {
+    if (path && !seen.has(path)) {
+      seen.add(path)
+      unique.push(path)
+      if (unique.length >= MAX_MEDIA_SIBLINGS_ITEMS) {
+        break
+      }
+    }
+  }
+  if (unique.length < 2) {
+    return undefined
+  }
+  const encoded = JSON.stringify(unique)
+  return encoded.length <= MAX_MEDIA_SIBLINGS_PARAM_LENGTH ? encoded : undefined
+}
+
+export function parseMobileMediaSiblingsParam(raw: string | undefined): string[] {
+  if (!raw || raw.length > MAX_MEDIA_SIBLINGS_PARAM_LENGTH) {
+    return []
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) {
+      return []
+    }
+    const result: string[] = []
+    const seen = new Set<string>()
+    for (const entry of parsed) {
+      if (typeof entry === 'string' && entry.length > 0 && !seen.has(entry)) {
+        seen.add(entry)
+        result.push(entry)
+        if (result.length >= MAX_MEDIA_SIBLINGS_ITEMS) {
+          break
+        }
+      }
+    }
+    return result
+  } catch {
+    return []
+  }
 }

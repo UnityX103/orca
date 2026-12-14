@@ -184,6 +184,19 @@ export function MobileDiffReviewScreenView({ controller, hostConnection, onBack 
               onRetry={controller.retryAction ?? undefined}
               offline={controller.connState !== 'connected'}
               filter={controller.filter}
+              mediaSwipe={
+                controller.filteredQueue.length > 1
+                  ? {
+                      onPrevious:
+                        controller.currentIndex > 0 ? () => controller.moveFile('previous') : null,
+                      onNext:
+                        controller.currentIndex >= 0 &&
+                        controller.currentIndex < controller.filteredQueue.length - 1
+                          ? () => controller.moveFile('next')
+                          : null
+                    }
+                  : null
+              }
               onBack={onBack}
             />
             {item ? (

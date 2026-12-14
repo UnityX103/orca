@@ -2,7 +2,7 @@ import { useNativeChatProseText } from '../../preferences/native-chat-text-setti
 import { mobileNativeChatImageLabel } from './mobile-native-chat-image-label'
 import { mobileNativeChatMarkdownImageBlock } from './mobile-native-chat-markdown-image-block'
 import { useCallback, useContext, useEffect, useState } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { INLINE_TEXT_SELECTION } from '../../../../platform/text-selection/inline-text-selection'
 import { MobileNativeChatMarkdown } from './MobileNativeChatMarkdown'
 import { MobileMarkdownRemoteImageGate } from '../../../../components/markdown/blocks/MobileMarkdownRemoteImageGate'
@@ -21,6 +21,7 @@ import { isAgentSessionHostStatusPresentation } from '../../../../../../src/shar
 import { withoutPendingNativeChatVisualDirectiveTail } from '../../../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
 import { stripNativeChatAttachmentTokens } from '../../../../../../src/shared/native-chat/attachments/native-chat-text-attachment-references'
 import { MobileNativeChatRowOverlaysContext } from '../message-actions/mobile-native-chat-row-overlays'
+import { allocateViewerImageId } from '../message-actions/mobile-native-chat-image-set'
 import { MobileNativeChatMarkdownRowKeyContext } from '../viewport/mobile-native-chat-disclosure-store'
 import {
   isRenderableImageUri,
@@ -212,7 +213,11 @@ function ImageAttachmentContent({
 }): React.JSX.Element {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
-  const { openImage, imageSource } = useContext(MobileNativeChatRowOverlaysContext)
+  const { openImage, registerImage, unregisterImage, imageSource } = useContext(
+    MobileNativeChatRowOverlaysContext
+  )
+  const [imageId] = useState(allocateViewerImageId)
+  const [thumbElement, setThumbElement] = useState<Element | null>(null)
   const direct = block.url ?? block.path
   const renderable = isRenderableImageUri(direct) ? direct : null
   const hostPath = !renderable && imageSource && block.path ? block.path : null
@@ -237,6 +242,17 @@ function ImageAttachmentContent({
     hostPath && hostRead?.path === hostPath && hostRead.source === imageSource ? hostRead : null
   const uri = renderable ?? read?.uri
   const label = block.alt ?? t('chat.nativeChatProse.attachedImage', 'Attached image')
+  useEffect(() => {
+    if (!uri) {
+      unregisterImage?.(imageId)
+      return
+    }
+    registerImage?.({ id: imageId, uri, label, element: thumbElement })
+  }, [imageId, label, registerImage, thumbElement, unregisterImage, uri])
+  useEffect(() => () => unregisterImage?.(imageId), [imageId, unregisterImage])
+  const setThumbRef = useCallback((node: unknown) => {
+    setThumbElement(typeof Element !== 'undefined' && node instanceof Element ? node : null)
+  }, [])
   if (hostPath && !read) {
     return <View style={styles.imageThumb} accessibilityLabel={label} />
   }
@@ -250,8 +266,9 @@ function ImageAttachmentContent({
   }
   return (
     <Pressable
+      ref={Platform.OS === 'web' ? setThumbRef : undefined}
       style={({ pressed }) => pressed && pressedStyle}
-      onPress={() => openImage?.({ uri, label })}
+      onPress={() => openImage?.({ id: imageId, uri, label })}
       onLongPress={onLongPress}
       accessibilityRole="imagebutton"
       accessibilityLabel={label}

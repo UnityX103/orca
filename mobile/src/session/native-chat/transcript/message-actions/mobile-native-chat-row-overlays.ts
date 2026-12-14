@@ -1,8 +1,9 @@
 import { createContext } from 'react'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import type { MobileNativeChatImageSource } from '../../visual/mobile-native-chat-image-preview'
+import type { RegisteredViewerImage } from './mobile-native-chat-image-set'
 
-export type MobileNativeChatViewedImage = { uri: string; label: string }
+export type MobileNativeChatViewedImage = { uri: string; label: string; id?: number }
 
 export type MobileNativeChatRowActionsOptions = { rewindable?: true }
 
@@ -10,6 +11,9 @@ export type MobileNativeChatRowActionsOptions = { rewindable?: true }
 export type MobileNativeChatRowOverlays = {
   /** Absent outside a transcript's overlay host, where no viewer can open. */
   openImage?: (image: MobileNativeChatViewedImage) => void
+  /** Registers a drawn chat image thumbnail so the full-screen viewer can swipe across siblings. */
+  registerImage?: (entry: RegisteredViewerImage) => void
+  unregisterImage?: (id: number) => void
   /** A long press buzzes as the sheet opens; a tap on ⋯ opens it silently. */
   openActions: (
     message: NativeChatMessage,

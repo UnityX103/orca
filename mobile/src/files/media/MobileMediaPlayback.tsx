@@ -9,6 +9,8 @@ import { FileShareRefusedError } from '../../platform/file-sharing/file-sharer-c
 import { triggerError } from '../../platform/haptics/haptics'
 import { filePreviewStylesSheet } from '../preview/mobile-file-preview-styles'
 import { useThemedStyles } from '../../theme/themed-styles'
+import { MobileMediaSwipeStage } from './presentation/MobileMediaSwipeStage'
+import type { MobileMediaSwipe } from './presentation/mobile-media-swipe'
 
 export type MobileMediaPlaybackShareTarget = {
   worktreeId: string
@@ -20,6 +22,7 @@ export type MobileMediaPlaybackProps = {
   mimeType: string
   title: string
   shareTarget?: MobileMediaPlaybackShareTarget | null
+  swipe?: MobileMediaSwipe | null
 }
 
 type PlaybackFailure = {
@@ -50,7 +53,8 @@ export function MobileMediaPlayback({
   uri,
   mimeType,
   title,
-  shareTarget = null
+  shareTarget = null,
+  swipe = null
 }: MobileMediaPlaybackProps) {
   const styles = useThemedStyles(filePreviewStylesSheet)
   const t = useMobileTranslation()
@@ -150,22 +154,24 @@ export function MobileMediaPlayback({
             'Unable to play this media file. Its codec may not be supported on this device.'
           ))
     return (
-      <MobileStateView
-        icon={CircleAlert}
-        title={t('common.loadError.title', 'Unable to Load')}
-        message={message}
-        details={failure.details}
-        action={
-          shareTarget && sharer
-            ? {
-                label: sharing
-                  ? t('files.fileMediaPreview.preparingShare', 'Preparing to share…')
-                  : t('files.fileExplorerRowActions.share', 'Share'),
-                onPress: shareMedia
-              }
-            : null
-        }
-      />
+      <MobileMediaSwipeStage swipe={swipe}>
+        <MobileStateView
+          icon={CircleAlert}
+          title={t('common.loadError.title', 'Unable to Load')}
+          message={message}
+          details={failure.details}
+          action={
+            shareTarget && sharer
+              ? {
+                  label: sharing
+                    ? t('files.fileMediaPreview.preparingShare', 'Preparing to share…')
+                    : t('files.fileExplorerRowActions.share', 'Share'),
+                  onPress: shareMedia
+                }
+              : null
+          }
+        />
+      </MobileMediaSwipeStage>
     )
   }
 
@@ -188,23 +194,27 @@ export function MobileMediaPlayback({
   }
   if (isAudio) {
     return (
-      <View style={styles.audioStage}>
-        {title ? (
-          <Text style={styles.audioTitle} numberOfLines={2}>
-            {title}
-          </Text>
-        ) : null}
-        <audio {...props} style={{ width: '100%' }} />
-      </View>
+      <MobileMediaSwipeStage swipe={swipe} guardVideoControls>
+        <View style={styles.audioStage}>
+          {title ? (
+            <Text style={styles.audioTitle} numberOfLines={2}>
+              {title}
+            </Text>
+          ) : null}
+          <audio {...props} style={{ width: '100%' }} />
+        </View>
+      </MobileMediaSwipeStage>
     )
   }
   return (
-    <View style={styles.videoStage}>
-      <video
-        {...props}
-        playsInline
-        style={{ width: '100%', maxHeight: '100%', objectFit: 'contain' }}
-      />
-    </View>
+    <MobileMediaSwipeStage swipe={swipe} guardVideoControls>
+      <View style={styles.videoStage}>
+        <video
+          {...props}
+          playsInline
+          style={{ width: '100%', maxHeight: '100%', objectFit: 'contain' }}
+        />
+      </View>
+    </MobileMediaSwipeStage>
   )
 }

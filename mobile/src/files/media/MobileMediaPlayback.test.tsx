@@ -48,7 +48,8 @@ vi.mock('../../platform/file-sharing/file-sharer', () => ({
 }))
 
 vi.mock('../../platform/haptics/haptics', () => ({
-  triggerError: vi.fn()
+  triggerError: vi.fn(),
+  triggerSelection: vi.fn()
 }))
 
 vi.mock('../../mobile-web-shell/bridge/page-lifecycle/bridge-app-inactive', () => ({
@@ -151,5 +152,65 @@ describe('MobileMediaPlayback', () => {
       artifactVideo.props.onError({ currentTarget: { error: { code: 4 } } })
     })
     expect(readLastStateView()?.action).toBeNull()
+  })
+
+  it('switches video on horizontal swipe across the video body while ignoring bottom controls scrubber drags', () => {
+    const onPrevious = vi.fn()
+    const onNext = vi.fn()
+    const blobUri = 'blob:orca-mobile-web://session-1/video-swipe'
+    act(() => {
+      renderer = create(
+        <MobileMediaPlayback
+          uri={blobUri}
+          mimeType="video/mp4"
+          title="demo.mp4"
+          swipe={{ onPrevious, onNext }}
+        />
+      )
+    })
+
+    const stage = renderer!.root.find(
+      (node) => node.type === 'div' && typeof node.props.onPointerDown === 'function'
+    )
+    const fakeVideo = document.createElement('video')
+    fakeVideo.getBoundingClientRect = () =>
+      ({
+        top: 100,
+        bottom: 400,
+        left: 0,
+        right: 390,
+        width: 390,
+        height: 300,
+        x: 0,
+        y: 100,
+        toJSON: () => ({})
+      }) as DOMRect
+
+    const makeEvent = (clientX: number, clientY: number, timeStamp: number) => ({
+      pointerId: 1,
+      clientX,
+      clientY,
+      timeStamp,
+      target: fakeVideo,
+      currentTarget: { setPointerCapture: () => {} }
+    })
+
+    // Drag in the bottom 72px video control bar (y=360 inside 100..400): must NOT trigger swipe.
+    act(() => stage.props.onPointerDown(makeEvent(260, 360, 100)))
+    act(() => stage.props.onPointerMove(makeEvent(140, 360, 150)))
+    act(() => stage.props.onPointerUp(makeEvent(140, 360, 200)))
+    expect(onNext).not.toHaveBeenCalled()
+
+    // Drag across the main video surface (y=220): leftward swipe triggers onNext.
+    act(() => stage.props.onPointerDown(makeEvent(260, 220, 300)))
+    act(() => stage.props.onPointerMove(makeEvent(150, 224, 350)))
+    act(() => stage.props.onPointerUp(makeEvent(150, 224, 400)))
+    expect(onNext).toHaveBeenCalledTimes(1)
+
+    // Rightward swipe triggers onPrevious.
+    act(() => stage.props.onPointerDown(makeEvent(120, 220, 500)))
+    act(() => stage.props.onPointerMove(makeEvent(230, 222, 550)))
+    act(() => stage.props.onPointerUp(makeEvent(230, 222, 600)))
+    expect(onPrevious).toHaveBeenCalledTimes(1)
   })
 })

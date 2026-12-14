@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { useCallback, useEffect, useState } from 'react'
+import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { ImageFadeIn } from '../../components/motion/ImageFadeIn'
 import { spacing, typography, pressedStyle } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { MobileLoadErrorState } from '../../components/feedback/MobileStateView'
 import { MobileImageViewer } from '../media/presentation/MobileImageViewer'
 import { MobileImageViewerActions } from '../../session/native-chat/visual/MobileImageViewerActions'
+import { allocateViewerImageId } from '../../session/native-chat/transcript/message-actions/mobile-native-chat-image-set'
+import { useMobileMarkdownImageGallery } from './MobileMarkdownImageGallery'
 import type { MobileFilePreviewRpcSender } from '../preview/mobile-file-preview-operations'
 import { loadMarkdownPreviewImage } from './mobile-markdown-image-source'
 import { translate } from '../../i18n/mobile-i18n'
@@ -22,10 +24,28 @@ type Props = {
 export function MobileMarkdownPreviewImage({ client, worktreeId, documentPath, href, alt }: Props) {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
+  const gallery = useMobileMarkdownImageGallery()
+  const [imageId] = useState(allocateViewerImageId)
+  const [thumbElement, setThumbElement] = useState<Element | null>(null)
   const [load, setLoad] = useState<{ uri?: string; error?: string }>({})
   const [attempt, setAttempt] = useState(0)
   const [aspectRatio, setAspectRatio] = useState(16 / 9)
   const [expanded, setExpanded] = useState(false)
+  const label = alt || t('files.markdownPreviewImage.imageLabel', 'Markdown image')
+  useEffect(() => {
+    if (!gallery) {
+      return
+    }
+    if (!load.uri) {
+      gallery.unregisterImage(imageId)
+      return
+    }
+    gallery.registerImage({ id: imageId, uri: load.uri, label, element: thumbElement })
+  }, [gallery, imageId, label, load.uri, thumbElement])
+  useEffect(() => () => gallery?.unregisterImage(imageId), [gallery, imageId])
+  const setThumbRef = useCallback((node: unknown) => {
+    setThumbElement(typeof Element !== 'undefined' && node instanceof Element ? node : null)
+  }, [])
   useEffect(() => {
     let cancelled = false
     void loadMarkdownPreviewImage(client, worktreeId, documentPath, href).then(
@@ -71,9 +91,16 @@ export function MobileMarkdownPreviewImage({ client, worktreeId, documentPath, h
         />
       ) : (
         <Pressable
+          ref={Platform.OS === 'web' ? setThumbRef : undefined}
           style={({ pressed }) => pressed && pressedStyle}
           disabled={!load.uri}
-          onPress={() => setExpanded(true)}
+          onPress={() => {
+            if (load.uri && gallery) {
+              gallery.openImage({ id: imageId, uri: load.uri, label })
+            } else {
+              setExpanded(true)
+            }
+          }}
           accessibilityRole="button"
           accessibilityLabel={
             alt
@@ -84,7 +111,7 @@ export function MobileMarkdownPreviewImage({ client, worktreeId, documentPath, h
           <ImageFadeIn
             uri={load.uri}
             aspectRatio={aspectRatio}
-            accessibilityLabel={alt || t('files.markdownPreviewImage.imageLabel', 'Markdown image')}
+            accessibilityLabel={label}
             onError={() =>
               setLoad({
                 error: translate('files.markdownPreviewImage.loadFailed', 'Unable to load image')
@@ -94,10 +121,10 @@ export function MobileMarkdownPreviewImage({ client, worktreeId, documentPath, h
         </Pressable>
       )}
       {alt ? <Text style={styles.caption}>{alt}</Text> : null}
-      {expanded && load.uri ? (
+      {!gallery && expanded && load.uri ? (
         <MobileImageViewer
           uri={load.uri}
-          label={alt || t('files.markdownPreviewImage.imageLabel', 'Markdown image')}
+          label={label}
           actions={MobileImageViewerActions}
           onClose={() => setExpanded(false)}
         />

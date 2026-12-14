@@ -10,6 +10,8 @@ import { MobileFilePreviewSourceText } from './MobileFilePreviewSourceText'
 import type { MobileFilePreviewLineColumn } from './mobile-file-preview-line-column'
 import { filePreviewStylesSheet } from './mobile-file-preview-styles'
 import { MobilePanZoomImage } from '../media/presentation/MobilePanZoomImage'
+import { MobileMediaSwipeStage } from '../media/presentation/MobileMediaSwipeStage'
+import type { MobileMediaSwipe } from '../media/presentation/mobile-media-swipe'
 import { MobileHtmlPreview } from './documents/MobileHtmlPreview'
 import { MobileSvgPreview } from './documents/MobileSvgPreview'
 import {
@@ -47,6 +49,7 @@ type Props = {
   onOpenFileFailed: (message: string) => void
   /** Null where the only retry is a re-dial this document cannot make. */
   onRetry: (() => void) | null
+  swipe?: MobileMediaSwipe | null
   onTerminalArtifactSourceRefreshed?: (source: MobileTerminalArtifactPreviewSource) => void
 }
 
@@ -66,13 +69,25 @@ export function MobileFilePreviewBody({
     onOpenFailed: onOpenFileFailed
   })
   if (preview.status === 'loading') {
-    return <MobileStateView loading title={preview.message} />
+    return (
+      <MobileMediaSwipeStage swipe={options.swipe}>
+        <MobileStateView loading title={preview.message} />
+      </MobileMediaSwipeStage>
+    )
   }
   if (preview.status === 'waiting') {
-    return <MobileOfflineState onReconnect={options.onRetry} />
+    return (
+      <MobileMediaSwipeStage swipe={options.swipe}>
+        <MobileOfflineState onReconnect={options.onRetry} />
+      </MobileMediaSwipeStage>
+    )
   }
   if (preview.status === 'error') {
-    return <MobileLoadErrorState error={preview.message} onRetry={options.onRetry} />
+    return (
+      <MobileMediaSwipeStage swipe={options.swipe}>
+        <MobileLoadErrorState error={preview.message} onRetry={options.onRetry} />
+      </MobileMediaSwipeStage>
+    )
   }
   if (preview.status === 'empty') {
     return options.editable ? (
@@ -88,6 +103,7 @@ export function MobileFilePreviewBody({
         media={preview.media}
         client={activeClient}
         title={options.title}
+        swipe={options.swipe}
         refreshTerminalArtifactSource={
           activeClient
             ? async (source, refusal) => {
@@ -112,6 +128,7 @@ export function MobileFilePreviewBody({
       <View style={styles.imageContainer}>
         <MobilePanZoomImage
           uri={preview.dataUri}
+          swipe={options.swipe}
           onError={options.onImageError}
           label={t('files.filePreviewBody.imageLabel', '{{title}} image', {
             title: options.title
