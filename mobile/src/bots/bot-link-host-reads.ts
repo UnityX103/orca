@@ -12,6 +12,7 @@ import {
   scopeRpcClientToExecutionHost
 } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
 import { relayHostsListRead } from '../worktree/execution-hosts/server-workspace-operations'
+import { isRelayedRemoteHost } from '../host-catalog/host-remote-hosts-preference'
 import { hostBotsKey, readHostBots, type HostBotsRead } from './host-bots-read'
 import { readWhileBotLinkConnected } from './bot-link-connection-read'
 import type { SendRequestOptions } from '../transport/rpc/unvalidated-rpc-request-port'
@@ -29,6 +30,8 @@ export type BotLinkComputerAnswer<A extends BotLinkAnswer = BotLinkAnswer> = {
   /** A relayed server's name; the paired computer's own name is its profile's. */
   serverLabel?: string
   installationId?: string
+  /** Set when this relayed host is the paired Windows computer's own local WSL distro. */
+  isWsl?: true
   answer: A
 }
 
@@ -77,7 +80,8 @@ export async function readBotComputerAnswers(
   client: RpcClient,
   pairedHostId: string,
   /** Absent, each list read joins one already out for the same computer. */
-  options?: SendRequestOptions
+  options?: SendRequestOptions,
+  readOptions?: { excludeRemoteHosts?: boolean }
 ): Promise<BotComputerAnswer[]> {
   const status = await readHostStatusReply(client, options)
     .then((reply) => readProbedHostStatus(reply)?.status ?? null)
@@ -119,8 +123,11 @@ export async function readBotComputerAnswers(
       }
     ]
   }
+  const listedServers = readOptions?.excludeRemoteHosts
+    ? servers.filter((server) => !isRelayedRemoteHost(server))
+    : servers
   const answers = await Promise.all(
-    servers.map(async (server): Promise<BotComputerAnswer> => {
+    listedServers.map(async (server): Promise<BotComputerAnswer> => {
       const key = hostBotsKey(pairedHostId, server.hostId)
       const answer: BotComputerRead =
         server.relay === 'ready'
@@ -134,6 +141,7 @@ export async function readBotComputerAnswers(
         executionHost: server.hostId,
         serverLabel: server.label,
         ...(server.installationId ? { installationId: server.installationId } : {}),
+        ...(server.wsl ? { isWsl: true as const } : {}),
         answer
       }
     })

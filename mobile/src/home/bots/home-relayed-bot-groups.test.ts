@@ -752,4 +752,72 @@ describe('relayed bot groups across Home and Host lists', () => {
       ])
     )
   })
+
+  it('hides relayed remote server bots and groups on Home when the paired host excludes remote hosts, while keeping local WSL bots', () => {
+    const localBot = makeBot('b-local', 'LocalBot', 'fw-b-local')
+    const remoteBot = makeBot('b-remote', 'WindowsBot', 'fw-b-remote')
+    const wslBot = makeBot('b-wsl', 'WslBot', 'fw-b-wsl')
+    const localKey = hostBotsKey('win-1', LOCAL_EXECUTION_HOST_ID)
+    const remoteKey = hostBotsKey('win-1', 'runtime:mac-remote')
+    const wslKey = hostBotsKey('win-1', 'runtime:wsl-ubuntu')
+    const read: HomeComputerBots = {
+      answers: [
+        {
+          key: localKey,
+          pairedHostId: 'win-1',
+          executionHost: LOCAL_EXECUTION_HOST_ID,
+          installationId: 'inst-win',
+          answer: botsAnswer([localBot])
+        },
+        {
+          key: remoteKey,
+          pairedHostId: 'win-1',
+          executionHost: 'runtime:mac-remote',
+          serverLabel: 'Remote Mac',
+          installationId: 'inst-mac',
+          answer: botsAnswer([remoteBot])
+        },
+        {
+          key: wslKey,
+          pairedHostId: 'win-1',
+          executionHost: 'runtime:wsl-ubuntu',
+          serverLabel: 'Ubuntu',
+          installationId: 'inst-wsl',
+          isWsl: true,
+          answer: botsAnswer([wslBot])
+        }
+      ],
+      groupsByKey: { [localKey]: [], [remoteKey]: [], [wslKey]: [] },
+      accessRequests: {},
+      epoch: 'epoch-1',
+      readAt: 1000
+    }
+    const excluded = new Set(['win-1'])
+    const targets = selectHomeRelayedGroupTargets({
+      hosts: [{ id: 'win-1' }],
+      hostStates: { 'win-1': 'connected' },
+      unreachableHosts: new Set(),
+      excludedRemoteHostIds: excluded,
+      botsByHost: { 'win-1': read },
+      freshHosts: new Set(['win-1']),
+      kept: {},
+      hydrated: new Set(['win-1'])
+    })
+    expect(targets.map((target) => target.executionHost)).toEqual(['runtime:wsl-ubuntu'])
+
+    const result = homeBotRows({
+      hosts: [{ id: 'win-1', name: 'My PC' }],
+      hostStates: { 'win-1': 'connected' },
+      unreachableHosts: new Set(),
+      excludedRemoteHostIds: excluded,
+      botsByHost: { 'win-1': read },
+      freshHosts: new Set(['win-1']),
+      kept: {},
+      hydrated: new Set(['win-1']),
+      worktreeInfo: {},
+      now: 2000,
+      t
+    })
+    expect(result.rows.map((row) => row.title).sort()).toEqual(['LocalBot', 'WslBot'])
+  })
 })

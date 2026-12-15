@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { createBridgeInitFrame } from '../bridge/protocol/bridge-init-frame'
 import {
   closedBotGroupThreadsStorageKey,
+  HOST_EXCLUDE_REMOTE_HOSTS_PREFIX,
+  hostExcludeRemoteHostsStorageKey,
   isHostWorkspaceStorageKey,
   isPageStorageKey,
   isPageStorageKeyForRoute,
@@ -112,6 +114,58 @@ describe('closed bot group thread preferences', () => {
   it('withholds the key from older web pages', () => {
     expect(pageReadsStorageKey(key, null)).toBe(false)
     expect(pageReadsStorageKey(key, ['orca:closedBotGroupThreads:'])).toBe(true)
+  })
+})
+
+describe('per-host excludeRemoteHosts storage key', () => {
+  const key = hostExcludeRemoteHostsStorageKey('host 1')
+
+  it('scopes the key to its own host route and withholds it from older web pages', () => {
+    expect(isPageStorageKey(key)).toBe(true)
+    expect(pageStorageKeysForRoute('host 1', '/h/host%201')).toContain(key)
+    expect(isPageStorageKeyForRoute(key, 'host 1', '/h/host%201')).toBe(true)
+    expect(isPageStorageKeyForRoute(key, 'host 2', '/h/host%202')).toBe(false)
+    expect(pageReadsStorageKey(key, null)).toBe(false)
+    expect(pageReadsStorageKey(key, [HOST_EXCLUDE_REMOTE_HOSTS_PREFIX])).toBe(true)
+  })
+
+  it('refreshes and clears the host key in a mounted bridge session', async () => {
+    const { createBridgeClientShellSession } =
+      await import('../bridge/client-state/bridge-client-shell-session')
+    const page = await import('../bridge/page-storage/page-async-storage')
+    const hostKey = hostExcludeRemoteHostsStorageKey('host-1')
+    const makeInit = (storage: Record<string, string>, refreshTerminalShortcuts = false) =>
+      createBridgeInitFrame({
+        sessionId: 's:host-1',
+        buildId: 'test',
+        connection: {
+          state: 'connected',
+          reconnectAttempt: 0,
+          lastConnectedAt: 1,
+          lastInboundAt: 1,
+          generation: 1
+        },
+        route: { pathname: HOST_ROUTE, params: {} },
+        pageRoutes: [HOST_ROUTE],
+        granted: ['storage'],
+        host: { id: 'host-1', name: 'Host 1', endpoint: 'wss://example.invalid', lastConnected: 1 },
+        storage,
+        refreshTerminalShortcuts
+      })
+    const noop = () => undefined
+    const session = createBridgeClientShellSession({ onReplaced: noop, prime: noop })
+    session.accept(makeInit({}))
+    page.publishPageStorage(session.current()?.storage ?? {}, () => true, 'host-1', HOST_ROUTE)
+
+    session.accept(makeInit({ [hostKey]: 'true' }, true))
+    expect(session.current()?.storage[hostKey]).toBe('true')
+    page.refreshPageTerminalSettings(session.current()?.storage ?? {}, [])
+    expect(await page.default.getItem(hostKey)).toBe('true')
+
+    session.accept(makeInit({}, true))
+    expect(session.current()?.storage[hostKey]).toBeUndefined()
+    page.refreshPageTerminalSettings(session.current()?.storage ?? {}, [])
+    expect(await page.default.getItem(hostKey)).toBeNull()
   })
 })
 

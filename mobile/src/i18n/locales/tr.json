@@ -2971,7 +2971,10 @@
       "computerRemoved": "Bu sunucu bu telefondan kaldırıldı.",
       "couldNotLoad": "Sunucu yüklenemedi.",
       "couldNotSave": "Sunucu kaydedilemedi.",
-      "save": "Kaydet"
+      "save": "Kaydet",
+      "excludeRemoteHosts": "Uzak sunucuları hariç tut",
+      "excludeRemoteHostsDescription": "Bu bilgisayar üzerinden bağlı uzak sunucuları ve çalışma alanlarını gösterme.",
+      "excludeRemoteHostsSaveFailed": "Bu ayar kaydedilemedi. Tekrar deneyin."
     },
     "updates": {
       "cliFailedTitle": "{{product}} güncellenemedi",

@@ -4,6 +4,7 @@ import {
   type TaskProvider
 } from '../../../../src/shared/work-items/task-providers'
 import { normalizeJiraFilter } from '../providers/jira/mobile-jira-issue-filters'
+import { normalizeCnbKind, normalizeCnbPreset } from '../providers/cnb/mobile-cnb-task-mapping'
 import type { RuntimeTaskSettings, TaskResumeState } from '../mobile-tasks-view-state-types'
 import {
   githubKindFromQuery,
@@ -18,6 +19,8 @@ export type HydratedTaskViewState = {
   githubPreset: ReturnType<typeof normalizeGitHubPreset>
   defaultGithubPreset: ReturnType<typeof normalizeGitHubPreset>
   githubKind: ReturnType<typeof githubKindFromQuery>
+  cnbKind: ReturnType<typeof normalizeCnbKind>
+  cnbPreset: ReturnType<typeof normalizeCnbPreset>
   linearFilter: ReturnType<typeof normalizeLinearFilter>
   jiraFilter: ReturnType<typeof normalizeJiraFilter>
   query: string
@@ -47,6 +50,8 @@ export function resolveHydratedTaskViewState(args: {
     resume.githubItemsPreset === null
       ? (resume.githubItemsQuery ?? '')
       : getTaskPresetQuery(githubPreset)
+  const cnbKind = normalizeCnbKind(resume.cnbMode)
+  const cnbPreset = normalizeCnbPreset(cnbKind, resume.cnbPreset)
   const query =
     provider === 'github'
       ? githubQuery
@@ -54,12 +59,16 @@ export function resolveHydratedTaskViewState(args: {
         ? (resume.linearQuery ?? '')
         : provider === 'jira'
           ? (resume.jiraQuery ?? '')
-          : ''
+          : provider === 'cnb'
+            ? (resume.cnbQuery ?? '')
+            : ''
   return {
     provider,
     githubPreset,
     defaultGithubPreset: normalizeGitHubPreset(settings.defaultTaskViewPreset),
     githubKind: githubKindFromQuery(githubQuery, githubPreset),
+    cnbKind,
+    cnbPreset,
     linearFilter: normalizeLinearFilter(resume.linearPreset),
     jiraFilter: normalizeJiraFilter(resume.jiraPreset),
     query,

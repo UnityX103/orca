@@ -10,6 +10,10 @@ import { normalizeDefaultWorktreeHostId } from '../../../../../src/shared/execut
 import { getProjectIdentityKey } from '../../../../../src/shared/project/host-setup/project-host-setup-projection'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
 import { cachedHostRepos } from '../../../host-screen/catalog/host-list-queries'
+import {
+  isSshExecutionHost,
+  useHostExcludeRemoteHosts
+} from '../../../host-catalog/host-remote-hosts-preference'
 import { listHostRepos } from '../../../worktree/repositories/server-repos'
 import { useServerRepos } from '../../../worktree/repositories/use-server-repos'
 import { useLastVisitedWorktreeRepoId } from '../../../worktree/navigation/use-last-visited-worktree-repo'
@@ -100,6 +104,7 @@ export function useNewWorkspaceRepositories(args: {
     defaultWorktreeHostId
   } = args
   const normalizedDefaultHostId = normalizeDefaultWorktreeHostId(defaultWorktreeHostId)
+  const excludeRemoteHosts = useHostExcludeRemoteHosts(hostId)
   const queryClient = useQueryClient()
   // The host list's repos, so the form opens with them while repo.list answers.
   const [initialRepos] = useState(() => cachedHostRepos<MobileWorkspaceRepo>(queryClient, hostId))
@@ -147,20 +152,25 @@ export function useNewWorkspaceRepositories(args: {
     setAdmitted(null)
   }
   const allRepos = useMemo(() => {
+    const visibleDesktopRepos = excludeRemoteHosts
+      ? desktopRepos.filter((repo) => !isSshExecutionHost(getRepoExecutionHostId(repo)))
+      : desktopRepos
     const listed =
-      serverRepos.size === 0 ? desktopRepos : [...desktopRepos, ...[...serverRepos.values()].flat()]
+      serverRepos.size === 0
+        ? visibleDesktopRepos
+        : [...visibleDesktopRepos, ...[...serverRepos.values()].flat()]
     // A server that stopped answering takes its added project with it, as its listing goes.
     const admittedHost = admitted?.executionHostId
     const admittedReachable =
       !admittedHost || parseExecutionHostId(admittedHost)?.kind !== 'runtime'
-        ? true
+        ? !excludeRemoteHosts || !isSshExecutionHost(admittedHost)
         : serverClients.has(admittedHost)
     return admitted &&
       admittedReachable &&
       !listed.some((repo) => isSameMobileWorkspaceRepo(repo, admitted))
       ? [...listed, admitted]
       : listed
-  }, [admitted, desktopRepos, serverClients, serverRepos])
+  }, [admitted, desktopRepos, excludeRemoteHosts, serverClients, serverRepos])
   const initialRepoId = initialRepo?.id
   const initialRepoHost = initialRepo?.executionHostId
   // Opened for one host's folder: every picker offers only that host, whose store holds the folder.

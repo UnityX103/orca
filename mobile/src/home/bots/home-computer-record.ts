@@ -98,6 +98,29 @@ export function keptComputerEntries(
 
 const MODE_RANK: Record<HomeComputerMode, number> = { live: 2, pending: 1, offline: 0 }
 
+const isOwnComputerEntry = (entry: HomeComputerEntry): boolean =>
+  entry.key === hostBotsKey(entry.pairedHostId)
+
+/** Drops relayed servers whose paired computer switched Bots off or excluded remote hosts. */
+export function eligibleHomeComputerEntries(
+  entries: readonly HomeComputerEntry[],
+  excludedRemoteHostIds?: ReadonlySet<string>
+): HomeComputerEntry[] {
+  const switchedOff = new Set(
+    entries.flatMap((entry) =>
+      isOwnComputerEntry(entry) && entry.answer.kind === 'bots' && !entry.answer.enabled
+        ? [entry.pairedHostId]
+        : []
+    )
+  )
+  return entries.filter(
+    (entry) =>
+      entry.executionHost === LOCAL_EXECUTION_HOST_ID ||
+      (!switchedOff.has(entry.pairedHostId) &&
+        !(excludedRemoteHostIds?.has(entry.pairedHostId) && entry.isWsl !== true))
+  )
+}
+
 /** One route per server install, among routes already eligible: a good answer over a failed one, then a
  *  live one over a kept one, a direct pairing over a relay, one that passes New bot on (a relay only while
  *  its paired computer is live and takes one, as Runs on accepts), and the newest read. */

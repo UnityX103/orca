@@ -18,6 +18,8 @@ export function useMobileTasksTaskListLoading(model: ProviderLoadActionsModel) {
     appliedQuery,
     client,
     clientRef,
+    cnbKind,
+    cnbPreset,
     connState,
     countGitHubItemPages,
     fetchGitHubItemsPage,
@@ -40,6 +42,8 @@ export function useMobileTasksTaskListLoading(model: ProviderLoadActionsModel) {
     selectedRepoIds,
     effectiveRepoIds,
     serverRepoList,
+    setCnbHasMore,
+    setCnbPages,
     setError,
     setGithubPages,
     setGithubRepoSources,
@@ -87,6 +91,8 @@ export function useMobileTasksTaskListLoading(model: ProviderLoadActionsModel) {
       recomputeOn(
         [
           appliedQuery,
+          cnbKind,
+          cnbPreset,
           fetchGitHubItemsPage,
           gitlabFilter,
           gitlabView,
@@ -136,7 +142,7 @@ export function useMobileTasksTaskListLoading(model: ProviderLoadActionsModel) {
               // Jira/Linear need repos only for workspace creation, not issue reads.
               const repoListRequest = repoListEnsureLoaded()
               void repoListRequest.catch(() => {})
-              const hosted = provider === 'github' || provider === 'gitlab'
+              const hosted = provider === 'github' || provider === 'gitlab' || provider === 'cnb'
               const hostedRepos = hosted ? await repoListRequest : []
               if (!isCurrent()) {
                 return
@@ -190,6 +196,18 @@ export function useMobileTasksTaskListLoading(model: ProviderLoadActionsModel) {
               shown(provider, params)
               setItems(snapshot.items)
               setError(snapshot.notice ?? '')
+              if (provider !== 'cnb') {
+                setCnbPages([])
+                setCnbHasMore(false)
+              }
+              if (snapshot.cnb) {
+                const cnbItems = snapshot.items.filter(
+                  (item): item is Extract<(typeof snapshot.items)[number], { provider: 'cnb' }> =>
+                    item.provider === 'cnb'
+                )
+                setCnbPages([cnbItems])
+                setCnbHasMore(snapshot.cnb.hasNextPage)
+              }
               if (snapshot.github) {
                 setGithubRepoSources((current) => ({ ...current, ...snapshot.github.sources }))
                 setGithubSourceErrors(snapshot.github.sourceErrors)
@@ -241,6 +259,8 @@ export function useMobileTasksTaskListLoading(model: ProviderLoadActionsModel) {
     [
       appliedQuery,
       client,
+      cnbKind,
+      cnbPreset,
       connState,
       countGitHubItemPages,
       fetchGitHubItemsPage,
@@ -330,7 +350,7 @@ export function useMobileTasksTaskListLoading(model: ProviderLoadActionsModel) {
     if (
       prev.serverRepoList !== serverRepoList &&
       readRepoIds?.size === 0 &&
-      (provider === 'github' || provider === 'gitlab')
+      (provider === 'github' || provider === 'gitlab' || provider === 'cnb')
     ) {
       void loadTasks({ silent: true })
     }

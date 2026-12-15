@@ -17,7 +17,7 @@ type HostListPollBase = {
   eventStreamReady: boolean
 }
 
-type ServerWorkspacesPollInterval =
+export type ServerWorkspacesPollInterval =
   | number
   | false
   | ((data: ServerWorkspaces | undefined) => number | false)

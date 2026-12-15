@@ -20,6 +20,11 @@ function searchPlaceholder(model: ConnectionPresentationModel): string {
       ? t('tasks.searchControl.pullRequestsPlaceholder', 'Search pull requests')
       : t('tasks.searchControl.issuesPlaceholder', 'Search issues')
   }
+  if (model.provider === 'cnb') {
+    return model.cnbKind === 'pull-requests'
+      ? t('tasks.searchControl.pullRequestsPlaceholder', 'Search pull requests')
+      : t('tasks.searchControl.issuesPlaceholder', 'Search issues')
+  }
   return t('tasks.searchControl.sourcePlaceholder', 'Search {{provider}}', {
     provider: model.providerLabel
   })
@@ -126,6 +131,8 @@ export function renderMobileTasksSearchControl(
           })
         } else if (provider === 'linear') {
           persistTaskResumeState({ linearQuery: nextQuery.trim() })
+        } else if (provider === 'cnb') {
+          persistTaskResumeState({ cnbQuery: nextQuery.trim() })
         }
       }}
       onBlur={() => {
@@ -142,7 +149,9 @@ export function renderMobileTasksSearchControl(
               accessibilityLabel:
                 provider === 'github'
                   ? t('tasks.screenChrome.newGitHubIssue', 'New GitHub issue')
-                  : t('tasks.screenChrome.newLinearIssue', 'New Linear issue'),
+                  : provider === 'cnb'
+                    ? t('tasks.screenChrome.newCnbIssue', 'New CNB issue')
+                    : t('tasks.screenChrome.newLinearIssue', 'New Linear issue'),
               disabled: !taskUiReady,
               onPress: () => setShowCreateTask(true),
               plain: true
@@ -187,5 +196,7 @@ export function clearMobileTasksSearch(model: ConnectionPresentationModel) {
   setAppliedQuery('')
   if (provider === 'linear') {
     persistTaskResumeState({ linearQuery: '' })
+  } else if (provider === 'cnb') {
+    persistTaskResumeState({ cnbQuery: '' })
   }
 }

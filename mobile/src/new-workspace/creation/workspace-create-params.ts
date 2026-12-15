@@ -6,6 +6,7 @@ import type {
 import type { GitPushTarget as WorkspaceCreateGitPushTarget } from '../../../../src/shared/worktree/types'
 import type { RpcSendParams } from '../../../../src/shared/rpc-contract/rpc-send-params'
 import {
+  buildCnbWorkspaceSource,
   buildJiraWorkspaceSource,
   getWorkspaceSourceName
 } from '../../../../src/shared/new-workspace/workspace-source'
@@ -59,11 +60,23 @@ type WorkspaceCreateJiraItem = {
   }
 }
 
+type WorkspaceCreateCnbItem = {
+  provider: 'cnb'
+  source: {
+    type: 'issue' | 'pr'
+    repoId: string
+    number: number
+    title: string
+    url: string
+  }
+}
+
 export type WorkspaceCreateTaskItem =
   | WorkspaceCreateGitHubItem
   | WorkspaceCreateGitLabItem
   | WorkspaceCreateLinearItem
   | WorkspaceCreateJiraItem
+  | WorkspaceCreateCnbItem
 
 export type WorkspaceCreateParams = RpcSendParams<'worktree.create'>
 
@@ -168,6 +181,17 @@ export function buildTaskWorkspaceCreateParams(args: {
       ...(item.source.type === 'issue'
         ? { linkedGitLabIssue: item.source.number }
         : { linkedGitLabMR: item.source.number })
+    }
+  }
+
+  if (item.provider === 'cnb') {
+    const fallback = `${item.source.type}-${item.source.number}`
+    return {
+      repo: `id:${item.source.repoId}`,
+      name: resolveWorkspaceCreateName({ draft: workspaceName, fallback }),
+      ...displayName,
+      linkedWorkItem: buildCnbWorkspaceSource(item.source),
+      ...common
     }
   }
 

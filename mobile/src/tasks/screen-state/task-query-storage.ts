@@ -18,7 +18,7 @@ import type { TaskHydration, TaskListSnapshot } from './task-queries'
 export const TASKS_TARGET: HostQueryTarget = { exec: 'local' }
 export const NO_TASK_INPUT = {}
 
-const TASK_PROVIDERS = ['github', 'gitlab', 'linear', 'jira'] as const
+const TASK_PROVIDERS = ['github', 'gitlab', 'linear', 'jira', 'cnb'] as const
 
 // Only what draws the screen's view: agent launch settings and hook trust stay off disk, and a
 // stored copy is never acted on (the screen waits for a live read before Tasks is ready).
@@ -35,7 +35,8 @@ const storedHydrationSchema = z.object({
   settings: z.looseObject({}),
   ui: z.object({ taskResumeState: z.looseObject({}).optional() }).nullable(),
   glabInstalled: z.boolean(),
-  linearConnected: z.boolean()
+  linearConnected: z.boolean(),
+  cnbAvailable: z.boolean().optional()
 })
 
 export const taskHydrationStorage: PersistedHostFamily<TaskHydration> = {
@@ -51,7 +52,8 @@ export const taskHydrationStorage: PersistedHostFamily<TaskHydration> = {
       ),
       ui: hydration.ui && { taskResumeState: hydration.ui.taskResumeState },
       glabInstalled: hydration.glabInstalled,
-      linearConnected: hydration.linearConnected
+      linearConnected: hydration.linearConnected,
+      ...(hydration.cnbAvailable !== undefined ? { cnbAvailable: hydration.cnbAvailable } : {})
     })
   }
 }
@@ -72,7 +74,7 @@ export const taskJiraStatusStorage: PersistedHostFamily<MobileJiraConnection> = 
 
 const storedTaskItemSchema = z.looseObject({
   key: z.string(),
-  provider: z.enum(['github', 'gitlab', 'gitlabTodo', 'linear', 'jira']),
+  provider: z.enum(['github', 'gitlab', 'gitlabTodo', 'linear', 'jira', 'cnb']),
   title: z.string(),
   subtitle: z.string(),
   status: z.string(),

@@ -17,6 +17,18 @@
  * (rulings-ota-c7.md ruling 7).
  */
 const CLOSED_BOT_GROUP_THREADS_PREFIX = 'orca:closedBotGroupThreads:'
+export const HOST_EXCLUDE_REMOTE_HOSTS_PREFIX = 'orca:excludeRemoteHosts:'
+
+export function hostExcludeRemoteHostsStorageKey(hostId: string): string {
+  return `${HOST_EXCLUDE_REMOTE_HOSTS_PREFIX}${encodeURIComponent(hostId)}`
+}
+
+export function isRefreshedShellSettingKey(key: string): boolean {
+  return (
+    TERMINAL_SETTINGS_STORAGE_KEYS.some((item) => item === key) ||
+    key.startsWith(HOST_EXCLUDE_REMOTE_HOSTS_PREFIX)
+  )
+}
 
 export const TERMINAL_SHORTCUT_STORAGE_KEYS = [
   'orca:terminal-accessory-layout',
@@ -94,14 +106,17 @@ export const NEGOTIATED_PAGE_STORAGE_KEYS = [
   'orca:terminalPredictiveEchoMode',
   'orca:terminalPredictiveEchoStyle',
   'orca:browserViewModes',
-  CLOSED_BOT_GROUP_THREADS_PREFIX
+  CLOSED_BOT_GROUP_THREADS_PREFIX,
+  HOST_EXCLUDE_REMOTE_HOSTS_PREFIX
 ] as const
 
 /** Whether a page that declared `storageKeys` (null: declared nothing) reads this key in `init`. */
 export function pageReadsStorageKey(key: string, declared: readonly string[] | null): boolean {
   const negotiationKey = key.startsWith(CLOSED_BOT_GROUP_THREADS_PREFIX)
     ? CLOSED_BOT_GROUP_THREADS_PREFIX
-    : key
+    : key.startsWith(HOST_EXCLUDE_REMOTE_HOSTS_PREFIX)
+      ? HOST_EXCLUDE_REMOTE_HOSTS_PREFIX
+      : key
   return (
     !NEGOTIATED_PAGE_STORAGE_KEYS.some((negotiated) => negotiated === negotiationKey) ||
     (declared?.includes(negotiationKey) ?? false)
@@ -126,7 +141,8 @@ export const PAGE_STORAGE_KEY_PREFIXES = [
   'orca:nativeChatTabs:',
   'orca:terminalLiveInputDisabled:',
   'orca:terminalDrafts:',
-  CLOSED_BOT_GROUP_THREADS_PREFIX
+  CLOSED_BOT_GROUP_THREADS_PREFIX,
+  HOST_EXCLUDE_REMOTE_HOSTS_PREFIX
 ] as const
 
 export const PAGE_STORAGE_MAX_VALUE_CHARS = 16 * 1024
@@ -216,7 +232,12 @@ export function pageStorageKeysForRoute(hostId: string, routePathname: string): 
       ? []
       : [closedBotGroupThreadsStorageKey(hostId, group.id)])
   ]
-  return [...PAGE_STORAGE_EXACT_KEYS, `orca:pins:${hostId}`, ...scoped].filter(isPageStorageKey)
+  return [
+    ...PAGE_STORAGE_EXACT_KEYS,
+    `orca:pins:${hostId}`,
+    hostExcludeRemoteHostsStorageKey(hostId),
+    ...scoped
+  ].filter(isPageStorageKey)
 }
 
 // Narrow key shapes to this host/workspace; host-area pages additionally reach this host’s other workspaces.

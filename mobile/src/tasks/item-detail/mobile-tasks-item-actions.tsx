@@ -19,7 +19,10 @@ export function mobileTasksItemMenuActions(
     return []
   }
   const actions: ActionSheetAction[] = []
-  if (actionItem.provider === 'github' && actionItem.source.state !== 'merged') {
+  if (
+    (actionItem.provider === 'github' || actionItem.provider === 'cnb') &&
+    actionItem.source.state !== 'merged'
+  ) {
     const closing = actionItem.source.state !== 'closed'
     actions.push({
       label: taskStatusActionLabel(actionItem, t),
@@ -34,17 +37,22 @@ export function mobileTasksItemMenuActions(
     })
   }
   if (
-    actionItem.provider === 'github' &&
+    (actionItem.provider === 'github' || actionItem.provider === 'cnb') &&
     actionItem.source.type === 'pr' &&
     actionItem.source.state === 'open'
   ) {
-    const blocked = isGitHubPrMergeBlocked(actionItem)
+    const blocked =
+      actionItem.provider === 'github'
+        ? isGitHubPrMergeBlocked(actionItem)
+        : actionItem.source.mergeable === 'CONFLICTING'
     actions.push({
       label: t('tasks.itemActions.mergePullRequest', 'Merge pull request'),
       icon: GitBranch,
       disabled: mutatingStatus || blocked,
       hint: blocked
-        ? t('tasks.itemActions.mergeConflicts', 'GitHub reports merge conflicts.')
+        ? actionItem.provider === 'cnb'
+          ? t('tasks.cnb.mergeConflicts', 'CNB reports merge conflicts.')
+          : t('tasks.itemActions.mergeConflicts', 'GitHub reports merge conflicts.')
         : undefined,
       onPress: () => setMergeMethodTaskItem(actionItem)
     })

@@ -73,6 +73,53 @@ it('names the servers it leaves out, so the list opens no section for their proj
   expect(listedServerWorkspaces(reply, reply.hosts)).toBe(reply)
 })
 
+it('excludes remote relayed servers when excludeRemoteHosts is enabled while preserving local WSL hosts', () => {
+  const wslHost: MobileRelayHost = {
+    ...host('runtime:wsl-ubuntu'),
+    wsl: { distro: 'Ubuntu' }
+  }
+  const windowsRemote = host('runtime:windows-remote')
+  const reply = {
+    hosts: [wslHost, windowsRemote],
+    worktrees: [
+      {
+        hostId: wslHost.hostId,
+        worktreeId: 'wt-wsl',
+        repoId: 'repo-wsl',
+        repo: 'wsl-app',
+        branch: 'main',
+        displayName: 'wsl-app',
+        path: '/home/wsl-app',
+        liveTerminalCount: 0,
+        hasAttachedPty: false,
+        unread: false,
+        isPinned: false,
+        linkedPR: null
+      },
+      {
+        hostId: windowsRemote.hostId,
+        worktreeId: 'wt-win',
+        repoId: 'repo-win',
+        repo: 'win-app',
+        branch: 'main',
+        displayName: 'win-app',
+        path: 'C:/win-app',
+        liveTerminalCount: 1,
+        hasAttachedPty: true,
+        unread: false,
+        isPinned: false,
+        linkedPR: null
+      }
+    ]
+  }
+
+  // Even before the relay feed has fetched (listed === null), excluded remote servers stay hidden.
+  const filtered = listedServerWorkspaces(reply, null, true)
+  expect(filtered.hosts.map((h) => h.hostId)).toEqual(['runtime:wsl-ubuntu'])
+  expect(filtered.worktrees.map((w) => w.worktreeId)).toEqual(['wt-wsl'])
+  expect(filtered.unlistedHostIds).toEqual(['runtime:windows-remote'])
+})
+
 it('asks the desktop to retry a too-large server only on the read after the screen opens', async () => {
   const sent: Record<string, unknown>[] = []
   const sendRequest = vi.fn(async (_method: string, params?: Record<string, unknown>) => {

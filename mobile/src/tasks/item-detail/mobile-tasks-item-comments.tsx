@@ -9,7 +9,7 @@ import type { DetailComment } from '../mobile-tasks-provider-detail-types'
 import type { MobileTasksStyles } from '../mobile-tasks-legacy-styles'
 
 export function taskKindLabel(item: TaskItem, t: Translate = translate): string {
-  if (item.provider === 'github') {
+  if (item.provider === 'github' || item.provider === 'cnb') {
     return item.source.type === 'pr'
       ? t('tasks.projectDetailDrawer.pullRequest', 'Pull request')
       : t('tasks.projectDetailDrawer.issue', 'Issue')
@@ -34,6 +34,9 @@ export function taskExternalOpenLabel(item: TaskItem, t: Translate = translate):
   if (item.provider === 'github') {
     return t('tasks.projectDetailDrawer.openInGitHub', 'Open in GitHub')
   }
+  if (item.provider === 'cnb') {
+    return t('tasks.cnb.openInCnb', 'Open in CNB')
+  }
   if (item.provider === 'gitlab' || item.provider === 'gitlabTodo') {
     return t('tasks.itemComments.openInGitLab', 'Open in GitLab')
   }
@@ -44,7 +47,7 @@ export function taskExternalOpenLabel(item: TaskItem, t: Translate = translate):
 }
 
 export function taskStatusActionLabel(item: TaskItem, t: Translate = translate): string {
-  if (item.provider === 'github') {
+  if (item.provider === 'github' || item.provider === 'cnb') {
     const reopen = item.source.state === 'closed'
     if (item.source.type === 'pr') {
       return reopen

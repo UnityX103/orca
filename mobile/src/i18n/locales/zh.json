@@ -2967,7 +2967,10 @@
       "computerRemoved": "此主机已从这部手机上移除",
       "couldNotLoad": "加载主机失败",
       "couldNotSave": "保存主机失败",
-      "save": "保存"
+      "save": "保存",
+      "excludeRemoteHosts": "排除远端主机",
+      "excludeRemoteHostsDescription": "不显示此主机连接的其他远端主机及其工作区。",
+      "excludeRemoteHostsSaveFailed": "保存此设置失败，请重试。"
     },
     "updates": {
       "cliFailedTitle": "{{product}} 更新失败",
@@ -5803,7 +5806,10 @@
       "status": "状态",
       "team": "团队",
       "updated": "已更新",
-      "updatedSortDescription": "最新活动优先"
+      "updatedSortDescription": "最新活动优先",
+      "cnbIssuesDescription": "CNB 议题",
+      "cnbPullRequestsDescription": "CNB 拉取请求",
+      "cnbDescription": "CNB 议题与拉取请求"
     },
     "pagination": {
       "pageUnreachable": "第 {{page}} 页超出了 GitHub 搜索可返回的范围",
@@ -6034,7 +6040,8 @@
       "newGitHubIssue": "新的 GitHub 议题",
       "newLinearIssue": "新建 Linear 议题",
       "more": "更多",
-      "title": "任务"
+      "title": "任务",
+      "newCnbIssue": "新建 CNB 议题"
     },
     "smartSourceModes": {
       "allStates": "全部",
@@ -6267,6 +6274,17 @@
       "target": {
         "gitlabTodo": "GitLab 待办"
       }
+    },
+    "cnb": {
+      "mergeConflicts": "CNB 报告存在合并冲突。",
+      "openInCnb": "在 CNB 中打开",
+      "notConnected": "请在桌面端的“集成”中连接 CNB 后浏览任务。",
+      "forbidden": "CNB 拒绝了此请求，请检查令牌权限。",
+      "notFound": "未找到此 CNB 条目。",
+      "repositoryUnavailable": "当前主机上没有可用的 CNB 仓库。",
+      "requestFailed": "无法加载 CNB 任务，请检查 CNB 连接。",
+      "loadMoreFailed": "加载更多 CNB 任务失败",
+      "updateItemFailed": "更新 CNB 条目失败"
     }
   },
   "terminal": {

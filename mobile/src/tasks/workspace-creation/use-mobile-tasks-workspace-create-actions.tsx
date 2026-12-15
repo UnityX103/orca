@@ -39,6 +39,7 @@ import {
   worktreeMrBaseResolve,
   worktreePrBaseResolve
 } from '../../new-workspace/creation/mobile-workspace-create-operations'
+import { resolveCnbHostedStartPoint } from '../providers/cnb/mobile-cnb-pr-start-point'
 
 export function useMobileTasksWorkspaceCreateActions(model: WorkspaceSshStateModel) {
   const {
@@ -149,74 +150,52 @@ export function useMobileTasksWorkspaceCreateActions(model: WorkspaceSshStateMod
           !trimmedWorkspaceName || trimmedWorkspaceName === workspaceLastAutoName
         let params: WorkspaceCreateParams
         let hostedStartPoint = approved?.hostedStartPoint
-        if (item.provider === 'github') {
-          const source = item.source
+        if (item.provider === 'github' || item.provider === 'gitlab' || item.provider === 'cnb') {
           if (
             !hostedStartPoint &&
-            shouldResolveHostedReviewStartPoint({
-              type: source.type,
-              baseBranchOverride
-            })
+            shouldResolveHostedReviewStartPoint({ type: item.source.type, baseBranchOverride })
           ) {
-            const reply = await worktreePrBaseResolve.request(
-              client,
-              {
-                repo: `id:${source.repoId}`,
-                prNumber: source.number,
-                ...(source.branchName ? { headRefName: source.branchName } : {}),
-                ...(source.isCrossRepository !== undefined
-                  ? { isCrossRepository: source.isCrossRepository }
-                  : {})
-              },
-              { timeoutMs: 30_000 }
-            )
-            const result = worktreePrBaseResolve.interpret(reply)
-            if ('error' in result) {
-              throw new Error(result.error)
+            if (item.provider === 'github') {
+              const reply = await worktreePrBaseResolve.request(
+                client,
+                {
+                  repo: `id:${item.source.repoId}`,
+                  prNumber: item.source.number,
+                  ...(item.source.branchName ? { headRefName: item.source.branchName } : {}),
+                  ...(item.source.isCrossRepository !== undefined
+                    ? { isCrossRepository: item.source.isCrossRepository }
+                    : {})
+                },
+                { timeoutMs: 30_000 }
+              )
+              const result = worktreePrBaseResolve.interpret(reply)
+              if ('error' in result) {
+                throw new Error(result.error)
+              }
+              // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the resolved arm requires `baseBranch` and passes the rest of the start point through, because the create params spread the record and the host reads what it recognises.
+              hostedStartPoint = result as HostedStartPoint
+            } else if (item.provider === 'gitlab') {
+              const reply = await worktreeMrBaseResolve.request(
+                client,
+                {
+                  repo: `id:${item.source.repoId}`,
+                  mrIid: item.source.number,
+                  ...(item.source.branchName ? { sourceBranch: item.source.branchName } : {}),
+                  ...(item.source.isCrossRepository !== undefined
+                    ? { isCrossRepository: item.source.isCrossRepository }
+                    : {})
+                },
+                { timeoutMs: 30_000 }
+              )
+              const result = worktreeMrBaseResolve.interpret(reply)
+              if ('error' in result) {
+                throw new Error(result.error)
+              }
+              // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: as the PR arm above.
+              hostedStartPoint = result as HostedStartPoint
+            } else {
+              hostedStartPoint = await resolveCnbHostedStartPoint(client, item.source)
             }
-            // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the resolved arm requires `baseBranch` and passes the rest of the start point through, because the create params spread the record and the host reads what it recognises.
-            hostedStartPoint = result as HostedStartPoint
-          }
-          params = buildTaskWorkspaceCreateParams({
-            item,
-            targetRepoId: targetRepo.id,
-            setupDecision,
-            agent: selectedAgent,
-            workspaceName: workspaceNameOverride,
-            note: comment,
-            baseBranch: baseBranchOverride,
-            branchNameOverride,
-            sparseCheckout: sparseCheckoutOverride,
-            hostedStartPoint,
-            nameIsAutoManaged
-          })
-        } else if (item.provider === 'gitlab') {
-          const source = item.source
-          if (
-            !hostedStartPoint &&
-            shouldResolveHostedReviewStartPoint({
-              type: source.type,
-              baseBranchOverride
-            })
-          ) {
-            const reply = await worktreeMrBaseResolve.request(
-              client,
-              {
-                repo: `id:${source.repoId}`,
-                mrIid: source.number,
-                ...(source.branchName ? { sourceBranch: source.branchName } : {}),
-                ...(source.isCrossRepository !== undefined
-                  ? { isCrossRepository: source.isCrossRepository }
-                  : {})
-              },
-              { timeoutMs: 30_000 }
-            )
-            const result = worktreeMrBaseResolve.interpret(reply)
-            if ('error' in result) {
-              throw new Error(result.error)
-            }
-            // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: as the PR arm above.
-            hostedStartPoint = result as HostedStartPoint
           }
           params = buildTaskWorkspaceCreateParams({
             item,

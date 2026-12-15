@@ -14,6 +14,11 @@ import { spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { githubKindOptions } from '../task-list/mobile-tasks-options'
 import {
+  cnbKindOptions,
+  selectMobileTasksCnbKind
+} from '../providers/cnb/mobile-cnb-filter-options'
+import { CnbSections } from '../providers/cnb/MobileTasksCnbFilterSections'
+import {
   mobileTasksFilterCount,
   resetMobileTasksFilters,
   selectMobileTasksGitHubKind,
@@ -82,11 +87,20 @@ function FilterSheetContent({
           selected={githubMode === 'project' ? 'project' : model.githubKind}
           onSelect={(kind) => selectMobileTasksGitHubKind(model, kind)}
         />
+      ) : provider === 'cnb' ? (
+        <ChoiceSection
+          title={tr('tasks.filterSheet.show', 'Show')}
+          options={cnbKindOptions(tr)}
+          selected={model.cnbKind}
+          onSelect={(kind) => selectMobileTasksCnbKind(model, kind)}
+        />
       ) : null}
       {!connected ? null : provider === 'github' && githubMode === 'project' ? (
         <GitHubProjectSections model={model} pager={pager} />
       ) : provider === 'github' ? (
         <GitHubItemsSections model={model} pager={pager} />
+      ) : provider === 'cnb' ? (
+        <CnbSections model={model} pager={pager} />
       ) : provider === 'gitlab' ? (
         <GitLabSections model={model} pager={pager} />
       ) : provider === 'linear' ? (

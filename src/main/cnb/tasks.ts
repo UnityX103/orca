@@ -8,6 +8,7 @@ export {
   readCnbMissionResources,
   readCnbMissionViewConfig
 } from './mission-tasks'
+export { createCnbIssue, type CnbCreateIssueResult } from './task-create-issue'
 export { writeCnbIssue, writeCnbPull } from './task-writes'
 export { uploadCnbAttachment, type CnbAttachTarget } from './task-attachments'
 export { readCnbLabels, readCnbMembers, readCnbViewer, type CnbViewer } from './task-viewer'

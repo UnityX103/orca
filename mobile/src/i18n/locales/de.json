@@ -2971,7 +2971,10 @@
       "couldNotSave": "Host konnte nicht gespeichert werden.",
       "save": "Speichern",
       "removeComputer": "Host entfernen",
-      "updateStepsDesktop": "Auf dem Computer Orca öffnen und nach Updates suchen."
+      "updateStepsDesktop": "Auf dem Computer Orca öffnen und nach Updates suchen.",
+      "excludeRemoteHosts": "Entfernte Hosts ausschließen",
+      "excludeRemoteHostsDescription": "Über diesen Computer verbundene entfernte Hosts und deren Arbeitsbereiche nicht anzeigen.",
+      "excludeRemoteHostsSaveFailed": "Diese Einstellung konnte nicht gespeichert werden. Bitte erneut versuchen."
     },
     "updates": {
       "cliFailedTitle": "{{product}}: Update fehlgeschlagen",

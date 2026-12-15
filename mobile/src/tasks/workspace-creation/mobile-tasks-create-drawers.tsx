@@ -22,7 +22,7 @@ import { TASK_SECONDARY_DRAWER_Z_INDEX } from '../task-list/mobile-tasks-options
 import { useThemedStyles } from '../../theme/themed-styles'
 
 export function renderMobileTasksCreateDrawer(model: ConnectionPresentationModel) {
-  return model.provider === 'cnb' ? null : <MobileTasksCreateDrawer model={model} />
+  return <MobileTasksCreateDrawer model={model} />
 }
 
 // New issue, drawn like New bot: Cancel · New issue · Create, then the fields and pickers as one group.
@@ -51,7 +51,7 @@ function MobileTasksCreateDrawer({ model }: { model: ConnectionPresentationModel
   const t = useMobileTranslation()
   const [pickingFileIn, setPickingFileIn] = useState(false)
   const bodyRef = useRef<TextInputInstance>(null)
-  const repoProvider = provider === 'github' || provider === 'gitlab'
+  const repoProvider = provider === 'github' || provider === 'gitlab' || provider === 'cnb'
   const sources =
     provider === 'github' &&
     selectedCreateRepo &&
@@ -181,9 +181,6 @@ export function renderMobileTasksCreateTargetPicker(model: ConnectionPresentatio
     t,
     taskUiReady
   } = model
-  if (provider === 'cnb') {
-    return null
-  }
   return (
     <PickerModal
       visible={taskUiReady && showCreateTask && showCreateTargetPicker}
@@ -194,12 +191,12 @@ export function renderMobileTasksCreateTargetPicker(model: ConnectionPresentatio
       }
       options={createTargetOptions}
       selected={
-        provider === 'github' || provider === 'gitlab'
+        provider === 'github' || provider === 'gitlab' || provider === 'cnb'
           ? ((selectedCreateTarget as RepoSummary | null)?.id ?? '')
           : ((selectedCreateTarget as LinearTeam | null)?.id ?? '')
       }
       onSelect={(value) => {
-        if (provider === 'github' || provider === 'gitlab') {
+        if (provider === 'github' || provider === 'gitlab' || provider === 'cnb') {
           setCreateRepoId(value)
         } else {
           setCreateTeamId(value)

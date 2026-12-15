@@ -961,6 +961,18 @@ import {
 import { BitbucketConnectParams } from './source-control/bitbucket-params'
 import { CnbIssueReference } from './source-control/cnb-issue-params'
 import {
+  CnbAddCommentParams,
+  CnbCreateIssueParams,
+  CnbEmptyParams,
+  CnbListWorkItemsParams,
+  CnbMergePullParams,
+  CnbRepoSelector,
+  CnbResolvePrBaseParams,
+  CnbUpdateIssueStateParams,
+  CnbUpdatePullStateParams,
+  CnbWorkItemTargetParams
+} from './source-control/cnb-task-params'
+import {
   GitAbortOperation,
   GitBlame,
   GitBranchCompare,
@@ -1807,8 +1819,20 @@ export const RPC_PARAMS_BY_METHOD = {
   'clipboard.commitImageUpload': CommitImageUpload,
   'clipboard.saveImageAsTempFile': SaveImageAsTempFile,
   'clipboard.startImageUpload': StartImageUpload,
+  'cnb.addComment': CnbAddCommentParams,
   'cnb.closeIssue': CnbIssueReference,
+  'cnb.createIssue': CnbCreateIssueParams,
   'cnb.getIssueStatus': CnbIssueReference,
+  'cnb.issueDetail': CnbWorkItemTargetParams,
+  'cnb.listWorkItems': CnbListWorkItemsParams,
+  'cnb.mergePull': CnbMergePullParams,
+  'cnb.pullDetail': CnbWorkItemTargetParams,
+  'cnb.repoSlug': CnbRepoSelector,
+  'cnb.resolvePrBase': CnbResolvePrBaseParams,
+  'cnb.status': CnbEmptyParams,
+  'cnb.updateIssueState': CnbUpdateIssueStateParams,
+  'cnb.updatePullState': CnbUpdatePullStateParams,
+  'cnb.viewer': CnbEmptyParams,
   'computer.capabilities': ComputerCapabilitiesParams,
   'computer.click': Click,
   'computer.drag': DragOfComputerSchemasParams,

@@ -10,6 +10,7 @@ import {
   gitlabIssueUpdate,
   gitlabMergeRequestStateUpdate
 } from './mobile-task-item-state-operations'
+import { useMobileTasksCnbStatusActions } from '../providers/cnb/use-mobile-tasks-cnb-status-actions'
 
 export function useMobileTasksGitlabGithubStatusActions<
   Model extends Pick<
@@ -239,7 +240,8 @@ export function useMobileTasksGitlabGithubStatusActions<
     },
     [claimPublication, client, detailPayload, captureTaskListRefresh, tryBeginMutation]
   )
-  return { ...model, toggleGitLabStatus, updateGitHubIssueMetadata }
+  const { toggleCnbStatus } = useMobileTasksCnbStatusActions(model)
+  return { ...model, toggleCnbStatus, toggleGitLabStatus, updateGitHubIssueMetadata }
 }
 
 export type GitlabGithubStatusActionsModel = ProjectFileMergeActionsModel &

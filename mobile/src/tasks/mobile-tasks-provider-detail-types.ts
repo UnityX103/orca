@@ -109,6 +109,29 @@ export type GitLabWorkItem = {
   repoName: string
 }
 
+export type CnbWorkItem = {
+  id: string
+  type: 'issue' | 'pr'
+  number: number
+  title: string
+  state: 'open' | 'closed' | 'merged' | 'draft'
+  url: string
+  labels: string[]
+  updatedAt: string
+  author: string | null
+  assignees?: string[]
+  reviewers?: { login: string; reviewState?: string | null }[]
+  branchName?: string
+  baseRefName?: string
+  headSha?: string
+  reviewDecision?: string | null
+  checksSummary?: ProviderCheckSummary
+  mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
+  repoId: string
+  repoName: string
+  repoSlug: string
+}
+
 // Require only unguarded reader fields; optional host fields retain consumer fallbacks.
 export type GitLabTodo = {
   id: number
@@ -264,6 +287,19 @@ export type DetailPayload =
       projectName: string
       issueTypeName: string
       priorityName?: string
+    }
+  | {
+      provider: 'cnb'
+      body: string
+      comments: DetailComment[]
+      labels: string[]
+      assignees: string[]
+      reviewers?: { login: string; reviewState?: string | null }[]
+      headRef?: string
+      baseRef?: string
+      headSha?: string | null
+      checksSummary?: ProviderCheckSummary
+      mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
     }
 
 export function detailPayloadBody(payload: DetailPayload): string {

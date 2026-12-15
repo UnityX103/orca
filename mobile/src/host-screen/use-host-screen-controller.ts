@@ -33,6 +33,7 @@ import { useHostWorktreeActions } from './workspace-actions/use-host-worktree-ac
 import { useHostWorktreeCatalog } from './catalog/use-host-worktree-catalog'
 import { useRetryTooLargeServers } from './catalog/use-retry-too-large-servers'
 import { useHostDisplay } from '../host-descriptors/use-host-display'
+import { useHostExcludeRemoteHosts } from '../host-catalog/host-remote-hosts-preference'
 import { classifyConnection } from '../transport/connection/connection-health'
 import { useHostBots } from '../bots/use-host-bots'
 import type { BotsChangeScope } from '../worktree/execution-hosts/host-worktree-refresh'
@@ -78,6 +79,7 @@ export function useHostScreenController({
     hostInstallationId
   } = useHostProtocolGates()
   const storedHost = peekStoredHost(hostId)
+  const excludeRemoteHosts = useHostExcludeRemoteHosts(hostId)
   const state = useHostScreenState(hostId, storedHost)
   const settings = useHostViewSettings({ client, connState, state })
   const connectionVerdict = classifyConnection(
@@ -140,6 +142,7 @@ export function useHostScreenController({
     hostStatusReadable: statusReadable,
     hostStatusPending: statusPending,
     hostId,
+    excludeRemoteHosts,
     sidebarFeed: sidebarFeed?.triggers ?? null,
     state,
     syncViewSettingsFromDesktop: settings.syncViewSettingsFromDesktop,
@@ -183,7 +186,8 @@ export function useHostScreenController({
   const { worktrees: displayWorktrees, hostContextOf } = useHostDisplayWorktrees(
     connState,
     state,
-    hostPlatform
+    hostPlatform,
+    excludeRemoteHosts
   )
   // Row identities, so a workspace swapped for another of the same count still rereads the bots.
   const botRowsKey = useMemo(
@@ -215,6 +219,7 @@ export function useHostScreenController({
     hostPlatform,
     hostInstallationId,
     hostCapabilities,
+    excludeRemoteHosts,
     state,
     bots,
     capBots: !embedded && !isWideLayout,
@@ -262,6 +267,7 @@ export function useHostScreenController({
     contentMaxWidth,
     displayWorktrees,
     embedded,
+    excludeRemoteHosts,
     existingWorktreePaths,
     floatingWorkspaceEnabled,
     forceReconnectHost,

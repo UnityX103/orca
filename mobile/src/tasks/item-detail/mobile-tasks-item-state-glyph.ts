@@ -27,6 +27,7 @@ function issueGlyph(state: string, colors: MobilePalette): TaskItemStateGlyph {
 export function taskItemStateGlyph(item: TaskItem, colors: MobilePalette): TaskItemStateGlyph {
   switch (item.provider) {
     case 'github':
+    case 'cnb':
       return item.source.type === 'pr'
         ? reviewGlyph(item.source.state, colors)
         : issueGlyph(item.source.state, colors)

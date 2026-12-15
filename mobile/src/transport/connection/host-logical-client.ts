@@ -6,6 +6,7 @@ import type { RpcClient } from '../rpc/rpc-client-contract'
 import { createStableLogicalRpcClient } from './stable-logical-rpc-client'
 import type { ConnectionLogSink } from '../../diagnostics/connection/connection-log-types'
 import type { HostProfile } from '../../host-catalog/host-profile'
+import { registerRpcClientHostId } from '../../host-catalog/host-remote-hosts-preference'
 import { directPathForEndpoint } from '../relay/mobile-direct-endpoint-probe'
 import { startMobileEndpointLifecycle } from './mobile-endpoint-lifecycle'
 import { watchHostRevocation } from './host-revocation-watch'
@@ -45,6 +46,7 @@ export function openHostLogicalClient(
         }),
     directPathForEndpoint(host.endpoint)
   )
+  registerRpcClientHostId(logical, host.id)
   if (Platform.OS === 'web') {
     return logical
   }

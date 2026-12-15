@@ -37,6 +37,7 @@ export type TaskHydration = {
   ui: { taskResumeState?: TaskResumeState; trustedOrcaHooks?: PersistedTrustedOrcaHooks } | null
   glabInstalled: boolean
   linearConnected: boolean
+  cnbAvailable?: boolean
 }
 
 export const taskHydrationQuery = defineHostQuery<typeof NO_INPUT, TaskHydration>({
@@ -144,7 +145,7 @@ export function patchTaskHydration(
 
 // The list a filter showed last, so going back to that filter paints it at once.
 export type TaskListSnapshot = (
-  | { items: TaskItem[]; github?: undefined }
+  | { items: TaskItem[]; github?: undefined; cnb?: { hasNextPage: boolean } }
   // First GitHub page's banners and page count, so restored rows page and warn as they did.
   | {
       items: Extract<TaskItem, { provider: 'github' }>[]
@@ -154,6 +155,7 @@ export type TaskListSnapshot = (
         sourceFallbacks: GitHubIssueSourceFallback[]
         countedTotalPages: number | null
       }
+      cnb?: undefined
     }
 ) & {
   // Some repos failed to read; shown with the rows.
@@ -182,6 +184,8 @@ export function readTaskList(
 type TaskListInput = Pick<
   ProviderLoadActionsModel,
   | 'appliedQuery'
+  | 'cnbKind'
+  | 'cnbPreset'
   | 'githubKind'
   | 'githubMode'
   | 'gitlabFilter'
@@ -208,7 +212,13 @@ export function taskListParams(
   const { appliedQuery: query, provider } = input
   switch (provider) {
     case 'cnb':
-      return null
+      return {
+        provider,
+        kind: input.cnbKind,
+        preset: input.cnbPreset,
+        query,
+        repos: repoKey
+      }
     case 'github':
       return input.githubMode === 'items'
         ? { provider, kind: input.githubKind, query, repos: repoKey }

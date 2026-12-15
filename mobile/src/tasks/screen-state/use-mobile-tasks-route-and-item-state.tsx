@@ -47,11 +47,13 @@ import type {
   TasksSupportState
 } from '../mobile-tasks-provider-detail-types'
 import type {
+  HostedReviewItem,
   PendingHostedMerge,
   PendingHostedStateChange,
   PendingProjectGitHubMerge,
   TaskItem
 } from '../mobile-tasks-project-workspace-types'
+import { useMobileTasksCnbState } from '../providers/cnb/use-mobile-tasks-cnb-state'
 import { getTaskPresetQuery } from '../../../../src/shared/work-items/task-preset-query'
 import { useMobileTasksItemState } from '../item-detail/use-mobile-tasks-item-state'
 import { useTaskCommentDraft, useTaskCreateDraft } from '../item-detail/task-draft-rows'
@@ -105,6 +107,7 @@ export function useMobileTasksRouteAndItemState() {
   const [defaultGitHubPreset, setDefaultGitHubPreset] = useState<GitHubPreset>('issues')
   const [gitlabView, setGitlabView] = useState<GitLabView>('project')
   const [gitlabFilter, setGitlabFilter] = useState<GitLabFilter>('opened')
+  const cnbState = useMobileTasksCnbState()
   const [selectedGitLabTodoRepoId, setSelectedGitLabTodoRepoId] = useState<string | null>(null)
   const [todoSourceHostId, setTodoSourceHostId] = useState(hostId)
   if (todoSourceHostId !== hostId) {
@@ -201,9 +204,7 @@ export function useMobileTasksRouteAndItemState() {
     itemState.reconcilePrFileConnection
   )
   const [itemCommentDraft, setItemCommentDraft] = useTaskCommentDraft(itemSelection.actionItem)
-  const [mergeMethodTaskItem, setMergeMethodTaskItem] = useState<
-    Extract<TaskItem, { provider: 'github' }> | Extract<TaskItem, { provider: 'gitlab' }> | null
-  >(null)
+  const [mergeMethodTaskItem, setMergeMethodTaskItem] = useState<HostedReviewItem | null>(null)
   const [mergeMethodProjectRow, setMergeMethodProjectRow] = useState<GitHubProjectRow | null>(null)
   const [pendingHostedMerge, setPendingHostedMerge] = useState<PendingHostedMerge | null>(null)
   const [pendingProjectGitHubMerge, setPendingProjectGitHubMerge] =
@@ -254,6 +255,7 @@ export function useMobileTasksRouteAndItemState() {
     setGitlabView,
     gitlabFilter,
     setGitlabFilter,
+    ...cnbState,
     selectedGitLabTodoRepoId,
     setSelectedGitLabTodoRepoId,
     linearFilter,

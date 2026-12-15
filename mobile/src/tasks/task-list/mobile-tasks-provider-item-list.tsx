@@ -7,6 +7,7 @@ import { SectionHeader } from '../../components/list/ListGroup'
 import { ignoreKeptRowPress, renderMobileTasksListState } from './mobile-tasks-list-state'
 import { MobileTaskRow, MobileTaskRowSeparator } from './mobile-task-row'
 import type { TaskListEntry } from '../mobile-tasks-project-workspace-types'
+import { cnbListHeading } from '../providers/cnb/mobile-cnb-filter-options'
 
 // Names what the list holds, since the controls that chose it sit in the filter sheet.
 function listHeading(model: ConnectionPresentationModel): string {
@@ -27,6 +28,9 @@ function listHeading(model: ConnectionPresentationModel): string {
       case 'issues':
         return t('tasks.providerItemList.openIssues', 'Open issues')
     }
+  }
+  if (model.provider === 'cnb') {
+    return cnbListHeading(t, model.cnbKind, model.cnbPreset)
   }
   if (model.provider === 'jira') {
     return model.jiraFilterLabel
@@ -58,6 +62,8 @@ export function renderMobileTasksProviderItemList(
   bottomBarHeight: number
 ) {
   const {
+    cnbHasMore,
+    cnbPaginationLoading,
     colors,
     displayedEntries,
     githubCanLoadUncountedNextPage,
@@ -66,6 +72,7 @@ export function renderMobileTasksProviderItemList(
     githubPages,
     githubPaginationLoading,
     githubTotalPages,
+    handleCnbPageChange,
     handleGitHubPageChange,
     insets,
     provider,
@@ -81,11 +88,12 @@ export function renderMobileTasksProviderItemList(
   if (listState) {
     return listState
   }
-  const canLoadMore =
+  const canLoadMoreGitHub =
     provider === 'github' &&
     githubMode === 'items' &&
     githubCanShowPagination &&
     (githubPages.length < githubTotalPages || githubCanLoadUncountedNextPage)
+  const canLoadMoreCnb = provider === 'cnb' && cnbHasMore && !cnbPaginationLoading
   const sectioned = displayedEntries[0]?.type === 'section'
   return (
     <FlatList
@@ -105,10 +113,16 @@ export function renderMobileTasksProviderItemList(
       }
       refreshing={refreshing}
       onRefresh={refreshTasks}
-      onEndReached={canLoadMore ? () => void handleGitHubPageChange(githubPages.length) : undefined}
+      onEndReached={
+        canLoadMoreGitHub
+          ? () => void handleGitHubPageChange(githubPages.length)
+          : canLoadMoreCnb
+            ? () => void handleCnbPageChange()
+            : undefined
+      }
       onEndReachedThreshold={0.5}
       ListFooterComponent={
-        githubPaginationLoading ? (
+        githubPaginationLoading || cnbPaginationLoading ? (
           <View style={styles.footer}>
             <ActivityIndicator size="small" color={colors.textMuted} />
           </View>

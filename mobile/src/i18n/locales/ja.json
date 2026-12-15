@@ -2967,7 +2967,10 @@
       "couldNotSave": "ホストの保存に失敗しました。",
       "save": "保存",
       "removeComputer": "ホストを削除",
-      "updateStepsDesktop": "コンピュータで Orca を開き、アップデートを確認してください。"
+      "updateStepsDesktop": "コンピュータで Orca を開き、アップデートを確認してください。",
+      "excludeRemoteHosts": "リモートホストを除外",
+      "excludeRemoteHostsDescription": "このコンピューター経由で接続されたリモートホストとそのワークスペースを表示しません。",
+      "excludeRemoteHostsSaveFailed": "この設定を保存できませんでした。もう一度お試しください。"
     },
     "updates": {
       "cliFailedTitle": "{{product}} の更新に失敗しました",

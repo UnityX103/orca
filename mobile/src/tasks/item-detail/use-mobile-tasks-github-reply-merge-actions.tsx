@@ -13,7 +13,13 @@ import {
   linearIssueUpdate
 } from './mobile-task-item-state-operations'
 import type { DetailComment, LinearState } from '../mobile-tasks-provider-detail-types'
-import type { HostedReviewMergeMethod, TaskItem } from '../mobile-tasks-project-workspace-types'
+import type {
+  HostedReviewItem,
+  HostedReviewMergeMethod,
+  TaskItem
+} from '../mobile-tasks-project-workspace-types'
+import { cnbPullMerge } from '../providers/cnb/mobile-cnb-operations'
+import { cnbTaskFailureMessage } from '../providers/cnb/mobile-cnb-task-mapping'
 import { commentAuthor, isGitHubPrMergeBlocked } from './mobile-tasks-item-comments'
 import { createLinearTask } from './mobile-tasks-item-mapping'
 import {
@@ -181,14 +187,11 @@ export function useMobileTasksGithubReplyMergeActions<
   )
 
   const mergeHostedReview = useCallback(
-    async (
-      item: Extract<TaskItem, { provider: 'github' }> | Extract<TaskItem, { provider: 'gitlab' }>,
-      method: HostedReviewMergeMethod
-    ): Promise<void> => {
+    async (item: HostedReviewItem, method: HostedReviewMergeMethod): Promise<void> => {
       if (!client) {
         return
       }
-      if (item.provider === 'github' && item.source.type !== 'pr') {
+      if ((item.provider === 'github' || item.provider === 'cnb') && item.source.type !== 'pr') {
         return
       }
       if (item.provider === 'gitlab' && item.source.type !== 'mr') {
@@ -203,6 +206,10 @@ export function useMobileTasksGithubReplyMergeActions<
         )
         return
       }
+      if (item.provider === 'cnb' && item.source.mergeable === 'CONFLICTING') {
+        setError(translate('tasks.cnb.mergeConflicts', 'CNB reports merge conflicts.'))
+        return
+      }
       const finish = tryBeginMutation()
       if (!finish) {
         return
@@ -211,37 +218,57 @@ export function useMobileTasksGithubReplyMergeActions<
       setError('')
       const isCurrent = claimPublication(item)
       try {
-        const merged =
-          item.provider === 'github'
-            ? githubPullRequestMerge.interpret(
-                await githubPullRequestMerge.request(
-                  client,
-                  {
-                    repo: `id:${item.source.repoId}`,
-                    prNumber: item.source.number,
-                    prRepo: requireGitHubTaskTarget(item.source).repository,
-                    method,
-                    expectedHeadSha:
-                      (detailPayload?.provider === 'github' &&
-                      detailPayload.targetKey === githubTaskKey(item.source)
-                        ? detailPayload.headSha
-                        : undefined) ?? item.source.headSha
-                  },
-                  { timeoutMs: 60_000 }
-                )
-              )
-            : gitlabMergeRequestMerge.interpret(
-                await gitlabMergeRequestMerge.request(
-                  client,
-                  {
-                    repo: `id:${item.source.repoId}`,
-                    iid: item.source.number,
-                    method,
-                    projectRef: item.source.projectRef
-                  },
-                  { timeoutMs: 60_000 }
-                )
-              )
+        let merged: { ok?: boolean; error?: string }
+        if (item.provider === 'cnb') {
+          const result = cnbPullMerge.interpret(
+            await cnbPullMerge.request(
+              client,
+              {
+                repo: `id:${item.source.repoId}`,
+                number: item.source.number,
+                style: method,
+                ...(method === 'squash'
+                  ? { title: `${item.source.title} (#${item.source.number})` }
+                  : {})
+              },
+              { timeoutMs: 60_000 }
+            )
+          )
+          merged = result.ok
+            ? { ok: true }
+            : { ok: false, error: cnbTaskFailureMessage(result.reason, translate) }
+        } else if (item.provider === 'github') {
+          merged = githubPullRequestMerge.interpret(
+            await githubPullRequestMerge.request(
+              client,
+              {
+                repo: `id:${item.source.repoId}`,
+                prNumber: item.source.number,
+                prRepo: requireGitHubTaskTarget(item.source).repository,
+                method,
+                expectedHeadSha:
+                  (detailPayload?.provider === 'github' &&
+                  detailPayload.targetKey === githubTaskKey(item.source)
+                    ? detailPayload.headSha
+                    : undefined) ?? item.source.headSha
+              },
+              { timeoutMs: 60_000 }
+            )
+          )
+        } else {
+          merged = gitlabMergeRequestMerge.interpret(
+            await gitlabMergeRequestMerge.request(
+              client,
+              {
+                repo: `id:${item.source.repoId}`,
+                iid: item.source.number,
+                method,
+                projectRef: item.source.projectRef
+              },
+              { timeoutMs: 60_000 }
+            )
+          )
+        }
         if (merged.ok === false) {
           throw new Error(
             merged.error ?? translate('tasks.itemActions.mergeFailed', 'Failed to merge')

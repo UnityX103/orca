@@ -1,4 +1,3 @@
-import { MOBILE_RELAY_HOSTS_CHANGED_EVENT_RUNTIME_CAPABILITY } from '../../../../src/shared/remote-runtime/relay/mobile-desktop-relay-contract'
 import { readWorktreeFirstPage } from '../../worktree/catalog/worktree-catalog-first-page'
 import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -21,12 +20,6 @@ import {
 } from '../../worktree/row-presentation/worktree-host-row-identity'
 import { savePinnedIds } from '../../storage/preferences'
 import type { HostScreenState } from '../use-host-screen-state'
-import { relaysToServers } from '../../worktree/execution-hosts/execution-host-scoped-rpc-client'
-import {
-  listedServerWorkspaces,
-  NO_SERVER_WORKSPACES
-} from '../../worktree/execution-hosts/server-workspaces'
-import { relayHostsFeed, useRelayHosts } from '../../worktree/execution-hosts/relay-hosts-feed'
 import { WorktreeCatalogReadError } from '../../worktree/catalog/worktree-catalog-snapshot-client'
 import { useHostQuery } from '../../query/host-query'
 import { hostReadClient } from '../../query/host-read-client'
@@ -34,11 +27,10 @@ import { hostScopeKey } from '../../query/host-query-key'
 import { isHostNotConnectedError } from '../../query/host-query-errors'
 import { refetchHostQueryAfterInFlight } from '../../query/host-event-router'
 import { useHostCatalogPollIntervals } from './host-list-poll-interval'
+import { useHostServerWorkspacesCatalog } from './use-host-server-workspaces-catalog'
 import {
   isHostListQuery,
   HOST_LIST_TARGET,
-  hostServerWorkspacesInput,
-  hostServerWorkspacesQuery,
   hostWorktreeCatalogKey,
   hostWorktreeCatalogQuery,
   NO_HOST_LIST_INPUT
@@ -66,6 +58,7 @@ export function useHostWorktreeCatalog(args: {
   hostStatusReadable: boolean
   hostStatusPending?: boolean
   hostId: string | undefined
+  excludeRemoteHosts?: boolean
   sidebarFeed: HostSidebarFeedTriggers | null
   state: HostScreenState
   syncViewSettingsFromDesktop: (options?: { resend?: boolean }) => Promise<void>
@@ -80,6 +73,7 @@ export function useHostWorktreeCatalog(args: {
     hostStatusReadable,
     hostStatusPending = false,
     hostId,
+    excludeRemoteHosts = false,
     sidebarFeed,
     state,
     syncViewSettingsFromDesktop,
@@ -91,7 +85,6 @@ export function useHostWorktreeCatalog(args: {
     setLastKnownWorktrees,
     setOptimisticActiveWorktreeIdentity,
     setPinnedIds,
-    setServerWorkspaces,
     setSleptIds,
     setWorktrees,
     showNewWorktree
@@ -126,26 +119,16 @@ export function useHostWorktreeCatalog(args: {
     NO_HOST_LIST_INPUT,
     { enabled: !!hostId, subscribed, refetchInterval: catalogPollMs }
   )
-  // An older desktop or shell lists no server rows, rather than rows that could not open.
-  const relays = client !== null && relaysToServers(client, hostCapabilities)
-  // Until the host's status is read, stored server rows paint and nothing reads them.
-  const relaysRuledOut = hostStatusReadable && !relays
-  // Held while server rows poll, so a desktop that announces host changes isn't asked for its hosts on every poll.
-  const announcesHosts = hostCapabilities.includes(
-    MOBILE_RELAY_HOSTS_CHANGED_EVENT_RUNTIME_CAPABILITY
-  )
-  // Its listing also re-applies server rows when only the servers this phone pairs with change.
-  const listedRelayHosts = useRelayHosts(
-    subscribed && relays && announcesHosts ? client : null,
-    hostCapabilities
-  )
-  const servers = useHostQuery(
-    hostServerWorkspacesQuery,
-    host,
-    HOST_LIST_TARGET,
-    hostServerWorkspacesInput(hostStatusReadable ? hostCapabilities : null),
-    { enabled: !!hostId && relays, subscribed, refetchInterval: serversPollMs }
-  )
+  useHostServerWorkspacesCatalog({
+    client,
+    hostId,
+    hostCapabilities,
+    hostStatusReadable,
+    excludeRemoteHosts,
+    subscribed,
+    serversPollMs,
+    state
+  })
 
   // Set by a read the new-workspace sheet asked for; other reads wait for the sheet to close.
   const applyDuringModalRef = useRef(false)
@@ -233,20 +216,6 @@ export function useHostWorktreeCatalog(args: {
     // A failed full read must not leave the first page looking like the whole host.
     setWorktrees((shown) => (shown === firstPageRef.current ? [] : shown))
   }, [catalog.status, catalog.errorUpdatedAt])
-
-  useEffect(() => {
-    if (servers.data && !relaysRuledOut) {
-      // The read just refreshed the feed, which knows which servers this phone pairs with directly.
-      const listed = client ? relayHostsFeed(client).getSnapshot() : null
-      setServerWorkspaces(listedServerWorkspaces(servers.data, listed))
-      const confirmed = servers.data.worktrees
-      setSleptIds((prev) => retainLiveSleptWorktreeIdentities(prev, confirmed, true))
-    } else if (!relays) {
-      // Also drops a previous host's rows when the sidebar switches to one with none stored.
-      setServerWorkspaces(NO_SERVER_WORKSPACES)
-    }
-    // An unchanged reply keeps its reference, but still confirms which slept rows woke.
-  }, [client, listedRelayHosts, relays, relaysRuledOut, servers.data, servers.dataUpdatedAt])
 
   const fetchWorktrees = useCallback(
     async (options: { allowDuringModal?: boolean } = {}) => {

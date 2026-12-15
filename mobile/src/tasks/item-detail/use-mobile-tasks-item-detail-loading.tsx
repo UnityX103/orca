@@ -9,6 +9,7 @@ import type { ProviderCheckSummary } from '../../../../src/shared/github/pull-re
 import type { GitLabWorkItem } from '../mobile-tasks-provider-detail-types'
 import type { ItemDetailMetadataEffectsModel } from './use-mobile-tasks-item-detail-metadata-effects'
 import { fetchJiraIssueDetail } from '../providers/jira/mobile-jira-task-source'
+import { fetchCnbItemDetail } from '../providers/cnb/mobile-cnb-detail-source'
 import { createJiraTask, createLinearTask } from './mobile-tasks-item-mapping'
 import type { HostedReviewDecision } from '../../../../src/shared/source-control/hosted-review/hosted-review-contracts'
 import { buildGitLabCheckSummary } from '../hosted-review/gitlab-check-summary'
@@ -204,6 +205,36 @@ export function useMobileTasksItemDetailLoading<Model extends ItemDetailLoadingI
             })
             return changed ? next : current
           })
+        }
+        return
+      }
+
+      if (actionItem.provider === 'cnb') {
+        const loaded = await fetchCnbItemDetail(client, actionItem)
+        if (!stale) {
+          setDetailPayload(loaded.payload)
+          hydrateActionItem((current) =>
+            current?.provider === 'cnb' && current.source.id === actionItem.source.id
+              ? {
+                  ...current,
+                  title: loaded.hydratedSourcePatch.title ?? current.title,
+                  status: loaded.hydratedSourcePatch.state ?? current.status,
+                  source: { ...current.source, ...loaded.hydratedSourcePatch }
+                }
+              : current
+          )
+          setItems((current) =>
+            current.map((candidate) =>
+              candidate.provider === 'cnb' && candidate.source.id === actionItem.source.id
+                ? {
+                    ...candidate,
+                    title: loaded.hydratedSourcePatch.title ?? candidate.title,
+                    status: loaded.hydratedSourcePatch.state ?? candidate.status,
+                    source: { ...candidate.source, ...loaded.hydratedSourcePatch }
+                  }
+                : candidate
+            )
+          )
         }
         return
       }

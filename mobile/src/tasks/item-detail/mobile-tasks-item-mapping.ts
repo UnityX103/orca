@@ -146,7 +146,7 @@ export function projectRowStatusLabel(row: GitHubProjectRow, t: Translate = tran
     : t('tasks.options.openState', 'Open')
 }
 
-export function gitHubStatusLabel(item: GitHubWorkItem, t: Translate = translate): string {
+export function gitHubStatusLabel(item: Pick<GitHubWorkItem, 'state'>, t: Translate = translate) {
   return item.state === 'merged'
     ? t('tasks.options.mergedState', 'Merged')
     : item.state === 'draft'
@@ -249,7 +249,7 @@ function gitLabTodoActionLabel(actionName: string, t: Translate = translate): st
 }
 
 export function taskStatusLabel(item: TaskItem, t: Translate = translate): string {
-  return item.provider === 'github'
+  return item.provider === 'github' || item.provider === 'cnb'
     ? gitHubStatusLabel(item.source, t)
     : item.provider === 'gitlab'
       ? gitLabStatusLabel(item.source, t)

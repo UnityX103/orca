@@ -3046,7 +3046,10 @@
       "couldNotSave": "No se pudo guardar el host.",
       "save": "Guardar",
       "removeComputer": "Eliminar host",
-      "updateStepsDesktop": "En el equipo, abre Orca y busca actualizaciones."
+      "updateStepsDesktop": "En el equipo, abre Orca y busca actualizaciones.",
+      "excludeRemoteHosts": "Excluir hosts remotos",
+      "excludeRemoteHostsDescription": "No mostrar los hosts remotos conectados a través de este equipo ni sus espacios de trabajo.",
+      "excludeRemoteHostsSaveFailed": "No se pudo guardar esta configuración. Inténtalo de nuevo."
     },
     "updates": {
       "cliFailedTitle": "Falló la actualización de {{product}}",

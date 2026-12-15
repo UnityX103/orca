@@ -12,6 +12,12 @@ import {
 } from '../../transport/connection/shared-client-events'
 import { relayHostsListRead } from './server-workspace-operations'
 import { readDirectPairingInstallations } from './direct-pairing-installations-read'
+import {
+  ensureClientExcludeRemoteHostsLoaded,
+  isRelayedRemoteHost,
+  readClientExcludeRemoteHosts,
+  subscribeClientExcludeRemoteHosts
+} from '../../host-catalog/host-remote-hosts-preference'
 
 // Count polling cadence from the last completed read.
 const RELAY_HOSTS_POLL_MS = 3000
@@ -43,6 +49,7 @@ function createFeed(client: RpcClient): RelayHostsFeed {
   let snapshot: readonly MobileRelayHost[] | null = null
   // Installations this phone pairs with directly; `listed` is `snapshot` without them.
   let direct: ReadonlySet<string> = new Set()
+  let excludeRemoteHosts = readClientExcludeRemoteHosts(client)
   let listed: readonly MobileRelayHost[] | null = null
   let lastRead: readonly MobileRelayHost[] | null = null
   const returns = new Map<string, { count: number; at: number }>()
@@ -55,6 +62,7 @@ function createFeed(client: RpcClient): RelayHostsFeed {
   const listeners = new Map<() => void, boolean>()
   const observers = new Set<() => void>()
   let stopEvents: (() => void) | null = null
+  let stopExcludeUpdates: (() => void) | null = null
   let streamLive = false
   // The last read failed, or a notice came during it, so its answer may already be old.
   let lastReadDoubtful = false
@@ -70,14 +78,61 @@ function createFeed(client: RpcClient): RelayHostsFeed {
     !lastReadDoubtful &&
     Number.isFinite(lastReadAt)
 
+  const filterListed = (
+    next: readonly MobileRelayHost[] | null,
+    nextDirect: ReadonlySet<string>,
+    nextExclude: boolean
+  ): readonly MobileRelayHost[] | null =>
+    next?.filter(
+      (host) =>
+        !(nextExclude && isRelayedRemoteHost(host)) &&
+        (host.installationId === undefined || !nextDirect.has(host.installationId))
+    ) ?? null
+
+  const notifyAll = (): void => {
+    for (const listener of listeners.keys()) {
+      listener()
+    }
+    for (const observer of Array.from(observers)) {
+      if (observers.has(observer)) {
+        observer()
+      }
+    }
+  }
+
+  const syncExcludeSubscription = (): void => {
+    const active = listeners.size > 0 || observers.size > 0
+    if (active && !stopExcludeUpdates) {
+      const currentExclude = readClientExcludeRemoteHosts(client)
+      if (currentExclude !== excludeRemoteHosts) {
+        excludeRemoteHosts = currentExclude
+        listed = filterListed(snapshot, direct, excludeRemoteHosts)
+      }
+      stopExcludeUpdates = subscribeClientExcludeRemoteHosts(client, () => {
+        const nextExclude = readClientExcludeRemoteHosts(client)
+        if (nextExclude === excludeRemoteHosts) {
+          return
+        }
+        excludeRemoteHosts = nextExclude
+        listed = filterListed(snapshot, direct, excludeRemoteHosts)
+        notifyAll()
+      })
+    } else if (!active && stopExcludeUpdates) {
+      stopExcludeUpdates()
+      stopExcludeUpdates = null
+    }
+  }
+
   const publish = (
     next: readonly MobileRelayHost[] | null,
-    nextDirect: ReadonlySet<string> = direct
+    nextDirect: ReadonlySet<string> = direct,
+    nextExclude: boolean = readClientExcludeRemoteHosts(client)
   ): void => {
     // Why: an unchanged poll keeps its identity, so readers do not re-render every tick.
     const sameDirect =
       nextDirect.size === direct.size && [...nextDirect].every((id) => direct.has(id))
-    if (sameDirect && JSON.stringify(next) === JSON.stringify(snapshot)) {
+    const sameExclude = nextExclude === excludeRemoteHosts
+    if (sameDirect && sameExclude && JSON.stringify(next) === JSON.stringify(snapshot)) {
       return
     }
     for (const host of lastRead ? (next ?? []) : []) {
@@ -90,18 +145,9 @@ function createFeed(client: RpcClient): RelayHostsFeed {
     lastRead = next ?? lastRead
     snapshot = next
     direct = nextDirect
-    listed =
-      next?.filter(
-        (host) => host.installationId === undefined || !nextDirect.has(host.installationId)
-      ) ?? null
-    for (const listener of listeners.keys()) {
-      listener()
-    }
-    for (const observer of Array.from(observers)) {
-      if (observers.has(observer)) {
-        observer()
-      }
-    }
+    excludeRemoteHosts = nextExclude
+    listed = filterListed(next, nextDirect, nextExclude)
+    notifyAll()
   }
   const stopTimer = (): void => {
     if (timer) {
@@ -133,9 +179,10 @@ function createFeed(client: RpcClient): RelayHostsFeed {
   }
   const fetchHosts = async (readGeneration: number): Promise<readonly MobileRelayHost[] | null> => {
     try {
-      const [reply, paired] = await Promise.all([
+      const [reply, paired, excluded] = await Promise.all([
         relayHostsListRead.request(client),
-        readDirectPairingInstallations(client)
+        readDirectPairingInstallations(client),
+        ensureClientExcludeRemoteHostsLoaded(client)
       ])
       const answer = relayHostsListRead.interpret(reply)
       if (!answer.accepted || readGeneration !== generation) {
@@ -143,7 +190,7 @@ function createFeed(client: RpcClient): RelayHostsFeed {
       }
       // A server this phone pairs with directly is listed under that pairing alone, so its
       // workspaces, drafts and alerts keep one host whether or not the desktop is awake.
-      publish(answer.value, paired)
+      publish(answer.value, paired, excluded)
       return listed
     } catch {
       return null
@@ -152,8 +199,19 @@ function createFeed(client: RpcClient): RelayHostsFeed {
   // A read that landed within a poll interval is as fresh as the poll would make it.
   const fresh = (): boolean =>
     snapshot !== null && !lastReadDoubtful && Date.now() - lastReadAt < RELAY_HOSTS_POLL_MS
-  const read = (): Promise<readonly MobileRelayHost[] | null> =>
-    inFlight === null && (current() || fresh()) ? Promise.resolve(listed) : refresh()
+  const read = (): Promise<readonly MobileRelayHost[] | null> => {
+    if (inFlight === null && (current() || fresh())) {
+      return ensureClientExcludeRemoteHostsLoaded(client).then((nextExclude) => {
+        if (nextExclude !== excludeRemoteHosts) {
+          excludeRemoteHosts = nextExclude
+          listed = filterListed(snapshot, direct, excludeRemoteHosts)
+          notifyAll()
+        }
+        return listed
+      })
+    }
+    return refresh()
+  }
   const refresh = (): Promise<readonly MobileRelayHost[] | null> => {
     if (inFlight) {
       return inFlight
@@ -226,10 +284,12 @@ function createFeed(client: RpcClient): RelayHostsFeed {
   return {
     subscribe: (listener, pushedByDesktop) => {
       listeners.set(listener, pushedByDesktop)
+      syncExcludeSubscription()
       syncEvents()
       schedule()
       return () => {
         listeners.delete(listener)
+        syncExcludeSubscription()
         syncEvents()
         if (listeners.size === 0) {
           stopTimer()
@@ -238,8 +298,10 @@ function createFeed(client: RpcClient): RelayHostsFeed {
     },
     observe: (listener) => {
       observers.add(listener)
+      syncExcludeSubscription()
       return () => {
         observers.delete(listener)
+        syncExcludeSubscription()
       }
     },
     getSnapshot: () => listed,

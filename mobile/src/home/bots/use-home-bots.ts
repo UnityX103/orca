@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { hashKey, useQueries, type QueryObserverResult } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import {
+  hashKey,
+  useQueries,
+  useQueryClient,
+  type QueryObserverResult
+} from '@tanstack/react-query'
 import { HOST_LIST_TARGET, NO_HOST_LIST_INPUT } from '../../host-screen/catalog/host-list-queries'
 import { useKeptByKey } from '../../hooks/use-kept-by-key'
 import { hostObserverOptions } from '../../query/host-query'
+import { hostScopeKey } from '../../query/host-query-key'
+import { useExcludedRemoteHostIds } from '../../host-catalog/host-remote-hosts-preference'
 import { hostConnectionEpoch } from '../../query/host-status-query'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -34,6 +41,8 @@ const combineOwnWork = (results: QueryObserverResult<HomeBotOwnWork | null>[]) =
 const combineRelayedGroups = (results: QueryObserverResult<HomeRelayedBotGroups>[]) =>
   results.map((result) => result.data)
 
+const EMPTY_EXCLUDED_HOST_IDS: ReadonlySet<string> = new Set()
+
 /** Home's bots: one read per paired computer, each computer's last answers kept, and the rows. */
 export function useHomeBots(args: {
   homeHosts: readonly { hostId: string; client: RpcClient | null }[]
@@ -41,11 +50,40 @@ export function useHomeBots(args: {
   hosts: readonly { id: string; name: string }[]
   hostStates: Readonly<Record<string, ConnectionState>>
   unreachableHosts: ReadonlySet<string>
+  excludedRemoteHostIds?: ReadonlySet<string>
   worktreeInfo: Readonly<Record<string, HostWorktreeInfo>>
   now: number
   subscribed: boolean
 }) {
-  const { homeHosts, hosts, hostStates, unreachableHosts, worktreeInfo, now, subscribed } = args
+  const {
+    homeHosts,
+    hosts,
+    hostStates,
+    unreachableHosts,
+    excludedRemoteHostIds: excludedRemoteHostIdsProp,
+    worktreeInfo,
+    now,
+    subscribed
+  } = args
+  const hostIds = useMemo(() => hosts.map((host) => host.id), [hosts])
+  const storedExcludedIds = useExcludedRemoteHostIds(hostIds)
+  const excludedRemoteHostIds = excludedRemoteHostIdsProp ?? storedExcludedIds
+  const queryClient = useQueryClient()
+  const prevExcludedRef = useRef<ReadonlySet<string>>(
+    excludedRemoteHostIds ?? EMPTY_EXCLUDED_HOST_IDS
+  )
+  useEffect(() => {
+    const previous = prevExcludedRef.current
+    const current = excludedRemoteHostIds ?? EMPTY_EXCLUDED_HOST_IDS
+    prevExcludedRef.current = current
+    for (const hostId of previous) {
+      if (!current.has(hostId)) {
+        void queryClient.invalidateQueries({
+          queryKey: [...hostScopeKey(hostId), homeBotsQuery.family]
+        })
+      }
+    }
+  }, [excludedRemoteHostIds, queryClient])
   const t = useMobileTranslation()
   const queries = useMemo(
     () =>
@@ -108,7 +146,6 @@ export function useHomeBots(args: {
     })
     return { rawReads: byHost, fresh: current }
   }, [homeHosts, results, hostStates])
-  const hostIds = useMemo(() => hosts.map((host) => host.id), [hosts])
   const records = useSyncExternalStore(subscribeKeptHomeComputers, keptHomeComputers)
   // Each computer's device copy is read once per generation; a dropped record is read again.
   useEffect(() => hydrateKeptHomeComputers(hostIds), [hostIds, records])
@@ -132,12 +169,13 @@ export function useHomeBots(args: {
         hosts,
         hostStates,
         unreachableHosts,
+        excludedRemoteHostIds,
         botsByHost: rawReads,
         freshHosts: fresh,
         kept,
         hydrated
       }),
-    [hosts, hostStates, unreachableHosts, rawReads, fresh, kept, hydrated]
+    [hosts, hostStates, unreachableHosts, excludedRemoteHostIds, rawReads, fresh, kept, hydrated]
   )
   // Keep target identity stable across kept-store folds so merged reads settle without re-folding.
   const relayedTargets = useKeptByKey(hashKey(computedRelayedTargets), computedRelayedTargets)
@@ -174,6 +212,7 @@ export function useHomeBots(args: {
         hosts,
         hostStates,
         unreachableHosts,
+        excludedRemoteHostIds,
         botsByHost: reads,
         ownWorkByHost,
         freshHosts: fresh,
@@ -187,6 +226,7 @@ export function useHomeBots(args: {
       hosts,
       hostStates,
       unreachableHosts,
+      excludedRemoteHostIds,
       reads,
       ownWorkByHost,
       fresh,

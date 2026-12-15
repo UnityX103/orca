@@ -30,6 +30,18 @@ export function toTaskItem(
       }
     }
   }
+  if (item.provider === 'cnb') {
+    return {
+      provider: 'cnb',
+      source: {
+        type: item.type === 'pr' ? 'pr' : 'issue',
+        repoId: item.repoId ?? targetRepoId,
+        number: item.number,
+        title: item.title,
+        url: item.url
+      }
+    }
+  }
   if (item.provider === 'jira') {
     return {
       provider: 'jira',

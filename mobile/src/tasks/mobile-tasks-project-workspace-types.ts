@@ -1,6 +1,7 @@
 import type { OrcaHookTrustPrompt } from '../components/hook-trust/OrcaHookTrustDrawer'
 import type { CreatedWorkspaceWarning } from '../host-new-worktree-session-route'
 import type {
+  CnbWorkItem,
   GitHubWorkItem,
   GitLabWorkItem,
   GitLabTodo,
@@ -59,6 +60,15 @@ export type TaskItem =
       updatedAt: string
       source: JiraIssue
     }
+  | {
+      key: string
+      provider: 'cnb'
+      title: string
+      subtitle: string
+      status: string
+      updatedAt: string
+      source: CnbWorkItem
+    }
 
 export type ActionableTaskItem = Exclude<TaskItem, { provider: 'gitlabTodo' }>
 
@@ -67,6 +77,7 @@ export type HostedReviewMergeMethod = 'merge' | 'squash' | 'rebase'
 export type HostedReviewItem =
   | Extract<TaskItem, { provider: 'github' }>
   | Extract<TaskItem, { provider: 'gitlab' }>
+  | Extract<TaskItem, { provider: 'cnb' }>
 
 export type PendingHostedMerge = {
   item: HostedReviewItem
@@ -81,7 +92,7 @@ export type PendingProjectGitHubMerge = {
 export type PendingHostedStateChange =
   | {
       source: 'task'
-      item: Extract<TaskItem, { provider: 'github' }> | Extract<TaskItem, { provider: 'gitlab' }>
+      item: HostedReviewItem
       nextState: 'open' | 'opened' | 'closed'
     }
   | {

@@ -1,12 +1,16 @@
 import { useMemo } from 'react'
 import { useHostDescriptor } from '../../host-descriptors/host-descriptor-store'
+import { isSshExecutionHost } from '../../host-catalog/host-remote-hosts-preference'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import {
   serverHostHealth,
   serverHostHealthLabels
 } from '../../worktree/execution-hosts/server-host-health'
 import { withServerHosts } from '../../worktree/execution-hosts/server-workspaces'
-import { buildWorktreeHostContextOf } from '../../worktree/row-presentation/worktree-host-context-labels'
+import {
+  buildWorktreeHostContextOf,
+  resolveWorktreeHostId
+} from '../../worktree/row-presentation/worktree-host-context-labels'
 import { applyWorktreeRowDisplayState } from '../../worktree/row-presentation/worktree-host-row-identity'
 import type { HostScreenState } from '../use-host-screen-state'
 
@@ -22,16 +26,31 @@ export function useResolvedHostPlatform(
 export function useHostDisplayWorktrees(
   connState: ConnectionState,
   state: HostScreenState,
-  hostPlatform: NodeJS.Platform | null
+  hostPlatform: NodeJS.Platform | null,
+  excludeRemoteHosts = false
 ) {
   const { serverWorkspaces } = state
+  const baseHostLabelById = useMemo(
+    () =>
+      excludeRemoteHosts
+        ? new Map([...state.hostLabelById].filter(([id]) => !isSshExecutionHost(id)))
+        : state.hostLabelById,
+    [excludeRemoteHosts, state.hostLabelById]
+  )
+  const baseHostHealthById = useMemo(
+    () =>
+      excludeRemoteHosts
+        ? new Map([...state.hostHealthById].filter(([id]) => !isSshExecutionHost(id)))
+        : state.hostHealthById,
+    [excludeRemoteHosts, state.hostHealthById]
+  )
   const hostLabelById = useMemo(
-    () => withServerHosts(state.hostLabelById, serverWorkspaces.hosts, (host) => host.label),
-    [state.hostLabelById, serverWorkspaces.hosts]
+    () => withServerHosts(baseHostLabelById, serverWorkspaces.hosts, (host) => host.label),
+    [baseHostLabelById, serverWorkspaces.hosts]
   )
   const hostHealthById = useMemo(
-    () => withServerHosts(state.hostHealthById, serverWorkspaces.hosts, serverHostHealth),
-    [state.hostHealthById, serverWorkspaces.hosts]
+    () => withServerHosts(baseHostHealthById, serverWorkspaces.hosts, serverHostHealth),
+    [baseHostHealthById, serverWorkspaces.hosts]
   )
   const hostHealthLabelById = useMemo(
     () => serverHostHealthLabels(serverWorkspaces.hosts),
@@ -39,7 +58,12 @@ export function useHostDisplayWorktrees(
   )
   return useMemo(() => {
     // Use live rows only while connected; connecting/handshaking must preserve the cached list too.
-    const base = connState === 'connected' ? state.worktrees : state.lastKnownWorktrees
+    const rawBase = connState === 'connected' ? state.worktrees : state.lastKnownWorktrees
+    const base = excludeRemoteHosts
+      ? rawBase.filter(
+          (row) => !isSshExecutionHost(resolveWorktreeHostId(row, state.repoHostIdByRepoId))
+        )
+      : rawBase
     const worktrees = applyWorktreeRowDisplayState(
       [...base, ...serverWorkspaces.worktrees],
       state.sleptIds,
@@ -55,6 +79,7 @@ export function useHostDisplayWorktrees(
     return { worktrees, hostContextOf }
   }, [
     connState,
+    excludeRemoteHosts,
     state.worktrees,
     state.lastKnownWorktrees,
     serverWorkspaces.worktrees,

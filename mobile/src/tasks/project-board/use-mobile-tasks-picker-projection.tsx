@@ -71,7 +71,7 @@ export function useMobileTasksPickerProjection(model: DetailCommentRenderersMode
   } = model
   const createTargetOptions = useMemo<PickerOption<string>[]>(
     () =>
-      provider === 'github' || provider === 'gitlab'
+      provider === 'github' || provider === 'gitlab' || provider === 'cnb'
         ? hostedRepos.map((repo) => ({
             value: repo.id,
             label: repo.displayName,
@@ -88,11 +88,11 @@ export function useMobileTasksPickerProjection(model: DetailCommentRenderersMode
     [hostedRepos, linearTeams, provider, repoHostLabels, styles]
   )
   const selectedCreateRepo =
-    provider === 'github' || provider === 'gitlab'
+    provider === 'github' || provider === 'gitlab' || provider === 'cnb'
       ? (hostedRepos.find((repo) => repo.id === createRepoId) ?? hostedRepos[0] ?? null)
       : null
   const selectedCreateTeam =
-    provider === 'github' || provider === 'gitlab'
+    provider === 'github' || provider === 'gitlab' || provider === 'cnb'
       ? null
       : (linearTeams.find((team) => team.id === createTeamId) ?? linearTeams[0] ?? null)
   const selectedCreateTarget = selectedCreateRepo ?? selectedCreateTeam
@@ -102,7 +102,7 @@ export function useMobileTasksPickerProjection(model: DetailCommentRenderersMode
     t('tasks.pickerProjection.selectTarget', 'Select target')
   const providerLabel = PROVIDER_LABELS[provider]
   const showHeaderCreateTask =
-    provider === 'linear' || (provider === 'github' && githubMode === 'items')
+    provider === 'linear' || provider === 'cnb' || (provider === 'github' && githubMode === 'items')
   const jiraSiteOptions = useMemo<PickerOption<string>[]>(
     () => [
       { value: 'all', label: t('tasks.pickerProjection.allSites', 'All sites') },

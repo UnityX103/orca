@@ -3,7 +3,7 @@ import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../../src/shared/sidebar-list
 import { buildSidebarFeedRows } from '../../../../src/shared/sidebar-list/feed/sidebar-feed-rows'
 import type { ProjectOrderBy } from '../../../../src/shared/ui-chrome/ui-chrome-types'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import { useHostProjectCatalog } from './use-host-project-catalog'
+import { useHostExclusionFilters, useHostProjectCatalog } from './use-host-project-catalog'
 import { useWorkspaceSections } from '../../worktree/use-workspace-sections'
 import {
   buildFilterRepos,
@@ -17,7 +17,6 @@ import type {
 import type { WorktreeHostContextOf } from '../../worktree/row-presentation/worktree-host-context-labels'
 import type { MobileLineageStores } from '../../worktree/agent-lineage/mobile-workspace-lineage'
 import { useLastVisitedWorktreeOnHost } from '../../worktree/navigation/use-last-visited-worktree-on-host'
-import { rowFiltersForView } from '../../worktree/workspace-list/workspace-view-settings'
 import { buildSidebarFeedCatalog } from '../../../../src/shared/sidebar-list/catalog/sidebar-feed-catalog'
 import { buildHostFeedView, useHostFeedRepoMap } from '../sidebar-feed/host-sidebar-feed-inputs'
 import {
@@ -50,6 +49,8 @@ export type HostListSectionsInputs = {
   hostInstallationId: string | undefined
   /** The paired host's capabilities, which say whether it relays a server's reads. */
   hostCapabilities: readonly string[]
+  /** When true, hide remote hosts connected through this computer. */
+  excludeRemoteHosts?: boolean
   state: HostScreenState
   /** Each host's bots, which lead the list in place of their folder rows. */
   bots: readonly HostBotListing[]
@@ -87,17 +88,6 @@ function useCollapsedGroups(state: HostScreenState): Set<string> {
   return useMemo(() => new Set(state.view.collapsedGroups), [state.view.collapsedGroups])
 }
 
-function useFilterRepos(
-  catalogRepos: readonly SectionRepo[],
-  displayWorktrees: Worktree[]
-): WorkspaceSectionRepo[] {
-  const t = useMobileTranslation()
-  return useMemo(
-    () => buildFilterRepos(catalogRepos, displayWorktrees, t),
-    [catalogRepos, displayWorktrees, t]
-  )
-}
-
 /** The stores the host's list spans, by the identities the host checked. */
 function useLineageStores({
   hostInstallationId,
@@ -114,11 +104,16 @@ function useLegacyHostListSections({
   allHostRows,
   hostContextOf,
   hostInstallationId,
+  excludeRemoteHosts = false,
   state
 }: BaseListInputs): HostListSections {
-  const projectCatalog = useHostProjectCatalog(state)
+  const projectCatalog = useHostProjectCatalog(state, excludeRemoteHosts)
   const collapsedGroups = useCollapsedGroups(state)
-  const rowFilters = useMemo(() => rowFiltersForView(state.view), [state.view])
+  const { rowFilters, filterCatalogRepos } = useHostExclusionFilters(
+    state,
+    state.servedProjectSections?.repos ?? state.desktopRepos,
+    excludeRemoteHosts
+  )
   const lineageStores = useLineageStores({ hostInstallationId, state })
   const sectionsResult = useWorkspaceSections({
     displayWorktrees,
@@ -131,7 +126,7 @@ function useLegacyHostListSections({
     pinnedIds: state.pinnedIds,
     showPinnedInGroups: state.showPinnedInGroups,
     projectCatalog,
-    filterCatalogRepos: state.servedProjectSections?.repos ?? state.desktopRepos,
+    filterCatalogRepos,
     collapsedGroups,
     workspaceStatuses: state.view.workspaceStatuses,
     repoHostIdByRepoId: state.repoHostIdByRepoId,
@@ -154,6 +149,7 @@ function useFeedHostListSections({
   displayWorktrees,
   hostContextOf,
   hostPlatform,
+  excludeRemoteHosts = false,
   state,
   botListedIdentities,
   lastVisited,
@@ -164,7 +160,16 @@ function useFeedHostListSections({
   const domains = feed?.kind === 'ready' ? feed.domains : null
   // The catalog installed with the rows; a desktop that predates it answers mobileRelay.projectSections.
   const served = domains?.projectCatalog ?? state.servedProjectSections
-  const uniqueRepos = useFilterRepos(served?.repos ?? state.desktopRepos, displayWorktrees)
+  const { effectiveView, filterCatalogRepos } = useHostExclusionFilters(
+    state,
+    served?.repos ?? state.desktopRepos,
+    excludeRemoteHosts
+  )
+  const t = useMobileTranslation()
+  const uniqueRepos = useMemo(
+    () => buildFilterRepos(filterCatalogRepos, displayWorktrees, t),
+    [filterCatalogRepos, displayWorktrees, t]
+  )
   const projectOrderBy = state.view.projectOrderBy ?? served?.projectOrderBy ?? 'manual'
   const catalog = useMemo(
     () => buildSidebarFeedCatalog(served, state.desktopRepos, state.hostProjectGroups),
@@ -174,13 +179,13 @@ function useFeedHostListSections({
   const view = useMemo(
     () =>
       buildHostFeedView({
-        view: state.view,
+        view: effectiveView,
         projectOrderBy,
         desktop: domains?.desktop ?? null,
         hostPlatform,
         ignoreCollapsed: isSearching
       }),
-    [state.view, projectOrderBy, domains, hostPlatform, isSearching]
+    [effectiveView, projectOrderBy, domains, hostPlatform, isSearching]
   )
   const built = useMemo(
     // The phone keeps nesting by an older server's edges without instance ids, as it always has.
@@ -214,7 +219,7 @@ function useFeedHostListSections({
           ? buildPreFeedSections({
               rows: displayWorktrees,
               hostContextOf,
-              view: state.view,
+              view: effectiveView,
               search: state.search,
               repoHostIdByRepoId: state.repoHostIdByRepoId,
               lastVisited,
@@ -229,7 +234,7 @@ function useFeedHostListSections({
       hiddenProjects,
       displayWorktrees,
       hostContextOf,
-      state.view,
+      effectiveView,
       state.repoHostIdByRepoId,
       state.search,
       lastVisited

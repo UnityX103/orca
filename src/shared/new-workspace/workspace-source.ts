@@ -1,3 +1,4 @@
+import { parseCnbWorkItemUrl } from '../cnb/cnb-work-item-url'
 import { parseJiraIssueUrl } from '../jira/jira-issue-url'
 import { getLinearOrganizationUrlKeyFromIssueUrl } from '../linear/links'
 import { branchRefLabel } from '../git/refs/branch-ref-label'
@@ -37,6 +38,11 @@ export type LinearWorkspaceSource = WorkspaceSourceLinkedItem & {
 export type JiraWorkspaceSource = WorkspaceSourceLinkedItem & {
   provider: 'jira'
   type: 'issue'
+}
+
+export type CnbWorkspaceSource = WorkspaceSourceLinkedItem & {
+  provider: 'cnb'
+  type: 'issue' | 'pr'
 }
 
 export type WorkspaceSourceItemLike = Omit<WorkspaceSourceLinkedItem, 'provider'> & {
@@ -83,6 +89,9 @@ export function getWorkspaceSourceProvider(item: WorkspaceSourceItemLike): Works
   }
   if (item.jiraIdentifier || isJiraIssueUrl(item.url)) {
     return 'jira'
+  }
+  if (parseCnbWorkItemUrl(item.url) !== null) {
+    return 'cnb'
   }
   if (item.type === 'mr' || isGitLabIssueUrl(item.url)) {
     return 'gitlab'
@@ -149,6 +158,23 @@ export function buildJiraWorkspaceSource(
     title: issue.title,
     url: issue.url,
     jiraIdentifier: issue.key
+  }
+}
+
+export function buildCnbWorkspaceSource(item: {
+  type: 'issue' | 'pr'
+  number: number
+  title: string
+  url: string
+  repoId?: string
+}): CnbWorkspaceSource {
+  return {
+    provider: 'cnb',
+    type: item.type,
+    number: item.number,
+    title: item.title,
+    url: item.url,
+    ...(item.repoId ? { repoId: item.repoId } : {})
   }
 }
 

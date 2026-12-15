@@ -7,7 +7,9 @@ import type { HostedMetadataActionsModel } from './use-mobile-tasks-hosted-metad
 import { scheduleMobileTaskCopyFeedbackReset } from '../screen/mobile-task-copy-feedback-timer'
 import { useCallback } from 'react'
 import type { DetailComment, GitHubAssignableUser } from '../mobile-tasks-provider-detail-types'
-import type { TaskItem } from '../mobile-tasks-project-workspace-types'
+import type { HostedReviewItem, TaskItem } from '../mobile-tasks-project-workspace-types'
+import { cnbItemCommentWrite } from '../providers/cnb/mobile-cnb-operations'
+import { cnbTaskFailureMessage } from '../providers/cnb/mobile-cnb-task-mapping'
 import { splitReviewerList } from './mobile-tasks-reviewer-linear'
 import {
   githubIssueCommentWrite,
@@ -69,9 +71,7 @@ export function useMobileTasksHostedCommentReviewActions<
     noteCommentNotSent
   } = useMobileTaskCommentSendOutcome(model)
   const addHostedItemComment = useCallback(
-    async (
-      item: Extract<TaskItem, { provider: 'github' }> | Extract<TaskItem, { provider: 'gitlab' }>
-    ): Promise<void> => {
+    async (item: HostedReviewItem): Promise<void> => {
       if (!client) {
         return
       }
@@ -89,46 +89,64 @@ export function useMobileTasksHostedCommentReviewActions<
       const clearDraft = () =>
         setItemCommentDraft((current) => (current.trim() === body ? '' : current))
       try {
-        const written =
-          item.provider === 'github'
-            ? githubIssueCommentWrite.interpret(
-                await githubIssueCommentWrite.request(
-                  client,
-                  {
-                    repo: `id:${item.source.repoId}`,
-                    number: item.source.number,
-                    body,
-                    type: item.source.type,
-                    prRepo: requireGitHubTaskTarget(item.source).repository
-                  },
-                  { timeoutMs: 30_000 }
-                )
-              )
-            : item.source.type === 'mr'
-              ? gitlabMergeRequestCommentWrite.interpret(
-                  await gitlabMergeRequestCommentWrite.request(
-                    client,
-                    {
-                      repo: `id:${item.source.repoId}`,
-                      iid: item.source.number,
-                      body,
-                      projectRef: item.source.projectRef
-                    },
-                    { timeoutMs: 30_000 }
-                  )
-                )
-              : gitlabIssueCommentWrite.interpret(
-                  await gitlabIssueCommentWrite.request(
-                    client,
-                    {
-                      repo: `id:${item.source.repoId}`,
-                      number: item.source.number,
-                      body,
-                      projectRef: item.source.projectRef
-                    },
-                    { timeoutMs: 30_000 }
-                  )
-                )
+        let written: { ok?: boolean; error?: string; comment?: DetailComment }
+        if (item.provider === 'cnb') {
+          const result = cnbItemCommentWrite.interpret(
+            await cnbItemCommentWrite.request(
+              client,
+              {
+                repo: `id:${item.source.repoId}`,
+                kind: item.source.type,
+                number: item.source.number,
+                body
+              },
+              { timeoutMs: 30_000 }
+            )
+          )
+          written = result.ok
+            ? { ok: true }
+            : { ok: false, error: cnbTaskFailureMessage(result.reason, translate) }
+        } else if (item.provider === 'github') {
+          written = githubIssueCommentWrite.interpret(
+            await githubIssueCommentWrite.request(
+              client,
+              {
+                repo: `id:${item.source.repoId}`,
+                number: item.source.number,
+                body,
+                type: item.source.type,
+                prRepo: requireGitHubTaskTarget(item.source).repository
+              },
+              { timeoutMs: 30_000 }
+            )
+          )
+        } else if (item.source.type === 'mr') {
+          written = gitlabMergeRequestCommentWrite.interpret(
+            await gitlabMergeRequestCommentWrite.request(
+              client,
+              {
+                repo: `id:${item.source.repoId}`,
+                iid: item.source.number,
+                body,
+                projectRef: item.source.projectRef
+              },
+              { timeoutMs: 30_000 }
+            )
+          )
+        } else {
+          written = gitlabIssueCommentWrite.interpret(
+            await gitlabIssueCommentWrite.request(
+              client,
+              {
+                repo: `id:${item.source.repoId}`,
+                number: item.source.number,
+                body,
+                projectRef: item.source.projectRef
+              },
+              { timeoutMs: 30_000 }
+            )
+          )
+        }
         if (written.ok === false) {
           throw new Error(
             written.error ??
@@ -151,7 +169,8 @@ export function useMobileTasksHostedCommentReviewActions<
           ((item.provider === 'github' &&
             current.provider === 'github' &&
             current.targetKey === githubTaskKey(item.source)) ||
-            (item.provider === 'gitlab' && current.provider === 'gitlab'))
+            (item.provider === 'gitlab' && current.provider === 'gitlab') ||
+            (item.provider === 'cnb' && current.provider === 'cnb'))
             ? { ...current, comments: [...current.comments, comment] }
             : current
         )

@@ -3046,7 +3046,10 @@
       "computerRemoved": "Este host foi removido deste celular.",
       "couldNotLoad": "Falha ao carregar o host.",
       "couldNotSave": "Falha ao salvar o host.",
-      "save": "Salvar"
+      "save": "Salvar",
+      "excludeRemoteHosts": "Excluir hosts remotos",
+      "excludeRemoteHostsDescription": "Não mostrar hosts remotos conectados por este computador nem seus workspaces.",
+      "excludeRemoteHostsSaveFailed": "Não foi possível salvar esta configuração. Tente novamente."
     },
     "updates": {
       "cliFailedTitle": "Falha ao atualizar {{product}}",

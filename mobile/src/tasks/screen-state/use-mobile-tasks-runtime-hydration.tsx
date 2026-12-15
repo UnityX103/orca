@@ -13,6 +13,7 @@ import {
   type TaskHydration
 } from './task-queries'
 import { MOBILE_TASKS_CAPABILITY } from './mobile-tasks-capability'
+import { MOBILE_CNB_TASKS_RUNTIME_CAPABILITY } from '../../../../src/shared/work-items/task-source-runtime-capabilities'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   filterAvailableTaskProviders,
@@ -35,6 +36,8 @@ export function useMobileTasksRuntimeHydration(model: ClientSettingsActionsModel
     resetWorkspaceCreateState,
     setActionItem,
     setAppliedQuery,
+    setCnbKind,
+    setCnbPreset,
     setDefaultGitHubPreset,
     setDetailPayload,
     setError,
@@ -104,7 +107,8 @@ export function useMobileTasksRuntimeHydration(model: ClientSettingsActionsModel
     const linearIsConnected = hydration.linearConnected
     const availableProviders = filterAvailableTaskProviders(preferredProviders, {
       gitlabInstalled: hydration.glabInstalled,
-      linearConnected: linearIsConnected
+      linearConnected: linearIsConnected,
+      cnbAvailable: hydration.cnbAvailable === true
     })
     const nextVisibleProviders =
       preferredProviders.includes('linear') && !availableProviders.includes('linear')
@@ -132,6 +136,8 @@ export function useMobileTasksRuntimeHydration(model: ClientSettingsActionsModel
     setDefaultGitHubPreset(view.defaultGithubPreset)
     setGithubPreset(view.githubPreset)
     setGithubKind(view.githubKind)
+    setCnbKind(view.cnbKind)
+    setCnbPreset(view.cnbPreset)
     setLinearFilter(view.linearFilter)
     setJiraFilter(view.jiraFilter)
     setGithubProjectSettings(settings.githubProjects ?? EMPTY_GITHUB_PROJECT_SETTINGS)
@@ -242,12 +248,19 @@ export function useMobileTasksRuntimeHydration(model: ClientSettingsActionsModel
       landed &&
       taskRuntimeStatusRead.interpret(landed.reply).capabilities?.includes(MOBILE_TASKS_CAPABILITY)
     ) {
+      const landedCapabilities = taskRuntimeStatusRead.interpret(landed.reply).capabilities
+      const cnbAvailable =
+        landedCapabilities?.includes(MOBILE_CNB_TASKS_RUNTIME_CAPABILITY) === true
+      const hydrated =
+        kept.hydration.cnbAvailable === cnbAvailable
+          ? kept.hydration
+          : { ...kept.hydration, cnbAvailable }
       setTasksSupportState({ kind: 'supported', client })
       if (kept.jira) {
         setJiraConnection(kept.jira)
       }
-      applyHydration(kept.hydration)
-      applied = kept.hydration
+      applyHydration(hydrated)
+      applied = hydrated
     } else {
       applyKeptView(kept)
     }
@@ -299,8 +312,11 @@ export function useMobileTasksRuntimeHydration(model: ClientSettingsActionsModel
           }
         })
         .catch(() => {})
+      const cnbAvailable =
+        status.capabilities?.includes(MOBILE_CNB_TASKS_RUNTIME_CAPABILITY) === true
       const writes = taskHydrationWrites(queryClient, hostId)
-      const fresh = await readTaskHydration(queryClient, hostId, client)
+      const freshBase = await readTaskHydration(queryClient, hostId, client)
+      const fresh = { ...freshBase, cnbAvailable }
       if (stale) {
         return
       }

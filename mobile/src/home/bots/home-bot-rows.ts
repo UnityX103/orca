@@ -10,6 +10,7 @@ import type { KeptComputerBots } from '../../bots/kept-computer-bots'
 import type { HomeBotOwnWork } from './home-bot-own-work-query'
 import {
   bestHomeRoutes,
+  eligibleHomeComputerEntries,
   foldComputerRead,
   keptComputerEntries,
   type HomeComputerEntry
@@ -58,6 +59,8 @@ export type HomeBotRowsInput = {
   hostStates: Readonly<Record<string, ConnectionState>>
   /** Paired computers that answer nothing until something changes, as their Home rows say. */
   unreachableHosts: ReadonlySet<string>
+  /** Paired computers configured to hide remote hosts connected through them. */
+  excludedRemoteHostIds?: ReadonlySet<string>
   botsByHost: Readonly<Record<string, HomeComputerBots | undefined>>
   /** Each paired computer's own agents' chats and other people's work; absent unread. */
   ownWorkByHost?: Readonly<Record<string, HomeBotOwnWork>>
@@ -154,19 +157,8 @@ export function homeBotRows(input: HomeBotRowsInput): HomeBots {
       holdPlace(host.id, settled ? 'offline' : 'pending')
     }
   }
-  // A paired computer's Bots switch off hides its servers too, as on the desktop: in the list, Runs on and
-  // +. Applied before routes are chosen, so a server another computer relays keeps that route.
-  const switchedOff = new Set(
-    all.flatMap((entry) =>
-      isOwnEntry(entry) && entry.answer.kind === 'bots' && !entry.answer.enabled
-        ? [entry.pairedHostId]
-        : []
-    )
-  )
-  const eligible = all.filter(
-    (entry) =>
-      entry.executionHost === LOCAL_EXECUTION_HOST_ID || !switchedOff.has(entry.pairedHostId)
-  )
+  // A paired computer's Bots switch off or remote-host exclusion hides its servers before routes are chosen.
+  const eligible = eligibleHomeComputerEntries(all, input.excludedRemoteHostIds)
   const freshGroupsByInstall = new Map<
     string,
     { groups: readonly BotGroup[]; bots: readonly PhoneBot[]; readAt: number }

@@ -40,7 +40,9 @@ export function taskRowStatus(
       ? { source: item.source, chip: getGitHubMergeChip(t, item.source) }
       : item.provider === 'gitlab' && item.source.type === 'mr'
         ? { source: item.source, chip: getGitLabMergeChip(t, item.source) }
-        : null
+        : item.provider === 'cnb' && item.source.type === 'pr'
+          ? { source: item.source, chip: getGitHubMergeChip(t, item.source) }
+          : null
   if (!review) {
     return null
   }

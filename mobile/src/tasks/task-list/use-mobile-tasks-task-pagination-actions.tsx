@@ -18,6 +18,7 @@ import type { TaskItem } from '../mobile-tasks-project-workspace-types'
 import { buildPartialRepositoryNotice } from '../repositories/mobile-tasks-repository-presentation'
 import { linearAccountConnect } from './mobile-task-list-operations'
 import { TrackerAccountDestinationError, trackerAccountWriteClient } from './tracker-account-host'
+import { useMobileTasksCnbPagination } from '../providers/cnb/use-mobile-tasks-cnb-pagination'
 
 function hasRepoWithFullPage(
   page: readonly Extract<TaskItem, { provider: 'github' }>[],
@@ -313,6 +314,7 @@ export function useMobileTasksTaskPaginationActions(model: TaskListLoadingModel)
       tasksSupported
     ]
   )
+  const { handleCnbPageChange } = useMobileTasksCnbPagination(model)
   return {
     ...model,
     connectLinearAccount,
@@ -320,7 +322,8 @@ export function useMobileTasksTaskPaginationActions(model: TaskListLoadingModel)
     githubTotalPages,
     githubCanLoadUncountedNextPage,
     githubCanShowPagination,
-    handleGitHubPageChange
+    handleGitHubPageChange,
+    handleCnbPageChange
   }
 }
 

@@ -10,6 +10,10 @@ import { NavBarButton } from '../../../src/components/nav-bar/NavBarButton'
 import { themedStyleSheet, useThemedStyles } from '../../../src/theme/themed-styles'
 import { useMobileColors } from '../../../src/theme/use-mobile-color-scheme'
 import { loadHosts, updateHostNameAndEndpoint } from '../../../src/host-catalog/host-store'
+import {
+  setHostExcludeRemoteHosts,
+  useHostExcludeRemoteHosts
+} from '../../../src/host-catalog/host-remote-hosts-preference'
 import { displayHostEndpoint } from '../../../src/transport/hosts/host-endpoint'
 import { resolveHostEndpointEdit } from '../../../src/transport/hosts/host-endpoint-edit'
 import {
@@ -23,6 +27,7 @@ import { useHostDisplay } from '../../../src/host-descriptors/use-host-display'
 import { leaveHostRoute } from '../../../src/host-route-exit'
 import { ConfirmModal } from '../../../src/components/sheets/ConfirmModal'
 import { ListRow } from '../../../src/components/list/ListGroup'
+import { MobileSwitch } from '../../../src/components/controls/MobileSwitch'
 import { TextField } from '../../../src/components/composer-input/TextField'
 import { groupFieldStylesSheet } from '../../../src/components/composer-input/composer-input-styles'
 import type { HostProfile } from '../../../src/host-catalog/host-profile'
@@ -60,10 +65,14 @@ export default function EditHostScreen() {
   const [address, setAddress] = useState('')
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [savingExclude, setSavingExclude] = useState(false)
+  const [excludeSaveError, setExcludeSaveError] = useState<string | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const hostTitle = useHostDisplay(host).title
+  const excludeRemoteHosts = useHostExcludeRemoteHosts(host?.id)
   // Ref blocks re-entry before async setSaving rerenders.
   const savingRef = useRef(false)
+  const savingExcludeRef = useRef(false)
   const routeRevision = useRef(0)
   const leave = () => {
     routeRevision.current += 1
@@ -113,6 +122,9 @@ export default function EditHostScreen() {
     setLoadError(null)
     savingRef.current = false
     setSaving(false)
+    savingExcludeRef.current = false
+    setSavingExclude(false)
+    setExcludeSaveError(null)
     void load(revision)
     return () => {
       routeRevision.current += 1
@@ -208,6 +220,30 @@ export default function EditHostScreen() {
     }
   }
 
+  async function handleToggleExcludeRemoteHosts(value: boolean) {
+    if (!host || savingExcludeRef.current) {
+      return
+    }
+    const revision = routeRevision.current
+    savingExcludeRef.current = true
+    setSavingExclude(true)
+    setExcludeSaveError(null)
+    try {
+      await setHostExcludeRemoteHosts(host.id, value)
+    } catch {
+      if (revision === routeRevision.current) {
+        setExcludeSaveError(
+          t('host.edit.excludeRemoteHostsSaveFailed', 'Couldn’t save this setting. Try again.')
+        )
+      }
+    } finally {
+      if (revision === routeRevision.current) {
+        savingExcludeRef.current = false
+        setSavingExclude(false)
+      }
+    }
+  }
+
   async function handleRemove() {
     if (!host) {
       return
@@ -299,6 +335,33 @@ export default function EditHostScreen() {
                   }
                 }}
                 style={groupFieldStyles.line}
+              />
+            </SettingsSection>
+
+            <SettingsSection
+              footer={
+                excludeSaveError ? (
+                  <SettingsNote error>{excludeSaveError}</SettingsNote>
+                ) : (
+                  t(
+                    'host.edit.excludeRemoteHostsDescription',
+                    'Don’t show remote hosts connected through this computer or their workspaces.'
+                  )
+                )
+              }
+            >
+              <ListRow
+                key="excludeRemoteHosts"
+                title={t('host.edit.excludeRemoteHosts', 'Exclude remote hosts')}
+                accessory={
+                  <MobileSwitch
+                    value={excludeRemoteHosts}
+                    testID="host-edit-exclude-remote-hosts"
+                    accessibilityLabel={t('host.edit.excludeRemoteHosts', 'Exclude remote hosts')}
+                    disabled={savingExclude || saving}
+                    onValueChange={(value) => void handleToggleExcludeRemoteHosts(value)}
+                  />
+                }
               />
             </SettingsSection>
 

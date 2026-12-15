@@ -3,6 +3,10 @@ import type { ExecutionHostId } from '../../../../src/shared/execution-host/exec
 import type { MobileRelayHost } from '../../../../src/shared/remote-runtime/relay/mobile-relay-hosts-contract'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { readViewBase } from '../../query/host-read-client'
+import {
+  isRelayedRemoteHost,
+  readClientExcludeRemoteHosts
+} from '../../host-catalog/host-remote-hosts-preference'
 import { relayHostsFeed } from './relay-hosts-feed'
 import {
   relayHostWorktreeSnapshotRead,
@@ -221,7 +225,16 @@ export async function fetchServerWorkspaces(
   }
   const listed = new Set<string>((feed.getSnapshot() ?? hosts).map((host) => host.hostId))
   const hiddenHostIds = hosts.filter((host) => !listed.has(host.hostId)).map((host) => host.hostId)
-  return { hosts, rows: await snapshots.read(client, hosts), hiddenHostIds }
+  if (!readClientExcludeRemoteHosts(readViewBase(client))) {
+    return { hosts, rows: await snapshots.read(client, hosts), hiddenHostIds }
+  }
+  const keptHosts = hosts.filter((host) => !isRelayedRemoteHost(host))
+  const keptRows = await snapshots.read(client, keptHosts)
+  const rowsByHostId = new Map(keptHosts.map((host, index) => [host.hostId, keptRows[index]]))
+  const rows = hosts.map((host) =>
+    isRelayedRemoteHost(host) ? [] : (rowsByHostId.get(host.hostId) ?? null)
+  )
+  return { hosts, rows, hiddenHostIds }
 }
 
 // Keep rows when their server read failed; drop them only when the desktop drops the server.
@@ -270,34 +283,44 @@ export function applyServerWorkspaces(
 // Per reply: the same reply and listing give the same rows, so a list does not rebuild every poll.
 const listedByReply = new WeakMap<
   ServerWorkspaces,
-  { listed: readonly MobileRelayHost[] | null; shown: ServerWorkspaces }
+  {
+    listed: readonly MobileRelayHost[] | null
+    excludeRemoteHosts: boolean
+    shown: ServerWorkspaces
+  }
 >()
 
 /** Only servers a list shows: one this phone pairs with directly is listed under that pairing.
  *  Before this launch's relay list is read (`listed` null), the reply's own record decides. */
 export function listedServerWorkspaces(
   workspaces: ServerWorkspaces,
-  listed: readonly MobileRelayHost[] | null
+  listed: readonly MobileRelayHost[] | null,
+  excludeRemoteHosts = false
 ): ServerWorkspaces {
   const kept = listedByReply.get(workspaces)
-  if (kept && kept.listed === listed) {
+  if (kept && kept.listed === listed && kept.excludeRemoteHosts === excludeRemoteHosts) {
     return kept.shown
   }
   const listedIds = listed === null ? null : new Set<string>(listed.map((host) => host.hostId))
   const hiddenIds = new Set<string>(workspaces.hiddenHostIds ?? [])
-  const isShown = (hostId: string): boolean =>
-    listedIds === null ? !hiddenIds.has(hostId) : listedIds.has(hostId)
+  const isShownHost = (host: MobileRelayHost): boolean =>
+    !(excludeRemoteHosts && isRelayedRemoteHost(host)) &&
+    (listedIds === null ? !hiddenIds.has(host.hostId) : listedIds.has(host.hostId))
+  const shownHosts = workspaces.hosts.filter(isShownHost)
+  const shownHostIds = new Set<string>(shownHosts.map((host) => host.hostId))
   const unlistedIds = workspaces.hosts
-    .filter((host) => !isShown(host.hostId))
+    .filter((host) => !shownHostIds.has(host.hostId))
     .map((host) => host.hostId)
   const shown =
     unlistedIds.length === 0
       ? workspaces
       : {
-          hosts: workspaces.hosts.filter((host) => isShown(host.hostId)),
-          worktrees: workspaces.worktrees.filter((row) => !row.hostId || isShown(row.hostId)),
+          hosts: shownHosts,
+          worktrees: workspaces.worktrees.filter(
+            (row) => !row.hostId || shownHostIds.has(row.hostId)
+          ),
           unlistedHostIds: unlistedIds
         }
-  listedByReply.set(workspaces, { listed, shown })
+  listedByReply.set(workspaces, { listed, excludeRemoteHosts, shown })
   return shown
 }

@@ -25,6 +25,7 @@ import {
   resolveWorktreeHostId
 } from '../../worktree/row-presentation/worktree-host-context-labels'
 import { withServerHosts } from '../../worktree/execution-hosts/server-workspaces'
+import { isSshExecutionHost } from '../../host-catalog/host-remote-hosts-preference'
 import { hostScreenStylesSheet as stylesSheet } from '../host-screen-styles'
 import type { HostScreenController } from '../use-host-screen-controller'
 import { ListGroup, ListRow, SectionHeader } from '../../components/list/ListGroup'
@@ -104,10 +105,14 @@ function withClearProjectFilterPlace(show: boolean, sections: ShownSections): Sh
 
 function useWorkspaceOptionHosts(controller: HostScreenController): WorkspaceOptionHost[] {
   const t = useMobileTranslation()
-  const { displayWorktrees, state } = controller
+  const { displayWorktrees, excludeRemoteHosts, state } = controller
   return useMemo(() => {
     const ids = new Set<ExecutionHostId>([LOCAL_EXECUTION_HOST_ID])
-    state.repoHostIdByRepoId.forEach((id) => ids.add(id))
+    state.repoHostIdByRepoId.forEach((id) => {
+      if (!excludeRemoteHosts || !isSshExecutionHost(id)) {
+        ids.add(id)
+      }
+    })
     state.serverWorkspaces.hosts.forEach((host) => ids.add(host.hostId))
     displayWorktrees.forEach((row) => ids.add(resolveWorktreeHostId(row, state.repoHostIdByRepoId)))
     const hostLabelById = withServerHosts(
@@ -125,6 +130,7 @@ function useWorkspaceOptionHosts(controller: HostScreenController): WorkspaceOpt
     }))
   }, [
     displayWorktrees,
+    excludeRemoteHosts,
     state.repoHostIdByRepoId,
     state.serverWorkspaces.hosts,
     state.hostLabelById,

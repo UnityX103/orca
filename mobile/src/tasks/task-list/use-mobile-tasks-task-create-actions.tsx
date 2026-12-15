@@ -16,6 +16,8 @@ import {
 } from '../item-detail/mobile-task-item-state-operations'
 import { taskRepoPreferenceWrite } from './mobile-task-list-operations'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
+import { cnbIssueCreate } from '../providers/cnb/mobile-cnb-operations'
+import { cnbTaskFailureMessage, createCnbTask } from '../providers/cnb/mobile-cnb-task-mapping'
 
 export function useMobileTasksTaskCreateActions(model: LinearItemActionsModel) {
   const colors = useMobileColors()
@@ -52,7 +54,45 @@ export function useMobileTasksTaskCreateActions(model: LinearItemActionsModel) {
     setCreatingTask(true)
     setError('')
     try {
-      if (provider === 'github' || provider === 'gitlab') {
+      if (provider === 'cnb') {
+        const repo = hostedRepos.find((entry) => entry.id === createRepoId) ?? hostedRepos[0]
+        if (!repo) {
+          throw new Error('Add a Git repository before creating a CNB issue.')
+        }
+        const created = cnbIssueCreate.interpret(
+          await cnbIssueCreate.request(client, {
+            repo: `id:${repo.id}`,
+            title,
+            body: createBody
+          })
+        )
+        if (!created.ok) {
+          throw new Error(cnbTaskFailureMessage(created.reason, translate))
+        }
+        if (typeof created.number === 'number') {
+          setActionItem(
+            createCnbTask(
+              repo,
+              {
+                repoSlug: repo.displayName,
+                number: created.number,
+                title,
+                url: created.url ?? '',
+                state: 'open',
+                isDraft: false,
+                author: null,
+                assignees: [],
+                labels: [],
+                reviewers: [],
+                checks: null,
+                mergeable: null,
+                updatedAt: new Date().toISOString()
+              },
+              'issues'
+            )
+          )
+        }
+      } else if (provider === 'github' || provider === 'gitlab') {
         const repo = hostedRepos.find((entry) => entry.id === createRepoId) ?? hostedRepos[0]
         if (!repo) {
           throw new Error(

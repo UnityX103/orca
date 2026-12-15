@@ -2,9 +2,16 @@ import { useCallback } from 'react'
 import { AppState } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import { subscribeMirroredKey } from '../../storage/mirrored-storage-keys'
-import { TERMINAL_SETTINGS_STORAGE_KEYS } from './page-storage-keys'
+import {
+  hostExcludeRemoteHostsStorageKey,
+  TERMINAL_SETTINGS_STORAGE_KEYS
+} from './page-storage-keys'
 
-export function useShellPageStorageRefresh(refresh: () => Promise<unknown>, publish: () => void) {
+export function useShellPageStorageRefresh(
+  refresh: () => Promise<unknown>,
+  publish: () => void,
+  hostId?: string
+) {
   useFocusEffect(
     useCallback(() => {
       let focused = true
@@ -18,7 +25,10 @@ export function useShellPageStorageRefresh(refresh: () => Promise<unknown>, publ
           (error: unknown) => console.warn('[web-shell] could not refresh page settings', error)
         )
       }
-      const stopWatching = TERMINAL_SETTINGS_STORAGE_KEYS.map((key) =>
+      const watchedKeys = hostId
+        ? [...TERMINAL_SETTINGS_STORAGE_KEYS, hostExcludeRemoteHostsStorageKey(hostId)]
+        : TERMINAL_SETTINGS_STORAGE_KEYS
+      const stopWatching = watchedKeys.map((key) =>
         subscribeMirroredKey(key, (_value, source) => {
           if (focused && (source === 'persisted' || key === 'orca:terminalTextScale')) {
             publish()
@@ -38,6 +48,6 @@ export function useShellPageStorageRefresh(refresh: () => Promise<unknown>, publ
         }
         sub.remove()
       }
-    }, [refresh, publish])
+    }, [refresh, publish, hostId])
   )
 }

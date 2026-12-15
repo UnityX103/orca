@@ -85,7 +85,7 @@ function factRows(
   )
   const rows: FactRow[] = []
   const assignees =
-    payload.provider === 'github' || payload.provider === 'gitlab'
+    payload.provider === 'github' || payload.provider === 'gitlab' || payload.provider === 'cnb'
       ? payload.assignees
       : payload.assignee
         ? [payload.assignee]
@@ -202,7 +202,8 @@ export function MobileTasksItemDetailContent({
   }
   const isPullRequest =
     (actionItem.provider === 'github' && actionItem.source.type === 'pr') ||
-    (actionItem.provider === 'gitlab' && actionItem.source.type === 'mr')
+    (actionItem.provider === 'gitlab' && actionItem.source.type === 'mr') ||
+    (actionItem.provider === 'cnb' && actionItem.source.type === 'pr')
   const facts = factRows(detailPayload, isPullRequest, openSubpage, t, colors)
   return (
     <>
@@ -247,7 +248,8 @@ export function MobileTasksItemDetailContent({
           <Text style={legacyStyles.detailError}>{commentSendNotice.text}</Text>
         ) : null}
         {(detailPayload.provider === 'github' && actionItem.provider === 'github') ||
-        (detailPayload.provider === 'gitlab' && actionItem.provider === 'gitlab')
+        (detailPayload.provider === 'gitlab' && actionItem.provider === 'gitlab') ||
+        (detailPayload.provider === 'cnb' && actionItem.provider === 'cnb')
           ? renderCommentComposer({
               value: itemCommentDraft,
               onChangeText: setItemCommentDraft,

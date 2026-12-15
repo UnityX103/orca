@@ -141,7 +141,8 @@ export function hostedBranchSummary(
 ): { head: string; base: string } | null {
   if (
     (item.provider === 'github' && item.source.type === 'pr') ||
-    (item.provider === 'gitlab' && item.source.type === 'mr')
+    (item.provider === 'gitlab' && item.source.type === 'mr') ||
+    (item.provider === 'cnb' && item.source.type === 'pr')
   ) {
     return {
       head: item.source.branchName?.trim() || t('tasks.hostedReview.unknownHead', 'unknown head'),
@@ -167,7 +168,7 @@ export function getHostedReviewMergeMethodLabel(
 
 function mergeConfirmMessage(
   t: Translate,
-  provider: 'github' | 'gitlab',
+  provider: 'github' | 'gitlab' | 'cnb',
   method: HostedReviewMergeMethod,
   number: number | null
 ): string {

@@ -3,12 +3,12 @@ import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
 } from '../../../../src/shared/execution-host/execution-host'
-import { hostBotsKey } from '../../bots/host-bots-read'
 import type { KeptComputerBots } from '../../bots/kept-computer-bots'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import type { HomeComputerBots, HomeRelayedBotGroups } from './home-bots-query'
 import {
   bestHomeRoutes,
+  eligibleHomeComputerEntries,
   foldComputerRead,
   keptComputerEntries,
   type HomeComputerEntry
@@ -23,15 +23,13 @@ export type HomeRelayedGroupTarget = {
 const succeeded = (entry: HomeComputerEntry): boolean =>
   entry.answer.kind === 'bots' || entry.answer.kind === 'no-capability'
 
-const isOwnEntry = (entry: HomeComputerEntry): boolean =>
-  entry.key === hostBotsKey(entry.pairedHostId)
-
 /** Winning live relayed servers that should list their bot groups: skips direct-paired or losing
  *  duplicate routes, switched-off paired hosts, and empty servers with no kept rooms to clear. */
 export function selectHomeRelayedGroupTargets(input: {
   hosts: readonly { id: string }[]
   hostStates: Readonly<Record<string, ConnectionState>>
   unreachableHosts: ReadonlySet<string>
+  excludedRemoteHostIds?: ReadonlySet<string>
   botsByHost: Readonly<Record<string, HomeComputerBots | undefined>>
   freshHosts: ReadonlySet<string>
   kept: Readonly<Record<string, KeptComputerBots | undefined>>
@@ -50,17 +48,7 @@ export function selectHomeRelayedGroupTargets(input: {
       all.push(...keptComputerEntries(last, offline ? 'offline' : 'pending'))
     }
   }
-  const switchedOff = new Set(
-    all.flatMap((entry) =>
-      isOwnEntry(entry) && entry.answer.kind === 'bots' && !entry.answer.enabled
-        ? [entry.pairedHostId]
-        : []
-    )
-  )
-  const eligible = all.filter(
-    (entry) =>
-      entry.executionHost === LOCAL_EXECUTION_HOST_ID || !switchedOff.has(entry.pairedHostId)
-  )
+  const eligible = eligibleHomeComputerEntries(all, input.excludedRemoteHostIds)
   const targets: HomeRelayedGroupTarget[] = []
   for (const entry of bestHomeRoutes(eligible)) {
     if (

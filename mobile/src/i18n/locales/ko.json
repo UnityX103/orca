@@ -2967,7 +2967,10 @@
       "couldNotSave": "이 컴퓨터를 저장하지 못했습니다.",
       "save": "저장",
       "removeComputer": "컴퓨터 제거",
-      "updateStepsDesktop": "컴퓨터에서 Orca를 열고 업데이트를 확인하세요."
+      "updateStepsDesktop": "컴퓨터에서 Orca를 열고 업데이트를 확인하세요.",
+      "excludeRemoteHosts": "원격 호스트 제외",
+      "excludeRemoteHostsDescription": "이 컴퓨터를 통해 연결된 원격 호스트와 해당 워크스페이스를 표시하지 않습니다.",
+      "excludeRemoteHostsSaveFailed": "이 설정을 저장할 수 없습니다. 다시 시도하세요."
     },
     "updates": {
       "cliFailedTitle": "{{product}} 업데이트 실패",

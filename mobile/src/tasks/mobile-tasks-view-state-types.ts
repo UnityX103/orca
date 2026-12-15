@@ -16,6 +16,10 @@ export type GitLabView = 'project' | 'todos'
 
 export type GitLabFilter = 'opened' | 'merged' | 'closed' | 'all'
 
+export type CnbTaskKind = 'issues' | 'pull-requests'
+
+export type CnbTaskPreset = 'open' | 'mine' | 'reviewing' | 'merged' | 'closed' | 'all'
+
 export type LinearFilter = 'assigned' | 'created' | 'all' | 'completed'
 
 export type LinearViewMode = 'list' | 'board'
@@ -47,6 +51,9 @@ export type TaskResumeState = {
   linearQuery?: string
   jiraPreset?: JiraIssueFilter
   jiraQuery?: string
+  cnbMode?: 'issues' | 'pull-requests' | 'missions'
+  cnbPreset?: string
+  cnbQuery?: string
 }
 
 export type RuntimeTaskSettings = {

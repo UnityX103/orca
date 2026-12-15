@@ -117,6 +117,17 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
     })
   }, [appliedQuery, jiraFilter, persistTaskResumeState, provider, taskUiReady])
 
+  useEffect(() => {
+    if (!taskUiReady || provider !== 'cnb') {
+      return
+    }
+    persistTaskResumeState({
+      cnbMode: model.cnbKind,
+      cnbPreset: model.cnbPreset,
+      cnbQuery: appliedQuery.trim()
+    })
+  }, [appliedQuery, model.cnbKind, model.cnbPreset, persistTaskResumeState, provider, taskUiReady])
+
   // Pick up desktop connection changes when entering the Jira tab.
   useEffect(() => {
     if (!taskStateHydrated || provider !== 'jira') {
@@ -213,7 +224,7 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
       return
     }
     setCreatingTask(false)
-    if (provider === 'github' || provider === 'gitlab') {
+    if (provider === 'github' || provider === 'gitlab' || provider === 'cnb') {
       setCreateRepoId((current) =>
         current && hostedRepos.some((repo) => repo.id === current)
           ? current

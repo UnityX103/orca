@@ -79,6 +79,18 @@ export function taskProviderOptions(
           color={selected ? colors.textPrimary : colors.textSecondary}
         />
       )
+    },
+    {
+      value: 'cnb',
+      label: 'CNB',
+      subtitle: t('tasks.options.cnbDescription', 'CNB issues and pull requests'),
+      renderIcon: (selected) => (
+        <TaskProviderLogo
+          provider="cnb"
+          size={16}
+          color={selected ? colors.textPrimary : colors.textSecondary}
+        />
+      )
     }
   ]
 }
@@ -149,7 +161,7 @@ export function linearViewOptions(t: Translate): PickerOption<LinearViewMode>[] 
 }
 
 export function taskWorkspaceFallback(item: ActionableTaskItem): string {
-  if (item.provider === 'github' || item.provider === 'gitlab') {
+  if (item.provider === 'github' || item.provider === 'gitlab' || item.provider === 'cnb') {
     return `${item.source.type}-${item.source.number}`
   }
   if (item.provider === 'jira') {
@@ -163,6 +175,7 @@ function taskWorkspaceSeedName(item: ActionableTaskItem): string {
   switch (item.provider) {
     case 'github':
     case 'gitlab':
+    case 'cnb':
       return resolveWorkItemAutoName({
         type: item.source.type,
         number: item.source.number,

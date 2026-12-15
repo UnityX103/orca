@@ -2967,7 +2967,10 @@
       "couldNotSave": "無法儲存這台電腦的資料。",
       "save": "儲存",
       "removeComputer": "移除電腦",
-      "updateStepsDesktop": "請在電腦上開啟 Orca 並檢查更新。"
+      "updateStepsDesktop": "請在電腦上開啟 Orca 並檢查更新。",
+      "excludeRemoteHosts": "排除遠端主機",
+      "excludeRemoteHostsDescription": "不顯示透過這台電腦連線的其他遠端主機及其工作區。",
+      "excludeRemoteHostsSaveFailed": "無法儲存這項設定，請再試一次。"
     },
     "updates": {
       "cliFailedTitle": "{{product}} 更新失敗",
@@ -5891,7 +5894,10 @@
       "status": "狀態",
       "team": "團隊",
       "updated": "更新時間",
-      "updatedSortDescription": "最新活動優先"
+      "updatedSortDescription": "最新活動優先",
+      "cnbIssuesDescription": "CNB 議題",
+      "cnbPullRequestsDescription": "CNB 拉取請求",
+      "cnbDescription": "CNB 議題與拉取請求"
     },
     "pickerProjection": {
       "allRepos": "所有存放庫",
@@ -6034,7 +6040,8 @@
       "newGitHubIssue": "新增 GitHub 議題",
       "newLinearIssue": "新增 Linear 議題",
       "more": "更多",
-      "title": "任務"
+      "title": "任務",
+      "newCnbIssue": "新增 CNB 議題"
     },
     "smartSourceModes": {
       "allStates": "全部",
@@ -6267,6 +6274,17 @@
         "okToMerge": "可以合併",
         "memberAccessRequested": "要求成員權限"
       }
+    },
+    "cnb": {
+      "mergeConflicts": "CNB 回報存在合併衝突。",
+      "openInCnb": "在 CNB 中開啟",
+      "notConnected": "請在桌面端的「整合」中連接 CNB 後瀏覽任務。",
+      "forbidden": "CNB 拒絕了此請求，請檢查權杖權限。",
+      "notFound": "找不到此 CNB 項目。",
+      "repositoryUnavailable": "目前主機上沒有可用的 CNB 儲存庫。",
+      "requestFailed": "無法載入 CNB 任務，請檢查 CNB 連線。",
+      "loadMoreFailed": "載入更多 CNB 任務失敗",
+      "updateItemFailed": "更新 CNB 項目失敗"
     }
   },
   "terminal": {

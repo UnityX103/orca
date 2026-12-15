@@ -1,5 +1,6 @@
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { fetchJiraTaskIssues } from '../providers/jira/mobile-jira-task-source'
+import { fetchCnbItemsPage } from '../providers/cnb/mobile-cnb-task-source'
 import { joinSentences } from '../../../../src/shared/text/sentence-joining'
 import { translate } from '../../i18n/mobile-i18n'
 import { gitlabTodoListRead } from './mobile-task-list-operations'
@@ -27,6 +28,9 @@ import type { ProviderLoadActionsModel } from './use-mobile-tasks-provider-load-
 export type TaskListReadInput = Pick<
   ProviderLoadActionsModel,
   | 'appliedQuery'
+  | 'cnbKind'
+  | 'cnbPreset'
+  | 'cnbViewerUsername'
   | 'fetchGitHubItemsPage'
   | 'gitlabFilter'
   | 'gitlabView'
@@ -37,6 +41,7 @@ export type TaskListReadInput = Pick<
   | 'provider'
   | 'selectedLinearTeamIds'
   | 'selectedLinearWorkspaceId'
+  | 'setCnbViewerUsername'
 > & {
   client: RpcClient
   // GitHub and GitLab only: the hosted repos the filter covers, already resolved.
@@ -103,6 +108,26 @@ export async function readTaskListRows(
     const teams = input.selectedLinearTeamIds
     const filtered = teams.size > 0 ? issues.filter((issue) => teams.has(issue.team.id)) : issues
     return { items: sortLinearIssues(filtered, input.linearOrderBy).map(createLinearTask) }
+  }
+  if (provider === 'cnb') {
+    const page = await fetchCnbItemsPage({
+      client,
+      repos,
+      kind: input.cnbKind,
+      preset: input.cnbPreset,
+      query: appliedQuery,
+      page: 1,
+      viewerUsername: input.cnbViewerUsername,
+      live
+    })
+    if (page.viewerUsername && page.viewerUsername !== input.cnbViewerUsername) {
+      input.setCnbViewerUsername(page.viewerUsername)
+    }
+    return {
+      items: page.items,
+      cnb: { hasNextPage: page.hasNextPage },
+      notice: page.notice ?? ''
+    }
   }
   if (provider === 'github') {
     const page = await input.fetchGitHubItemsPage(client, repos, 0, live)
