@@ -119,9 +119,9 @@ export class AiVaultScannerServiceClient {
     return this.sendInvalidation(this.child, paths)
   }
 
-  dispose(): void {
+  dispose(): Promise<void> {
     if (this.disposed) {
-      return
+      return Promise.resolve()
     }
     this.disposed = true
     this.stopForwardingWslNotes()
@@ -140,7 +140,7 @@ export class AiVaultScannerServiceClient {
     this.readyWaiter = null
     this.outOfMemory.rejectAll(error)
     this.invalidations.rejectAll(error)
-    this.retireChild()
+    return this.retireChild()
   }
 
   private pump(): void {
@@ -300,19 +300,20 @@ export class AiVaultScannerServiceClient {
     )
   }
 
-  private retireChild(): void {
+  private retireChild(): Promise<void> {
     this.idleRetirement.clear()
     const child = this.child
     if (!child || this.readyWaiter) {
-      return
+      return Promise.resolve()
     }
     this.child = null
-    state.retireAiVaultServiceChild(child)
+    const exited = lifecycle.retireAiVaultServiceChildAndWait(child)
     if (!this.disposed) {
       this.sessionSearch.scheduleBackgroundReconcile(
         this.options.backgroundReconcileMs ?? state.AI_VAULT_SERVICE_BACKGROUND_RECONCILE_MS,
         () => this.startSessionSearchChild()
       )
     }
+    return exited
   }
 }

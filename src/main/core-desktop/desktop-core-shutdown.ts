@@ -251,6 +251,9 @@ export function beginDesktopCoreShutdown(
   ]).then(() =>
     native.isDevParentShutdown() ? daemon.shutdownDaemon() : daemon.disconnectDaemon()
   )
+  const aiVaultScannerShutdown = import('../ai-vault/scan-service/session-scanner-service-spawn')
+    .then(({ disposeAiVaultScannerService }) => disposeAiVaultScannerService())
+    .catch(() => {})
   return [
     { name: 'worktree-removals', promise: removalShutdown },
     { name: 'state-checkpoint', promise: profileCheckpoint },
@@ -258,6 +261,7 @@ export function beginDesktopCoreShutdown(
     ...browserJoins,
     { name: 'runtime-rpc', promise: rpcStopAndClear },
     { name: 'watchers', promise: watcherShutdown },
+    { name: 'ai-vault-scanner', promise: aiVaultScannerShutdown },
     { name: 'emulator', promise: emulatorShutdown },
     ...browserClientHostJoins,
     { name: 'ssh', promise: sshShutdown },

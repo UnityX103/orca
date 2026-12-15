@@ -26,11 +26,10 @@ import { SOrcaReleaseUpdater } from './sorca-release-updater'
 import { clearCompletedSOrcaWindowsUpdates } from '../local-package/sorca-windows-update-package'
 
 export class SOrcaUpdater extends SOrcaReleaseUpdater {
-  private forkInitialized = false
   private forkCheck?: { userInitiated: boolean }
   private offeredInstaller: SOrcaReleaseBuild | undefined
 
-  private get usesFork(): boolean {
+  protected override get usesFork(): boolean {
     return app.isPackaged && isSOrcaVersion(app.getVersion())
   }
 
@@ -185,19 +184,13 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     if (!this.usesFork) {
       return super.quitAndInstall(trigger, isCurrentTeamRestart)
     }
-    if (trigger !== 'manual') {
+    if (trigger !== 'manual' && trigger !== 'remote') {
       return { accepted: false, reason: 'unsupported-install' }
     }
     if (this.quitAndInstallInProgress) {
       return { accepted: true, deferred: true }
     }
-    return this.restartStagedRelease()
-  }
-
-  cancelSOrcaUpdateRestart(): void {
-    if (this.usesFork) {
-      this.cancelStagedReleaseRestart()
-    }
+    return this.restartStagedRelease(trigger)
   }
 
   protected holdForkUpdateForTeam(userInitiated = false): boolean {
@@ -227,13 +220,6 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
           }
         : { state: 'not-available', userInitiated }
     )
-  }
-
-  protected scheduleForkCheck(delay: number): void {
-    if (this.supportsStagedReleases && !SORCA_DEVELOPMENT_VERSION.test(app.getVersion())) {
-      this.scheduleAutomaticUpdateCheck(delay)
-      this.autoUpdateCheckTimer?.unref()
-    }
   }
 
   private checkFork(userInitiated: boolean, options?: UpdateCheckOptions): boolean {
@@ -289,6 +275,13 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
           return
         }
         this.forkCheck = undefined
+        // Fast download failures already decided their retry delay; do not overwrite it with the long check interval.
+        if (
+          this.currentStatus.state === 'error' &&
+          this.currentStatus.failurePhase === 'download'
+        ) {
+          return
+        }
         const delayed = this.delayedUpdate
         const wake = delayed && getDelayedUpdateWakeDelayMs(delayed, Date.now())
         this.scheduleForkCheck(wake === null ? delay : Math.min(delay, wake))

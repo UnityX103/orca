@@ -16,7 +16,10 @@ import {
 import { tmpdir } from 'node:os'
 import { win32 as paths } from 'node:path'
 import { SORCA_RELEASE_VERSION } from '../../../shared/app-lifecycle/identity/sorca-build-version'
-import { hasDedicatedOrcaInstallLayout } from '../lifecycle/windows-update-install-directory'
+import {
+  findUnexpectedOrcaInstallEntries,
+  hasDedicatedOrcaInstallLayout
+} from '../lifecycle/windows-update-install-directory'
 import { compareSOrcaBuilds } from '../releases/sorca-build-order'
 import {
   copyVerifiedPackage,
@@ -148,11 +151,28 @@ export async function sorcaWindowsInstallDirectory(executable: string): Promise<
     throw new SOrcaPackageError('install-location')
   }
   const target = paths.join(localAppData, 'Programs', 'orca')
-  if (
-    paths.join(target, 'Orca.exe').toLowerCase() !== executable.toLowerCase() ||
-    (await realpath(target)).toLowerCase() !== target.toLowerCase() ||
-    !hasDedicatedOrcaInstallLayout(await readdir(target, { withFileTypes: true }))
-  ) {
+  const expectedExe = paths.join(target, 'Orca.exe')
+  if (expectedExe.toLowerCase() !== executable.toLowerCase()) {
+    console.warn('[sorca-update] Rejected Windows install directory: unexpected executable path', {
+      executable,
+      expectedExe
+    })
+    throw new SOrcaPackageError('install-location')
+  }
+  const canonicalTarget = await realpath(target)
+  if (canonicalTarget.toLowerCase() !== target.toLowerCase()) {
+    console.warn('[sorca-update] Rejected Windows install directory: redirected install path', {
+      target,
+      canonicalTarget
+    })
+    throw new SOrcaPackageError('install-location')
+  }
+  const entries = await readdir(target, { withFileTypes: true })
+  if (!hasDedicatedOrcaInstallLayout(entries)) {
+    console.warn('[sorca-update] Rejected Windows install directory: unexpected layout', {
+      target,
+      unexpectedEntries: findUnexpectedOrcaInstallEntries(entries)
+    })
     throw new SOrcaPackageError('install-location')
   }
   return target

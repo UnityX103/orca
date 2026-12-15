@@ -6,9 +6,11 @@ const UNINSTALLER_NAME = 'Uninstall Orca.exe'
 const INSTALL_DIRECTORIES = new Set(['locales', 'resources'])
 // Exact names for Electron's non-binary top-level files: a broad .txt/.json/.html/.log match would
 // let user documents pass, and the next RMDir /r of InstallLocation would delete them.
+// Chromium/Crashpad writes debug.log next to Orca.exe on Windows when early logging fires.
 const INSTALL_FILES = new Set([
   'orca.exe',
   UNINSTALLER_NAME.toLowerCase(),
+  'debug.log',
   'icudtl.dat',
   'license.electron.txt',
   'licenses.chromium.html',
@@ -19,16 +21,22 @@ const INSTALL_FILES = new Set([
 // Electron upgrades add/rename runtime libraries and packs; only these binary types are matched by extension.
 const INSTALL_RUNTIME_BINARY = /\.(?:dll|pak)$/i
 
+export function findUnexpectedOrcaInstallEntries(entries: readonly Dirent[]): string[] {
+  return entries
+    .filter((entry) =>
+      entry.isDirectory()
+        ? !INSTALL_DIRECTORIES.has(entry.name.toLowerCase())
+        : !entry.isFile() ||
+          (!INSTALL_FILES.has(entry.name.toLowerCase()) && !INSTALL_RUNTIME_BINARY.test(entry.name))
+    )
+    .map((entry) => entry.name)
+}
+
 // NSIS removes the previous InstallLocation. Reject layouts that include unrelated files.
 export function hasDedicatedOrcaInstallLayout(entries: readonly Dirent[]): boolean {
   return (
     entries.some((entry) => entry.isFile() && entry.name === UNINSTALLER_NAME) &&
-    entries.every((entry) =>
-      entry.isDirectory()
-        ? INSTALL_DIRECTORIES.has(entry.name.toLowerCase())
-        : entry.isFile() &&
-          (INSTALL_FILES.has(entry.name.toLowerCase()) || INSTALL_RUNTIME_BINARY.test(entry.name))
-    )
+    findUnexpectedOrcaInstallEntries(entries).length === 0
   )
 }
 

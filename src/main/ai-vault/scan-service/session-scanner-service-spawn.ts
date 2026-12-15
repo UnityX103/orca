@@ -222,8 +222,14 @@ export function clearAiVaultServiceRestartCircuit(): void {
   sharedClient?.clearRestartCircuit()
 }
 
+export async function disposeAiVaultScannerService(): Promise<void> {
+  const client = sharedClient
+  sharedClient = null
+  await client?.dispose()
+}
+
 export function resetAiVaultScannerServiceForTests(): void {
-  sharedClient?.dispose()
+  void sharedClient?.dispose()
   sharedClient = null
   idleTimeoutMs = undefined
 }

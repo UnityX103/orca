@@ -2,19 +2,30 @@ import { expect, it, vi } from 'vitest'
 import type { AutomaticUpdateMode } from '../../../shared/updater/automatic-update-mode'
 import { listSOrcaReleaseBuilds, type SOrcaReleaseBuild } from '../releases/sorca-release-feed'
 import { stageSOrcaPublishedUpdate } from '../local-package/sorca-local-update'
-import { AUTO_UPDATE_CHECK_INTERVAL_MS } from './updater-state'
+import { AUTO_UPDATE_CHECK_INTERVAL_MS, AUTO_UPDATE_RETRY_INTERVAL_MS } from './updater-state'
 import { SOrcaUpdater } from './sorca-updater'
 
+const mockQuit = vi.fn()
+const mockGetVersion = vi.fn(() => '1.4.287+build.1.1')
 vi.mock('electron', () => ({
-  app: { isPackaged: true, getVersion: () => '1.4.287+build.1.1', getPath: () => '' }
+  app: {
+    isPackaged: true,
+    getVersion: () => mockGetVersion(),
+    getPath: () => '',
+    quit: () => mockQuit()
+  },
+  BrowserWindow: { getAllWindows: () => [] }
 }))
 vi.mock('../releases/sorca-release-feed', () => ({ listSOrcaReleaseBuilds: vi.fn() }))
 vi.mock('../local-package/sorca-windows-update-package', () => ({
-  clearCompletedSOrcaWindowsUpdates: async () => {}
+  clearCompletedSOrcaWindowsUpdates: async () => {},
+  sorcaWindowsInstallDirectory: async () => 'C:\\Users\\test\\AppData\\Local\\Programs\\orca'
 }))
 vi.mock('../local-package/sorca-local-update', () => ({
   stageSOrcaPublishedUpdate: vi.fn(),
-  discardSOrcaPublishedUpdate: async () => {}
+  discardSOrcaPublishedUpdate: async () => {},
+  hasStagedSOrcaPublishedUpdate: () => true,
+  setSOrcaPublishedUpdateRestart: () => true
 }))
 
 const offer: SOrcaReleaseBuild = {
@@ -87,6 +98,75 @@ it('checks on schedule, stages only in Install, and revokes automatic quit insta
     await vi.advanceTimersByTimeAsync(AUTO_UPDATE_CHECK_INTERVAL_MS)
     expect(feed).toHaveBeenCalledTimes(3)
   } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('advertises remote server updates for packaged builds and retries transient download failures', async () => {
+  class SupportedUpdater extends SOrcaUpdater {
+    protected override get supportsStagedReleases(): boolean {
+      return true
+    }
+  }
+  vi.useFakeTimers()
+  mockQuit.mockReset()
+  mockGetVersion.mockReturnValue('1.4.287+build.1.1')
+  try {
+    const updater = new SupportedUpdater()
+    const feed = vi.mocked(listSOrcaReleaseBuilds).mockReset().mockResolvedValue([offer])
+    const stage = vi
+      .mocked(stageSOrcaPublishedUpdate)
+      .mockReset()
+      .mockRejectedValueOnce(new Error('network reset'))
+      .mockResolvedValueOnce({ kind: 'staged', version: offer.version })
+
+    expect(updater.getRemoteServerUpdateSupport()).toEqual({
+      installMode: 'interactive',
+      automatic: false,
+      reason: 'updater-unavailable'
+    })
+
+    updater.setupAutoUpdater(null, { getAutomaticUpdateMode: () => 'auto' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(updater.getRemoteServerUpdateSupport()).toEqual({
+      installMode: 'interactive',
+      automatic: true,
+      reason: 'available'
+    })
+    expect(updater.getRemoteServerUpdaterSnapshot('rt-1')).not.toHaveProperty(
+      'pinnedVersionSupported'
+    )
+    expect(updater.getUpdateStatus()).toMatchObject({
+      state: 'error',
+      failurePhase: 'download',
+      retryable: true
+    })
+
+    await vi.advanceTimersByTimeAsync(AUTO_UPDATE_RETRY_INTERVAL_MS)
+    expect(feed).toHaveBeenCalledTimes(2)
+    expect(stage).toHaveBeenCalledTimes(2)
+    expect(updater.getUpdateStatus()).toMatchObject({ state: 'downloaded', version: offer.version })
+
+    const installResult = updater.installRemoteServerUpdate('rt-1', {
+      expectedVersion: offer.version
+    })
+    expect(installResult).toEqual({
+      accepted: true,
+      fromVersion: '1.4.287+build.1.1',
+      targetVersion: offer.version,
+      runtimeId: 'rt-1'
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockQuit).toHaveBeenCalledTimes(1)
+
+    mockGetVersion.mockReturnValue('1.4.287+local.12345')
+    expect(updater.getRemoteServerUpdateSupport()).toEqual({
+      installMode: 'interactive',
+      automatic: false,
+      reason: 'manual-service-update-required'
+    })
+  } finally {
+    mockGetVersion.mockReturnValue('1.4.287+build.1.1')
     vi.useRealTimers()
   }
 })

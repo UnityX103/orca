@@ -16,6 +16,7 @@ import {
   buildOrcaInternalChildArgs,
   resolveOrcaInternalChildName
 } from '../../../shared/runtime/orcad-internal-child'
+import { removeChromiumCrashpadPipeName } from '../../pty/shell-startup/chromium-crashpad-pipe-env'
 import { removeChromiumDisabledSessionBus } from '../../pty/shell-startup/chromium-session-bus-env'
 import { hostMallocTunablesDaemonEnv } from '../../memory/host-malloc-tunables'
 import {
@@ -132,8 +133,9 @@ export function spawnDaemonChildProcess(
   if (isBunStandaloneRuntime() || desktopAotRuntime !== null) {
     deleteEnvKeys(daemonEnv, internalChild ? ['BUN_OPTIONS', 'BUN_BE_BUN'] : ['BUN_OPTIONS'])
   }
-  // Every PTY inherits this environment (#21119).
+  // Every PTY inherits this environment (#21119); drop Crashpad pipe too so the detached daemon never outlives or logs against main's handler.
   removeChromiumDisabledSessionBus(daemonEnv)
+  removeChromiumCrashpadPipeName(daemonEnv)
   // Use durable cwd: detached daemons outlive their dev worktrees.
   // Detach from Electron; ignore stdout to allow exit and pipe stderr for startup failures.
   const childOptions: Pick<ForkSpec, 'cwd' | 'detached' | 'stdio'> = {

@@ -1,8 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { resolveWindowsUpdateInstallDirectory } from './windows-update-install-directory'
+import {
+  hasDedicatedOrcaInstallLayout,
+  resolveWindowsUpdateInstallDirectory
+} from './windows-update-install-directory'
 
 const roots: string[] = []
 
@@ -71,5 +74,32 @@ describe('resolveWindowsUpdateInstallDirectory', () => {
         resolveWindowsUpdateInstallDirectory('win32', join(staged, 'Orca.exe'), [])
       ).toBeUndefined()
     }
+  })
+
+  it('accepts Chromium debug.log next to Orca.exe while still rejecting other logs and symlinks', () => {
+    const root = mkdtempSync(join(tmpdir(), 'orca-install-directory-'))
+    roots.push(root)
+    const installed = installLayout(join(root, 'orca'))
+    writeFileSync(join(installed, 'debug.log'), '[crashpad] error\n')
+    expect(hasDedicatedOrcaInstallLayout(readdirSync(installed, { withFileTypes: true }))).toBe(
+      true
+    )
+    expect(resolveWindowsUpdateInstallDirectory('win32', join(installed, 'Orca.exe'))).toBe(
+      installed
+    )
+
+    writeFileSync(join(installed, 'notes.log'), 'user data\n')
+    expect(hasDedicatedOrcaInstallLayout(readdirSync(installed, { withFileTypes: true }))).toBe(
+      false
+    )
+    rmSync(join(installed, 'notes.log'))
+
+    rmSync(join(installed, 'debug.log'))
+    const outside = join(root, 'outside.log')
+    writeFileSync(outside, 'keep me\n')
+    symlinkSync(outside, join(installed, 'debug.log'))
+    expect(hasDedicatedOrcaInstallLayout(readdirSync(installed, { withFileTypes: true }))).toBe(
+      false
+    )
   })
 })

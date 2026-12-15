@@ -2,10 +2,12 @@ import type { ChildProcess } from 'node:child_process'
 import type { AiVaultSearchStatus } from '../../../shared/ai-vault/search/ai-vault-search-types'
 import {
   AI_VAULT_SERVICE_READY_TIMEOUT_MS,
+  AI_VAULT_SERVICE_SHUTDOWN_TIMEOUT_MS,
   attachAiVaultServiceChild,
   createAiVaultServicePendingCall,
   createAiVaultServiceReadyWaiter,
   requeueOrRejectAiVaultServiceStart,
+  retireAiVaultServiceChild,
   stopAiVaultServiceChild,
   type AiVaultServiceClientOptions,
   type AiVaultServiceInvalidations,
@@ -266,4 +268,26 @@ export function pumpAiVaultServiceLanes(state: {
       }
     )
   }
+}
+
+export function retireAiVaultServiceChildAndWait(child: ChildProcess): Promise<void> {
+  if (child.exitCode != null || child.signalCode != null) {
+    return Promise.resolve()
+  }
+  if (child.connected === false) {
+    child.removeAllListeners()
+    child.kill()
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve) => {
+    const finish = (): void => {
+      clearTimeout(giveUpTimer)
+      resolve()
+    }
+    const giveUpTimer = setTimeout(finish, AI_VAULT_SERVICE_SHUTDOWN_TIMEOUT_MS + 1_000)
+    giveUpTimer.unref?.()
+    retireAiVaultServiceChild(child)
+    child.once('exit', finish)
+    child.once('close', finish)
+  })
 }

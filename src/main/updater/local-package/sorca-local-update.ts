@@ -17,6 +17,7 @@ import {
   type StagedSOrcaPackage
 } from './sorca-mac-update-package'
 
+import { armUpdateInstallExitWatchdog } from '../update-install-exit-watchdog'
 import { SOrcaPackageError } from './sorca-verified-package'
 import { sorcaReleasePackageSource } from './sorca-release-package-source'
 import {
@@ -90,6 +91,7 @@ async function preparePackage(
       return { kind: 'canceled' }
     }
     if (error instanceof SOrcaPackageError) {
+      console.warn('[sorca-local-update] Package rejected:', error.reason)
       return { kind: 'error', reason: error.reason }
     }
     console.warn('[sorca-local-update] Could not prepare package', error)
@@ -254,13 +256,17 @@ export async function applyStagedSOrcaUpdateOnQuit(): Promise<void> {
     const { staged, installRelease, restartAfterInstall = false } = pending
     pending = undefined
     if ('installer' in staged) {
-      await applySOrcaWindowsPackage(
+      const installer = await applySOrcaWindowsPackage(
         staged,
         app.getPath('exe'),
         app.getVersion(),
         restartAfterInstall,
         () => installRelease?.(restartAfterInstall) === true
       )
+      if (installer) {
+        // Write the restart marker and bound exit well under NSIS's 22 s deferred-update grace window.
+        armUpdateInstallExitWatchdog()
+      }
       return
     }
     const installed = await installStagedSOrcaPackage(
