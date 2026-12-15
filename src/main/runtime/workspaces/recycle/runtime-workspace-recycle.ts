@@ -36,7 +36,10 @@ import {
   approveWorktreeRecycleRule
 } from './runtime-recycle-configuration'
 import { assertNoRecycleScopedWorkspaceAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
-import { assertHostRecyclePathUnused } from '../../../workspaces/recycle/worktree-recycle-occupancy'
+import {
+  assertHostRecyclePathUnused,
+  assertHostRecyclePathUnusedWithGrace
+} from '../../../workspaces/recycle/worktree-recycle-occupancy'
 import { parkWorkspaceForRecycle } from '../../../workspaces/recycle/worktree-recycle-pool'
 import { resolveRecycleRule } from '../../../workspaces/recycle/worktree-recycle-rule'
 import {
@@ -180,7 +183,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
       ) {
         throw new Error('Sleep this workspace before recycling. It still has running sessions.')
       }
-      await assertHostRecyclePathUnused(target.path)
+      await assertHostRecyclePathUnusedWithGrace(target.path)
       assertNoRecycleScopedWorkspaceAction(target.id, target.path)
     }
     return withProjectWorktreeCreate(repo, async () => {

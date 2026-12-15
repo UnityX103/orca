@@ -4,6 +4,31 @@ import { containsPath, getPathOps } from '../removal/worktree-removal-home-guard
 import { LSOF_NONBLOCKING_ARGS } from '../../../shared/process-observation/lsof-nonblocking-args'
 import { normalizeMacRecyclePath } from './worktree-recycle-path-comparison'
 
+const OCCUPANCY_GRACE_ATTEMPTS = 8
+const OCCUPANCY_GRACE_INTERVAL_MS = 300
+
+function isTransientOccupancyError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false
+  }
+  return /still (?:references|holds|has an open file)/.test(error.message)
+}
+
+/** Briefly wait for just-slept agent/MCP child processes to release cwd before failing occupancy. */
+export async function assertHostRecyclePathUnusedWithGrace(path: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await assertHostRecyclePathUnused(path)
+      return
+    } catch (error) {
+      if (attempt >= OCCUPANCY_GRACE_ATTEMPTS || !isTransientOccupancyError(error)) {
+        throw error
+      }
+      await new Promise((resolve) => setTimeout(resolve, OCCUPANCY_GRACE_INTERVAL_MS))
+    }
+  }
+}
+
 export async function assertHostRecyclePathUnused(path: string): Promise<void> {
   if (process.platform === 'win32') {
     const { readWindowsProcessTableFresh } = await import('../../windows/windows-process-table')
@@ -31,7 +56,7 @@ export async function assertHostRecyclePathUnused(path: string): Promise<void> {
 async function assertMacPathUnused(path: string, roots: string[]): Promise<void> {
   const result = await runProcess({
     program: '/usr/sbin/lsof',
-    args: [...LSOF_NONBLOCKING_ARGS, '-nP', '-F0pfn'],
+    args: [...LSOF_NONBLOCKING_ARGS, '-nP', '-F0pcfn'],
     timeoutMs: 8_000,
     maxOutputBytes: 8 * 1024 * 1024,
     killOnOutputLimit: true
@@ -40,16 +65,30 @@ async function assertMacPathUnused(path: string, roots: string[]): Promise<void>
     throw new Error('Could not verify open workspace files on this host. Retry the operation.')
   }
   let pid: number | undefined
+  let command: string | undefined
+  const holders = new Map<number, string>()
   for (const raw of result.stdout.split('\0')) {
     const field = raw.replace(/^\n/, '')
     if (field.startsWith('p')) {
       pid = Number(field.slice(1))
-    } else if (field.startsWith('n/') && pid !== process.pid) {
+      command = undefined
+    } else if (field.startsWith('c')) {
+      command = field.slice(1)
+    } else if (field.startsWith('n/') && pid !== undefined && pid !== process.pid) {
       const name = normalizeMacRecyclePath(field.slice(1))
       if (roots.some((root) => containsPath(root, name, getPathOps(root)))) {
-        throw new Error(`A host process still has an open file or working directory in ${path}.`)
+        holders.set(pid, command ? `${command} (PID ${pid})` : `PID ${pid}`)
+        if (holders.size >= 5) {
+          break
+        }
       }
     }
+  }
+  if (holders.size > 0) {
+    const summary = [...holders.values()].join(', ')
+    throw new Error(
+      `A host process still has an open file or working directory in ${path}: ${summary}.`
+    )
   }
 }
 

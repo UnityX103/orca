@@ -1,10 +1,15 @@
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { useAppStore } from '@/store'
+import { sleepWorktreesReportingFailures } from '@/components/sidebar/workspace-actions/sleep/sleep-worktree-flow'
 import type { WorktreeApi } from '../../../../../../preload/api/workspaces/worktree-api'
-import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
+import {
+  LOCAL_EXECUTION_HOST_ID,
+  type ExecutionHostId
+} from '../../../../../../shared/execution-host/execution-host'
 import { hostWorktreeTarget } from '../../../../../../shared/worktree/host-qualified-identity'
 import type {
   WorktreePoolSelection,
+  WorktreeRecycleRuleSource,
   WorktreeRecycleSettings
 } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 
@@ -28,6 +33,58 @@ export function purgeRecycledWorkspaceState(
   ) {
     state.purgeWorktreeTerminalState([hostWorktreeTarget({ id: target.worktreeId, hostId })])
   }
+}
+
+export async function recycleWorkspaceWithAutoSleep(args: {
+  repoId: string
+  hostId: ExecutionHostId
+  environmentId?: string
+  target: { worktreeId: string; expectedInstanceId: string }
+  rule: WorktreeRecycleRuleSource
+}): Promise<void> {
+  const { repoId, hostId, environmentId, target, rule } = args
+  const actions = projectWorktreeRecycleActions(repoId, environmentId)
+  // Auto-sleep stops active terminals and native chat sessions so users don't have to sleep manually first.
+  const sleepOutcome = await sleepWorktreesReportingFailures([target.worktreeId], {
+    markChatsAsleep: true
+  })
+  if (sleepOutcome.failedWorktreeIds.length > 0) {
+    throw new Error(
+      sleepOutcome.errors.join('\n') || 'Failed to stop running sessions before recycling.'
+    )
+  }
+  const approvedRuleHash = rule.source === 'yaml' ? rule.hash : undefined
+  if (approvedRuleHash) {
+    await actions.approveRule(approvedRuleHash)
+  }
+  await actions.recycle({ ...target, approvedRuleHash, expectedRuleHash: rule.hash })
+  purgeRecycledWorkspaceState(hostId, target)
+}
+
+export function openProjectRecycleSettings(
+  repoId: string,
+  hostId: ExecutionHostId = LOCAL_EXECUTION_HOST_ID
+): void {
+  const state = useAppStore.getState()
+  state.setSettingsSearchQuery('')
+  state.openSettingsTarget({
+    pane: 'repo',
+    repoId,
+    hostId,
+    sectionId: 'repository-workspace-recycle'
+  })
+  state.openSettingsPage()
+}
+
+export function openCustomExtensionsRecycleSettings(): void {
+  const state = useAppStore.getState()
+  state.setSettingsSearchQuery('')
+  state.openSettingsTarget({
+    pane: 'custom-extensions',
+    repoId: null,
+    sectionId: 'custom-extensions-recycle'
+  })
+  state.openSettingsPage()
 }
 
 export async function saveProjectWorktreeRecycleSettings(

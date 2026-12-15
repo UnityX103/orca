@@ -2,7 +2,11 @@ import { lstat, realpath, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openDirectory } from '../../../shared/open-directory'
 import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
-import { removeHostTree, toHostFilesystemPath } from '../../filesystem/host-tree-removal'
+import {
+  removeHostEmptyDirectory,
+  removeHostTree,
+  toHostFilesystemPath
+} from '../../filesystem/host-tree-removal'
 import type { readRecycleGitPaths } from './worktree-recycle-git'
 
 import {
@@ -13,11 +17,15 @@ import {
   type RecycleManifest
 } from './worktree-recycle-path-rules'
 
-const MAX_WALK_ENTRIES = 150_000
+const MAX_WALK_ENTRIES = 500_000
 const MAX_WALK_DEPTH = 128
 
 type ClassifiedPath = { path: string; identity: string; linked: boolean; target?: string }
-export type RecyclePlan = { keep: ClassifiedPath[]; clean: ClassifiedPath[] }
+export type RecyclePlan = {
+  keep: ClassifiedPath[]
+  clean: ClassifiedPath[]
+  emptyDirs: ClassifiedPath[]
+}
 
 type AuditScope = {
   worktreePath: string
@@ -93,6 +101,42 @@ async function inspectDeclaredTree(
   }
 }
 
+async function inspectPureEmptyDirectory(
+  root: string,
+  tree: string,
+  device: bigint,
+  spend: ReturnType<typeof walkBudget>,
+  depth: number
+): Promise<ClassifiedPath[] | null> {
+  const self = await inspectPath(root, tree, device)
+  const diskPath = toHostFilesystemPath(join(root, tree))
+  if (!(await lstat(diskPath)).isDirectory()) {
+    return null
+  }
+  const collected: ClassifiedPath[] = []
+  const siblings = new Set<string>()
+  for await (const entry of await openDirectory(diskPath)) {
+    spend(depth)
+    const key = folded(entry.name)
+    if (!safeSegments(entry.name) || entry.name.includes('*') || siblings.has(key)) {
+      throw new Error(`Unsafe or ambiguous entry in recycle directory: ${join(tree, entry.name)}`)
+    }
+    siblings.add(key)
+    if (!entry.isDirectory()) {
+      return null
+    }
+    const child = `${tree}/${entry.name}`
+    const nested = await inspectPureEmptyDirectory(root, child, device, spend, depth + 1)
+    if (!nested) {
+      return null
+    }
+    collected.push(...nested)
+  }
+  // Post-order so removal rmdirs children before their parent.
+  collected.push(self)
+  return collected
+}
+
 export async function buildRecyclePlan(
   scope: AuditScope,
   manifest: RecycleManifest,
@@ -104,6 +148,7 @@ export async function buildRecyclePlan(
   const { dev } = await lstat(root, { bigint: true })
   const keep: ClassifiedPath[] = []
   const clean: ClassifiedPath[] = []
+  const emptyDirs: ClassifiedPath[] = []
   const undeclared: string[] = []
   const shareKeys = new Set(scope.managedLinks.map((path) => folded(path.replaceAll('\\', '/'))))
   const keepSet = new Set(manifest.keep)
@@ -161,6 +206,16 @@ export async function buildRecyclePlan(
       } else if (entry.isDirectory() && (directories.has(key) || declarationAncestors.has(key))) {
         await inspectPath(root, path, dev)
         await walk(path, depth + 1)
+      } else if (entry.isDirectory()) {
+        const empty = await inspectPureEmptyDirectory(root, path, dev, spend, depth + 1)
+        if (empty) {
+          emptyDirs.push(...empty)
+        } else {
+          undeclared.push(path)
+          if (undeclared.length === 8) {
+            return
+          }
+        }
       } else {
         undeclared.push(path)
         if (undeclared.length === 8) {
@@ -175,7 +230,7 @@ export async function buildRecyclePlan(
       `Add undeclared local paths to the recycle rule: ${undeclared.slice(0, 8).join(', ')}`
     )
   }
-  return { keep, clean }
+  return { keep, clean, emptyDirs }
 }
 
 export async function applyRecyclePlan(
@@ -205,5 +260,13 @@ export async function applyRecyclePlan(
     } else {
       await removeHostTree(target, { beforeAttempt: verify })
     }
+  }
+  for (const item of planned.emptyDirs) {
+    await verifyCheckout()
+    const current = await inspectPath(root, item.path, dev)
+    if (current.identity !== item.identity || current.linked) {
+      throw new Error(`Recycle empty directory was replaced: ${item.path}`)
+    }
+    await removeHostEmptyDirectory(join(root, item.path))
   }
 }

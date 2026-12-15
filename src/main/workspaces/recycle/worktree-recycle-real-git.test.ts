@@ -161,9 +161,13 @@ describe('durable recycle ownership with real Git worktrees', () => {
     )
     expect(await readFile(join(checkout, 'Temp', 'scratch.txt'), 'utf8')).toBe('scratch')
     await rm(link)
+    await mkdir(join(checkout, 'Assets', 'EmptyA', 'NestedEmpty'), { recursive: true })
     const parked = await park(checkout, 'declared-instance')
     expect(parked.clean.sort()).toEqual(['Temp', 'generated.csproj'])
     expect(await readFile(join(checkout, 'cache', 'original.txt'), 'utf8')).toBe('declared-paths')
+    await expect(lstat(join(checkout, 'Assets', 'EmptyA'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
   })
 
   it('parks at an already-checked-out base and gives exactly one concurrent create the same cache and a new instance', async () => {

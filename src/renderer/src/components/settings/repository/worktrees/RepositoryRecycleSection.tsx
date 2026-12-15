@@ -22,7 +22,7 @@ import {
 } from './RepositoryRecycleCleanupDialog'
 import {
   projectWorktreeRecycleActions,
-  purgeRecycledWorkspaceState,
+  recycleWorkspaceWithAutoSleep,
   saveProjectWorktreeRecycleSettings
 } from './project-worktree-recycle-actions'
 import type { SettingsSearchEntry } from '../../search/settings-search'
@@ -150,12 +150,13 @@ export function RepositoryRecycleControls({
     if (!target || !rule || settingsReadOnly) {
       return
     }
-    const approvedRuleHash = rule.source === 'yaml' ? rule.hash : undefined
-    if (approvedRuleHash) {
-      await actions.approveRule(approvedRuleHash)
-    }
-    await actions.recycle({ ...target, approvedRuleHash, expectedRuleHash: rule.hash })
-    purgeRecycledWorkspaceState(hostId, target)
+    await recycleWorkspaceWithAutoSleep({
+      repoId: repo.id,
+      hostId,
+      environmentId,
+      target,
+      rule
+    })
     setTarget(undefined)
     await readPool()
   }

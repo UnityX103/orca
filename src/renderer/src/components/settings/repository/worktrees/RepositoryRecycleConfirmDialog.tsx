@@ -52,7 +52,7 @@ export function RepositoryRecycleConfirmDialog({
                   )
               : t(
                   'components.settings.repository.recycle.confirm',
-                  'Run the project rule and delete the files it lists. The current branch and declared caches stay on disk.'
+                  'Stop running sessions, run the project rule, and clean the listed files in place without copying. The current branch and declared caches stay on disk.'
                 )}
           </DialogDescription>
         </DialogHeader>

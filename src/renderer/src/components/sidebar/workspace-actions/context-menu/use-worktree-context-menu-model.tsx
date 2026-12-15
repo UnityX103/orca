@@ -35,8 +35,11 @@ import {
   useWorktreeParentPickerTransition,
   type PendingParentPicker
 } from '../parenting/use-worktree-parent-picker-transition'
-import { useWorktreeContextMenuSecondaryActions } from './use-worktree-context-menu-secondary-actions'
-import { CLOSE_ALL_CONTEXT_MENUS_EVENT } from '@/lib/overlay-interaction/close-all-context-menus'
+import {
+  useWorktreeContextMenuLifecycle,
+  useWorktreeContextMenuSecondaryActions
+} from './use-worktree-context-menu-secondary-actions'
+import { useWorktreeContextMenuRecycle } from './use-worktree-context-menu-recycle'
 import { getWorktreeContextMenuBatchLabels } from './workspace-batch-action-labels'
 import { useTranslate } from '@/i18n/use-translate'
 import { appStoreActions } from '@/store/actions'
@@ -94,7 +97,6 @@ export function useWorktreeContextMenuModel({
   const pendingParentPickerRef = useRef<PendingParentPicker | null>(null)
   const parentPickerFallbackTimerRef = useRef<number | null>(null)
   const parentPickerUnmountTimerRef = useRef<number | null>(null)
-  const lifecycleStartedRef = useRef(false)
   const isDeleting = deleteState?.isDeleting ?? false
   const { repoMap, worktreeMap, allWorktrees } = useMenuScopedWorktreeCatalog(menuOpen)
   // Closed menus select stable empty maps; opening reads live maps without subscribing idle wrappers to teardown churn.
@@ -250,41 +252,28 @@ export function useWorktreeContextMenuModel({
     [folderWorkspaceId, onOpenChange, worktree.hostId, worktree.id, worktree.instanceId]
   )
 
-  useEffect(() => {
-    if (!onLifecycleComplete) {
-      return
-    }
-    if (menuOpen) {
-      lifecycleStartedRef.current = true
-    }
-    if (
-      !lifecycleStartedRef.current ||
-      menuOpen ||
-      createGroupDialogOpen ||
+  const recycle = useWorktreeContextMenuRecycle({
+    menuOpen,
+    isMultiContext,
+    folderWorkspaceId,
+    repo,
+    worktree,
+    setMenuOpenState
+  })
+  const hasPendingOverlay = useCallback(
+    () =>
       createGroupDialogActiveRef.current ||
-      parentPicker !== null ||
-      pendingParentPickerRef.current !== null
-    ) {
-      return
-    }
-    const timer = window.setTimeout(() => {
-      if (createGroupDialogActiveRef.current || pendingParentPickerRef.current !== null) {
-        return
-      }
-      lifecycleStartedRef.current = false
-      onLifecycleComplete?.()
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [createGroupDialogOpen, menuOpen, onLifecycleComplete, parentPicker])
-
-  useEffect(() => {
-    if (!menuOpen) {
-      return
-    }
-    const closeMenu = (): void => setMenuOpenState(false)
-    window.addEventListener(CLOSE_ALL_CONTEXT_MENUS_EVENT, closeMenu)
-    return () => window.removeEventListener(CLOSE_ALL_CONTEXT_MENUS_EVENT, closeMenu)
-  }, [menuOpen, setMenuOpenState])
+      recycle.recycleDialogActiveRef.current ||
+      pendingParentPickerRef.current !== null,
+    [recycle.recycleDialogActiveRef]
+  )
+  useWorktreeContextMenuLifecycle({
+    menuOpen,
+    hasOpenOverlay: createGroupDialogOpen || recycle.recycleDialogOpen || parentPicker !== null,
+    hasPendingOverlay,
+    setMenuOpenState,
+    onLifecycleComplete
+  })
 
   useEffect(
     () => () => {
@@ -362,6 +351,7 @@ export function useWorktreeContextMenuModel({
 
   return {
     ...commands,
+    ...recycle,
     showsUnread,
     activeContextWorktrees,
     batchDeleteWorktrees,

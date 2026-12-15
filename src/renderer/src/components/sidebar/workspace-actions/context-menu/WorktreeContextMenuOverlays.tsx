@@ -20,9 +20,20 @@ const LazyWorktreeParentPickerPopover = lazyWithRetry(
   { reloadKey: 'worktree-parent-picker-popover' }
 )
 
+const LazyRepositoryRecycleConfirmDialog = lazyWithRetry(
+  () =>
+    import('../../../settings/repository/worktrees/RepositoryRecycleConfirmDialog').then(
+      (module) => ({
+        default: module.RepositoryRecycleConfirmDialog
+      })
+    ),
+  { reloadKey: 'worktree-context-menu-recycle-confirm-dialog' }
+)
+
 export function WorktreeContextMenuOverlays({ model }: { model: WorktreeContextMenuModel }) {
   const t = useTranslate()
   const hasOpenedCreateGroupDialog = useLatchedOpen(model.createGroupDialogOpen)
+  const hasOpenedRecycleDialog = useLatchedOpen(model.recycleDialogOpen)
   return (
     <>
       {hasOpenedCreateGroupDialog ? (
@@ -56,6 +67,18 @@ export function WorktreeContextMenuOverlays({ model }: { model: WorktreeContextM
             clickedChild={model.parentPicker.child}
             anchorElement={model.parentPicker.anchorElement}
             onOpenChange={model.handleParentPickerOpenChange}
+          />
+        </React.Suspense>
+      ) : null}
+      {hasOpenedRecycleDialog ? (
+        <React.Suspense fallback={null}>
+          <LazyRepositoryRecycleConfirmDialog
+            open={model.recycleDialogOpen}
+            rule={model.recycleDialogRule}
+            busy={model.recycleBusy}
+            error={model.recycleError}
+            onCancel={model.handleRecycleCancel}
+            onConfirm={model.handleRecycleConfirm}
           />
         </React.Suspense>
       ) : null}

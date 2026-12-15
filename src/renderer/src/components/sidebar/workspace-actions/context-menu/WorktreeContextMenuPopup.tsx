@@ -26,6 +26,7 @@ import {
   WslMoveProjectMenuItem
 } from '@/components/wsl-move/WslMoveProjectMenuItem'
 import { WorktreeContextMenuDeleteItems } from './WorktreeContextMenuDeleteItems'
+import { WorktreeContextMenuRecycleItem } from './WorktreeContextMenuRecycleItem'
 import {
   WorktreeCopySubMenu,
   WorktreeLineageSubMenu,
@@ -187,6 +188,7 @@ export function WorktreeContextMenuPopup({
           )}
           {!openedFromAgentRow && (
             <>
+              <WorktreeContextMenuRecycleItem model={model} />
               <WorktreeContextMenuDeleteItems model={model} />
               <DropdownMenuSeparator />
             </>
