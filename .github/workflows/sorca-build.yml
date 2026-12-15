@@ -48,6 +48,7 @@ on:
         options:
           - xcode-27
           - macos-26
+          - macos-15
         default: xcode-27
       expected_commit:
         description: 指定已验证的自用版提交
