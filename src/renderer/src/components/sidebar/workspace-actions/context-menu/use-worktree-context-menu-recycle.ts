@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useTranslate } from '@/i18n/use-translate'
+import { resolveWorktreeDisplayName } from '@/lib/workspace/display/worktree-default-display-name'
 import { useAppStore } from '@/store/index'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../../shared/execution-host/execution-host'
 import { isFolderRepo } from '../../../../../../shared/repository/repo-kind'
@@ -17,7 +18,8 @@ import {
   openCustomExtensionsRecycleSettings,
   openProjectRecycleSettings,
   projectWorktreeRecycleActions,
-  recycleWorkspaceWithAutoSleep
+  startBackgroundWorkspaceRecycle,
+  useIsWorktreeRecycling
 } from '../../../settings/repository/worktrees/project-worktree-recycle-actions'
 
 export type RecycleBlockReason = 'host-disabled' | 'missing-rule' | 'project-disabled'
@@ -64,9 +66,9 @@ export function useWorktreeContextMenuRecycle(args: {
   const [resolvedRule, setResolvedRule] = useState<WorktreeRecycleRuleSource | null>()
   const [target, setTarget] = useState<PendingRecycleTarget | null>(null)
   const [dialogRule, setDialogRule] = useState<WorktreeRecycleRuleSource>()
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const dialogActiveRef = useRef(false)
+  const busy = useIsWorktreeRecycling(worktree.id)
 
   useEffect(() => {
     if (
@@ -212,68 +214,61 @@ export function useWorktreeContextMenuRecycle(args: {
           promptConfigureRecycle('project-disabled')
           return
         }
-        setError('')
-        setDialogRule(freshRule)
-        dialogActiveRef.current = true
-        setTarget(pendingTarget)
+        // Only prompt for review when an unapproved shared orca.yaml script needs explicit trust.
+        if (
+          freshRule.source === 'yaml' &&
+          repo.worktreeRecycleApprovedRuleHash !== freshRule.hash
+        ) {
+          setError('')
+          setDialogRule(freshRule)
+          dialogActiveRef.current = true
+          setTarget(pendingTarget)
+          return
+        }
+        startBackgroundWorkspaceRecycle({
+          repoId: pendingTarget.repoId,
+          hostId: LOCAL_EXECUTION_HOST_ID,
+          target: {
+            worktreeId: pendingTarget.worktreeId,
+            expectedInstanceId: pendingTarget.expectedInstanceId
+          },
+          rule: freshRule,
+          workspaceLabel: resolveWorktreeDisplayName(worktree)
+        })
       })
       .catch((failure: unknown) => {
         toast.error(t('components.settings.repository.recycle.action', 'Recycle workspace'), {
           description: failure instanceof Error ? failure.message : String(failure)
         })
       })
-  }, [
-    blockReason,
-    eligible,
-    promptConfigureRecycle,
-    repo,
-    setMenuOpenState,
-    t,
-    worktree.id,
-    worktree.instanceId
-  ])
+  }, [blockReason, eligible, promptConfigureRecycle, repo, setMenuOpenState, t, worktree])
 
   const handleRecycleCancel = useCallback(() => {
-    if (busy) {
-      return
-    }
     dialogActiveRef.current = false
     setTarget(null)
     setError('')
-  }, [busy])
+  }, [])
 
   const handleRecycleConfirm = useCallback(() => {
     if (!target || !dialogRule || busy) {
       return
     }
-    setBusy(true)
+    const confirmedTarget = target
+    const confirmedRule = dialogRule
+    dialogActiveRef.current = false
+    setTarget(null)
     setError('')
-    void recycleWorkspaceWithAutoSleep({
-      repoId: target.repoId,
+    startBackgroundWorkspaceRecycle({
+      repoId: confirmedTarget.repoId,
       hostId: LOCAL_EXECUTION_HOST_ID,
       target: {
-        worktreeId: target.worktreeId,
-        expectedInstanceId: target.expectedInstanceId
+        worktreeId: confirmedTarget.worktreeId,
+        expectedInstanceId: confirmedTarget.expectedInstanceId
       },
-      rule: dialogRule
+      rule: confirmedRule,
+      workspaceLabel: resolveWorktreeDisplayName(worktree)
     })
-      .then(() => {
-        dialogActiveRef.current = false
-        setTarget(null)
-        toast.success(
-          t(
-            'components.settings.repository.recycle.recycledToast',
-            'Workspace recycled in place for reuse'
-          )
-        )
-      })
-      .catch((failure: unknown) => {
-        setError(failure instanceof Error ? failure.message : String(failure))
-      })
-      .finally(() => {
-        setBusy(false)
-      })
-  }, [busy, dialogRule, t, target])
+  }, [busy, dialogRule, target, worktree])
 
   return {
     showRecycleMenuItem: eligible,

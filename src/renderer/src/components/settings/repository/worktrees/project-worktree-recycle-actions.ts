@@ -1,4 +1,7 @@
+import { useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
+import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { sleepWorktreesReportingFailures } from '@/components/sidebar/workspace-actions/sleep/sleep-worktree-flow'
 import type { WorktreeApi } from '../../../../../../preload/api/workspaces/worktree-api'
@@ -12,6 +15,34 @@ import type {
   WorktreeRecycleRuleSource,
   WorktreeRecycleSettings
 } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
+
+const recyclingWorktreeIds = new Set<string>()
+const recyclingListeners = new Set<() => void>()
+
+function emitRecyclingChange(): void {
+  for (const listener of recyclingListeners) {
+    listener()
+  }
+}
+
+export function isWorktreeRecycling(worktreeId: string): boolean {
+  return recyclingWorktreeIds.has(worktreeId)
+}
+
+export function subscribeWorktreeRecycling(listener: () => void): () => void {
+  recyclingListeners.add(listener)
+  return () => {
+    recyclingListeners.delete(listener)
+  }
+}
+
+export function useIsWorktreeRecycling(worktreeId: string | undefined): boolean {
+  return useSyncExternalStore(
+    subscribeWorktreeRecycling,
+    () => (worktreeId ? isWorktreeRecycling(worktreeId) : false),
+    () => false
+  )
+}
 
 type RecycleActions = {
   readAvailability: () => ReturnType<WorktreeApi['recycleAvailability']>
@@ -59,6 +90,65 @@ export async function recycleWorkspaceWithAutoSleep(args: {
   }
   await actions.recycle({ ...target, approvedRuleHash, expectedRuleHash: rule.hash })
   purgeRecycledWorkspaceState(hostId, target)
+}
+
+/** Run recycling in the background with toast progress so dialogs never block the UI. */
+export function startBackgroundWorkspaceRecycle(args: {
+  repoId: string
+  hostId: ExecutionHostId
+  environmentId?: string
+  target: { worktreeId: string; expectedInstanceId: string }
+  rule: WorktreeRecycleRuleSource
+  workspaceLabel?: string
+  onSettled?: () => void
+}): void {
+  const { target, workspaceLabel, onSettled } = args
+  if (recyclingWorktreeIds.has(target.worktreeId)) {
+    return
+  }
+  recyclingWorktreeIds.add(target.worktreeId)
+  emitRecyclingChange()
+  const toastId = `worktree-recycle:${target.worktreeId}`
+  toast.loading(
+    workspaceLabel
+      ? translate(
+          'components.settings.repository.recycle.recyclingNamedToast',
+          'Recycling "{{name}}" in the background…',
+          { name: workspaceLabel }
+        )
+      : translate(
+          'components.settings.repository.recycle.recyclingToast',
+          'Recycling workspace in the background…'
+        ),
+    { id: toastId }
+  )
+  void recycleWorkspaceWithAutoSleep(args)
+    .then(() => {
+      toast.success(
+        translate(
+          'components.settings.repository.recycle.recycledToast',
+          'Workspace recycled in place for reuse'
+        ),
+        { id: toastId }
+      )
+    })
+    .catch((failure: unknown) => {
+      toast.error(
+        translate(
+          'components.settings.repository.recycle.recycleFailedToast',
+          'Failed to recycle workspace'
+        ),
+        {
+          id: toastId,
+          description: failure instanceof Error ? failure.message : String(failure)
+        }
+      )
+    })
+    .finally(() => {
+      recyclingWorktreeIds.delete(target.worktreeId)
+      emitRecyclingChange()
+      onSettled?.()
+    })
 }
 
 export function openProjectRecycleSettings(

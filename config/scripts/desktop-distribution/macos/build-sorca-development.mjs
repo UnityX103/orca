@@ -195,6 +195,131 @@ async function installDevelopmentPackage(staged, installedVersion) {
   }
 }
 
+function escapeXml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&apos;')
+}
+
+function buildLaunchdApplyPlist({ label, programArguments, workingDirectory, environment }) {
+  const argsXml = programArguments.map((arg) => `    <string>${escapeXml(arg)}</string>`).join('\n')
+  const envXml = Object.entries(environment)
+    .filter(([, value]) => typeof value === 'string' && value.length > 0)
+    .map(
+      ([key, value]) => `    <key>${escapeXml(key)}</key>\n    <string>${escapeXml(value)}</string>`
+    )
+    .join('\n')
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${escapeXml(label)}</string>
+  <key>ProgramArguments</key>
+  <array>
+${argsXml}
+  </array>
+  <key>WorkingDirectory</key>
+  <string>${escapeXml(workingDirectory)}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+${envXml}
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <false/>
+  <key>AbandonProcessGroup</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>${escapeXml(logPath)}</string>
+  <key>StandardErrorPath</key>
+  <string>${escapeXml(logPath)}</string>
+</dict>
+</plist>
+`
+}
+
+async function spawnDetachedApplyWorkerViaLaunchd(staged, installedVersion) {
+  const uid = process.getuid?.()
+  if (typeof uid !== 'number') {
+    return null
+  }
+  const suffix = basename(staged.root).replace(/[^A-Za-z0-9._-]/g, '') || `${Date.now()}`
+  const label = `com.unityx103.orca.dev-apply.${suffix}`
+  const plistPath = join(sorcaDevelopmentDirectory, `${label}.plist`)
+  const programArguments = [
+    process.execPath,
+    '--import',
+    'tsx',
+    import.meta.filename,
+    '--apply-staged',
+    JSON.stringify(staged),
+    installedVersion
+  ]
+  const environment = {
+    HOME: homedir(),
+    PATH: process.env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+    ORCA_APP_PATH: process.env.ORCA_APP_PATH || '',
+    SORCA_APP_PATH: process.env.SORCA_APP_PATH || '',
+    ORCA_BACKGROUND_LAUNCH: process.env.ORCA_BACKGROUND_LAUNCH || '',
+    SORCA_LAUNCHD_APPLY_LABEL: label,
+    SORCA_LAUNCHD_APPLY_PLIST: plistPath
+  }
+  await writeFile(
+    plistPath,
+    buildLaunchdApplyPlist({
+      label,
+      programArguments,
+      workingDirectory: repo,
+      environment
+    }),
+    { mode: 0o600 }
+  )
+  const domain = `gui/${uid}`
+  try {
+    execFileSync('/bin/launchctl', ['bootout', `${domain}/${label}`], { stdio: 'ignore' })
+  } catch {
+    // Ignore when no previous job with this label exists.
+  }
+  try {
+    execFileSync('/bin/launchctl', ['bootstrap', domain, plistPath], { stdio: 'pipe' })
+  } catch (error) {
+    await rm(plistPath, { force: true }).catch(() => {})
+    throw error
+  }
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const queued = findQueuedInstaller()
+    if (queued?.staged.root === staged.root) {
+      return queued.pid
+    }
+    if ((await readInstalledSOrcaVersion(app)) === staged.version) {
+      return null
+    }
+    await delay(100)
+  }
+  return 'launchd'
+}
+
+async function cleanupLaunchdApplyJob() {
+  const plistPath = process.env.SORCA_LAUNCHD_APPLY_PLIST
+  const label = process.env.SORCA_LAUNCHD_APPLY_LABEL
+  if (plistPath) {
+    await rm(plistPath, { force: true }).catch(() => {})
+  }
+  const uid = process.getuid?.()
+  if (label && typeof uid === 'number') {
+    const cleaner = spawn('/bin/launchctl', ['bootout', `gui/${uid}/${label}`], {
+      detached: true,
+      stdio: 'ignore'
+    })
+    cleaner.unref()
+  }
+}
+
 async function installOrQueue(
   metadata,
   installedVersion,
@@ -218,40 +343,52 @@ async function installOrQueue(
     await installDevelopmentPackage(staged, installedVersion)
     return
   }
-  let worker
+  // Launch via user launchd so quitting Orca or closing an agent/terminal shell cannot kill the waiting installer.
+  let workerPid
   try {
-    const log = openSync(logPath, 'a', 0o600)
+    workerPid = await spawnDetachedApplyWorkerViaLaunchd(staged, installedVersion)
+  } catch (launchdError) {
+    console.warn(
+      `launchd bootstrap failed (${launchdError instanceof Error ? launchdError.message : String(launchdError)}); falling back to detached spawn.`
+    )
+    let worker
     try {
-      worker = spawn(
-        process.execPath,
-        [
-          '--import',
-          'tsx',
-          import.meta.filename,
-          '--apply-staged',
-          JSON.stringify(staged),
-          installedVersion
-        ],
-        { cwd: repo, detached: true, stdio: ['ignore', log, log] }
-      )
-      await new Promise((ready, reject) => {
-        worker.once('spawn', ready)
-        worker.once('error', reject)
-      })
-      worker.unref()
-    } finally {
-      closeSync(log)
+      const log = openSync(logPath, 'a', 0o600)
+      try {
+        worker = spawn(
+          process.execPath,
+          [
+            '--import',
+            'tsx',
+            import.meta.filename,
+            '--apply-staged',
+            JSON.stringify(staged),
+            installedVersion
+          ],
+          { cwd: repo, detached: true, stdio: ['ignore', log, log] }
+        )
+        await new Promise((ready, reject) => {
+          worker.once('spawn', ready)
+          worker.once('error', reject)
+        })
+        worker.unref()
+        workerPid = worker.pid
+      } finally {
+        closeSync(log)
+      }
+    } catch (error) {
+      if (!worker?.pid) {
+        await discardStagedSOrcaPackage(staged.root).catch(console.warn)
+      }
+      throw error
     }
-  } catch (error) {
-    if (!worker?.pid) {
-      await discardStagedSOrcaPackage(staged.root).catch(console.warn)
-    }
-    throw error
   }
   console.log(`Orca is running. ${staged.version} will install after it quits.`)
-  console.log(`Waiting installer PID: ${worker.pid}`)
+  if (typeof workerPid === 'number') {
+    console.log(`Waiting installer PID: ${workerPid}`)
+  }
   console.log(`Installation log: ${logPath}`)
-  return worker.pid
+  return workerPid ?? undefined
 }
 
 function isStagedForTarget(staged) {
@@ -345,7 +482,11 @@ async function main() {
     if (!isStagedForTarget(staged)) {
       throw new Error('The Orca installation location changed')
     }
-    await installDevelopmentPackage(staged, currentVersion)
+    try {
+      await installDevelopmentPackage(staged, currentVersion)
+    } finally {
+      await cleanupLaunchdApplyJob()
+    }
     return
   }
   if (command === '--install-package') {

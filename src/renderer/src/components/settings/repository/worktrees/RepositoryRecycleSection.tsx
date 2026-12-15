@@ -22,8 +22,9 @@ import {
 } from './RepositoryRecycleCleanupDialog'
 import {
   projectWorktreeRecycleActions,
-  recycleWorkspaceWithAutoSleep,
-  saveProjectWorktreeRecycleSettings
+  saveProjectWorktreeRecycleSettings,
+  startBackgroundWorkspaceRecycle,
+  useIsWorktreeRecycling
 } from './project-worktree-recycle-actions'
 import type { SettingsSearchEntry } from '../../search/settings-search'
 import type { RepositoryRecycleHost } from './repository-recycle-settings'
@@ -116,6 +117,7 @@ export function RepositoryRecycleControls({
   const [rule, setRule] = useState<WorktreeRecycleRuleSource>()
   const [target, setTarget] = useState<{ worktreeId: string; expectedInstanceId: string }>()
   const [confirmCleanup, setConfirmCleanup] = useState<RecycleCleanupConfirmation>()
+  const activeRecycling = useIsWorktreeRecycling(active?.id)
 
   const trackAction = (action: Promise<unknown>): void => {
     setBusy(true)
@@ -126,6 +128,19 @@ export function RepositoryRecycleControls({
       })
       .finally(() => setBusy(false))
   }
+  const runBackgroundRecycle = (
+    recycleTarget: { worktreeId: string; expectedInstanceId: string },
+    recycleRule: WorktreeRecycleRuleSource
+  ) =>
+    startBackgroundWorkspaceRecycle({
+      repoId: repo.id,
+      hostId,
+      environmentId,
+      target: recycleTarget,
+      rule: recycleRule,
+      workspaceLabel: active?.displayName || undefined,
+      onSettled: () => void readPool().catch(() => {})
+    })
   const openRecycleDialog = async () => {
     const expectedInstanceId = active?.instanceId
     if (!expectedInstanceId) {
@@ -140,25 +155,24 @@ export function RepositoryRecycleControls({
         )
       )
     }
-    setRule(resolved)
-    setTarget({ worktreeId: active.id, expectedInstanceId })
+    const nextTarget = { worktreeId: active.id, expectedInstanceId }
+    if (resolved.source === 'yaml' && repo.worktreeRecycleApprovedRuleHash !== resolved.hash) {
+      setRule(resolved)
+      setTarget(nextTarget)
+      return
+    }
+    runBackgroundRecycle(nextTarget, resolved)
   }
   const reconcileEntry = async (id: string, generation: number) => {
     await actions.reconcile({ id, generation }).finally(readPool)
   }
-  const confirmRecycle = async () => {
+  const confirmRecycle = () => {
     if (!target || !rule || settingsReadOnly) {
       return
     }
-    await recycleWorkspaceWithAutoSleep({
-      repoId: repo.id,
-      hostId,
-      environmentId,
-      target,
-      rule
-    })
     setTarget(undefined)
-    await readPool()
+    setError('')
+    runBackgroundRecycle(target, rule)
   }
   const confirmEviction = async () => {
     if (!confirmCleanup || confirmCleanup.preview !== pool?.preview) {
@@ -272,10 +286,12 @@ export function RepositoryRecycleControls({
           <Button
             size="sm"
             variant="secondary"
-            disabled={busy || saving}
+            disabled={busy || saving || activeRecycling}
             onClick={() => trackAction(openRecycleDialog())}
           >
-            {label}
+            {activeRecycling
+              ? t('components.settings.repository.recycle.recycling', 'Recycling…')
+              : label}
           </Button>
         </div>
       ) : null}
@@ -370,7 +386,7 @@ export function RepositoryRecycleControls({
         busy={busy || saving}
         error={error}
         onCancel={() => setTarget(undefined)}
-        onConfirm={() => trackAction(confirmRecycle())}
+        onConfirm={confirmRecycle}
       />
       {pool && actionsEnabled ? (
         <RepositoryRecycleCleanupDialog

@@ -205,7 +205,7 @@ export function parkWorkspaceForRecycle(args: {
     let retired = false
     try {
       await args.authorize()
-      await readRecycleGitPaths(checkout, baseCommit)
+      const initialGitPaths = await readRecycleGitPaths(checkout, baseCommit)
       const manifest = await runRecycleRule({
         repo,
         worktreePath: checkout.path,
@@ -217,9 +217,13 @@ export function parkWorkspaceForRecycle(args: {
         profileDirectory: directory
       })
       const auditScope = await recycleAuditScope(repo, checkout.physicalPath)
-      const inspect = async () =>
-        buildRecyclePlan(auditScope, manifest, await readRecycleGitPaths(checkout, baseCommit))
-      const before = await inspect()
+      const inspect = async (gitPaths?: Awaited<ReturnType<typeof readRecycleGitPaths>>) =>
+        buildRecyclePlan(
+          auditScope,
+          manifest,
+          gitPaths ?? (await readRecycleGitPaths(checkout, baseCommit))
+        )
+      const before = await inspect(initialGitPaths)
       gate = await args.quiesce()
       await args.authorize()
       await verifyRecycleCheckout(scope, checkout)
@@ -229,7 +233,6 @@ export function parkWorkspaceForRecycle(args: {
       if (current?.head !== git.head || current.branch !== git.branch || current.locked) {
         throw new Error('The task branch changed while preparing to recycle.')
       }
-      await inspect()
       await save('parking')
       await acquireRecycleLock(checkout, reason)
       bumpWorktreeScanGeneration(repo.path)

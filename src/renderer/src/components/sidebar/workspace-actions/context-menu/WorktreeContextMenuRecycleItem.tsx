@@ -11,7 +11,9 @@ export function WorktreeContextMenuRecycleItem({ model }: { model: WorktreeConte
   if (!showRecycleMenuItem) {
     return null
   }
-  const label = t('components.settings.repository.recycle.action', 'Recycle workspace')
+  const label = recycleBusy
+    ? t('components.settings.repository.recycle.recycling', 'Recycling…')
+    : t('components.settings.repository.recycle.action', 'Recycle workspace')
   if (!recycleBlockReason) {
     return (
       <DropdownMenuItem onSelect={handleRecycleSelect} disabled={isDeleting || recycleBusy}>

@@ -19,6 +19,11 @@ import {
 
 const MAX_WALK_ENTRIES = 500_000
 const MAX_WALK_DEPTH = 128
+const WALK_YIELD_INTERVAL = 256
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
 
 type ClassifiedPath = { path: string; identity: string; linked: boolean; target?: string }
 export type RecyclePlan = {
@@ -67,9 +72,13 @@ async function inspectPath(
 
 function walkBudget() {
   let remaining = MAX_WALK_ENTRIES
-  return (depth: number): void => {
+  let visited = 0
+  return async (depth: number): Promise<void> => {
     if (depth > MAX_WALK_DEPTH || --remaining < 0) {
       throw new Error('The recycle path inspection exceeded its safety budget.')
+    }
+    if (++visited % WALK_YIELD_INTERVAL === 0) {
+      await yieldEventLoop()
     }
   }
 }
@@ -87,7 +96,7 @@ async function inspectDeclaredTree(
   }
   const siblings = new Set<string>()
   for await (const entry of await openDirectory(diskPath)) {
-    spend(depth)
+    await spend(depth)
     const key = folded(entry.name)
     if (!safeSegments(entry.name) || entry.name.includes('*') || siblings.has(key)) {
       throw new Error(`Unsafe or ambiguous entry in recycle directory: ${join(tree, entry.name)}`)
@@ -116,7 +125,7 @@ async function inspectPureEmptyDirectory(
   const collected: ClassifiedPath[] = []
   const siblings = new Set<string>()
   for await (const entry of await openDirectory(diskPath)) {
-    spend(depth)
+    await spend(depth)
     const key = folded(entry.name)
     if (!safeSegments(entry.name) || entry.name.includes('*') || siblings.has(key)) {
       throw new Error(`Unsafe or ambiguous entry in recycle directory: ${join(tree, entry.name)}`)
@@ -142,7 +151,7 @@ export async function buildRecyclePlan(
   manifest: RecycleManifest,
   gitPaths: Awaited<ReturnType<typeof readRecycleGitPaths>>
 ): Promise<RecyclePlan> {
-  const { tracked, directories } = trackedPaths(gitPaths.groups, manifest)
+  const { tracked, directories } = await trackedPaths(gitPaths.groups, manifest)
   const gitlinks = new Set(gitPaths.gitlinks.map(folded))
   const root = await realpath(scope.worktreePath)
   const { dev } = await lstat(root, { bigint: true })
@@ -171,7 +180,7 @@ export async function buildRecyclePlan(
   const walk = async (parent: string, depth: number): Promise<void> => {
     const siblings = new Set<string>()
     for await (const entry of await openDirectory(toHostFilesystemPath(join(root, parent)))) {
-      spend(depth)
+      await spend(depth)
       if (parent === '' && entry.name === '.git') {
         continue
       }

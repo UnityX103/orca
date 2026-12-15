@@ -95,42 +95,90 @@ function validateManifest(raw: unknown, declared: boolean): WorktreeRecyclePaths
   return paths
 }
 
-export function trackedPaths(groups: readonly (readonly string[])[], manifest: RecycleManifest) {
+const TRACKED_PATHS_YIELD_INTERVAL = 2_000
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
+export async function trackedPaths(
+  groups: readonly (readonly string[])[],
+  manifest: RecycleManifest
+) {
   const tracked = new Set<string>()
   const directories = new Set<string>()
+  const topLevelTracked = new Set<string>()
+  const topLevelDirectories = new Set<string>()
+  let processed = 0
   for (const paths of groups) {
     const spellings = new Map<string, string>()
+    const checkedDirs = new Set<string>()
     for (const path of paths) {
-      const key = folded(path)
+      if (++processed % TRACKED_PATHS_YIELD_INTERVAL === 0) {
+        await yieldEventLoop()
+      }
       if (!safeSegments(path) || path.includes('*')) {
         throw new Error(`Unsafe Git path for recycle: ${path}`)
       }
+      const key = folded(path)
+      const priorPath = spellings.get(key)
+      if (priorPath && priorPath !== path) {
+        throw new Error(`Git has case or Unicode collisions at ${path}.`)
+      }
+      spellings.set(key, path)
       tracked.add(key)
-      const segments = path.split('/')
+      const lastSlash = path.lastIndexOf('/')
+      if (lastSlash === -1) {
+        topLevelTracked.add(key)
+        continue
+      }
+      const parentPath = path.slice(0, lastSlash)
+      if (checkedDirs.has(parentPath)) {
+        continue
+      }
+      const segments = parentPath.split('/')
       let prefix = ''
-      for (const [index, segment] of segments.entries()) {
-        prefix = prefix ? `${prefix}/${segment}` : segment
+      for (let index = 0; index < segments.length; index += 1) {
+        prefix = prefix ? `${prefix}/${segments[index]}` : segments[index]
+        if (checkedDirs.has(prefix)) {
+          continue
+        }
         const prefixKey = folded(prefix)
         const prior = spellings.get(prefixKey)
         if (prior && prior !== prefix) {
           throw new Error(`Git has case or Unicode collisions at ${prefix}.`)
         }
         spellings.set(prefixKey, prefix)
-        if (index < segments.length - 1) {
-          directories.add(prefixKey)
+        directories.add(prefixKey)
+        if (index === 0) {
+          topLevelDirectories.add(prefixKey)
         }
+        checkedDirs.add(prefix)
       }
     }
   }
   for (const rule of [...manifest.keep, ...manifest.clean]) {
-    if (
-      directories.has(rule) ||
-      (rule.includes('*') && [...directories].some((dir) => matches(rule, dir)))
-    ) {
+    if (rule.includes('*')) {
+      if ([...topLevelDirectories].some((dir) => matches(rule, dir))) {
+        throw new Error(`Recycle rule intersects a Git directory: ${rule}`)
+      }
+      if ([...topLevelTracked].some((path) => matches(rule, path))) {
+        throw new Error(`Recycle rule intersects a tracked path: ${rule}`)
+      }
+      continue
+    }
+    if (directories.has(rule)) {
       throw new Error(`Recycle rule intersects a Git directory: ${rule}`)
     }
-    if ([...tracked].some((path) => matches(rule, path) || rule.startsWith(`${path}/`))) {
+    if (tracked.has(rule)) {
       throw new Error(`Recycle rule intersects a tracked path: ${rule}`)
+    }
+    let slash = rule.indexOf('/')
+    while (slash !== -1) {
+      if (tracked.has(rule.slice(0, slash))) {
+        throw new Error(`Recycle rule intersects a tracked path: ${rule}`)
+      }
+      slash = rule.indexOf('/', slash + 1)
     }
   }
   return { tracked, directories }
