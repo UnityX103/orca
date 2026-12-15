@@ -10,6 +10,7 @@ const REPOSITORY = 'UnityX103/orca'
 const RELEASES_URL = `https://github.com/${REPOSITORY}/releases`
 const RELEASES_API = `https://api.github.com/repos/${REPOSITORY}/releases?per_page=30`
 const MAC_UPDATE_MARKER = 'orca-macos-arm64-update.json'
+const RELEASE_LIST_TIMEOUT_MS = 25_000
 const UNKNOWN_RATE_LIMIT_BACKOFF_MS = 60_000
 
 let lastSuccessfulBuilds: SOrcaReleaseBuild[] | undefined
@@ -121,7 +122,7 @@ export async function listSOrcaReleaseBuilds(): Promise<SOrcaReleaseBuild[]> {
   }
   const response = await net.fetch(RELEASES_API, {
     headers: { Accept: 'application/vnd.github+json' },
-    signal: AbortSignal.timeout(8_000)
+    signal: AbortSignal.timeout(RELEASE_LIST_TIMEOUT_MS)
   })
   if (isRateLimited(response)) {
     const now = Date.now()
