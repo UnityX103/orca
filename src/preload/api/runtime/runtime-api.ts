@@ -102,6 +102,7 @@ export type RuntimeApi = {
     ) => () => void
     onPeerMailReturned?: (callback: () => void) => () => void
     onMcpServersChanged?: (callback: () => void) => () => void
+    onPromptStashChanged?: (callback: (event: { workspaceId?: string }) => void) => () => void
   }
   runtimeEnvironments: {
     desktopCreatedChatIds?: () => Promise<string[]>

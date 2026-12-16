@@ -96,6 +96,7 @@ export const TEAMMATE_CLIENT_EVENT_DECISIONS: { [T in RuntimeClientEvent['type']
   automationsChanged: 'drop',
   agentCliUpdateFinished: 'drop',
   mcpServersChanged: 'drop',
+  promptStashChanged: 'drop',
   browserProfilesChanged: 'drop',
   workspaceCleanupRunFinished: 'drop',
   peerMailReturned: 'drop',

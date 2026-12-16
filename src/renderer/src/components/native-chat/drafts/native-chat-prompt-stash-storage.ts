@@ -2,6 +2,12 @@
 
 import type { JSONContent } from '@tiptap/react'
 import {
+  MAX_NATIVE_CHAT_STASH_ENTRIES,
+  MAX_NATIVE_CHAT_STASH_ENTRY_ATTACHMENT_CHARS,
+  parsePromptStashSourceMeta,
+  type PromptStashSourceMeta
+} from '../../../../../shared/native-chat/prompt-stash/prompt-stash-types'
+import {
   parseExecutionHostId,
   type ExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
@@ -12,13 +18,7 @@ import {
 } from '@/app-shell/storage/indexeddb-connection'
 import type { NativeChatComposerDraftImage } from './native-chat-composer-draft-storage'
 
-// Mirrors T3 Code's sanity bound: the user removes entries; storage never does.
-export const MAX_NATIVE_CHAT_STASH_ENTRIES = 100
-// T3 Code caps an entry's compressed image dataURLs at 2,700,000 chars (MAX_STASH_ENTRY_ATTACHMENT_CHARS).
-// Orca keeps attachment file references instead of base64, so the equivalent budget is the serialized
-// attachment payload (image paths + pasted-text map + rich document); past it, references degrade to
-// "attach again" placeholders rather than bloating one entry.
-export const MAX_NATIVE_CHAT_STASH_ENTRY_ATTACHMENT_CHARS = 2_700_000
+export { MAX_NATIVE_CHAT_STASH_ENTRIES, MAX_NATIVE_CHAT_STASH_ENTRY_ATTACHMENT_CHARS }
 
 const DATABASE_NAME = 'orca-native-chat-prompt-stash'
 const DATABASE_VERSION = 1
@@ -42,9 +42,11 @@ export type StoredNativeChatStashDraft = {
 export type StoredNativeChatStashEntry = {
   readonly id: string
   readonly createdAt: number
+  readonly updatedAt?: number
   readonly draft: StoredNativeChatStashDraft
   /** Attachments left as "attach again" placeholders when this entry was archived. */
   readonly droppedAttachmentNames?: readonly string[]
+  readonly source?: PromptStashSourceMeta
 }
 
 export type StoredNativeChatStashList = NativeChatStashScope & {
@@ -186,7 +188,7 @@ function parseEntry(value: unknown): StoredNativeChatStashEntry | null {
   if (!isRecord(value)) {
     return null
   }
-  const { id, createdAt, draft, droppedAttachmentNames } = value
+  const { id, createdAt, updatedAt, draft, droppedAttachmentNames, source } = value
   if (typeof id !== 'string' || typeof createdAt !== 'number' || !isRecord(draft)) {
     return null
   }
@@ -208,9 +210,11 @@ function parseEntry(value: unknown): StoredNativeChatStashEntry | null {
         )
       )
     : undefined
+  const parsedSource = parsePromptStashSourceMeta(source)
   return {
     id,
     createdAt,
+    ...(typeof updatedAt === 'number' && Number.isFinite(updatedAt) ? { updatedAt } : {}),
     draft: {
       text,
       ...(pasted ? { pastedTextFiles: pasted } : {}),
@@ -226,7 +230,8 @@ function parseEntry(value: unknown): StoredNativeChatStashEntry | null {
             (name): name is string => typeof name === 'string'
           )
         }
-      : {})
+      : {}),
+    ...(parsedSource ? { source: parsedSource } : {})
   }
 }
 

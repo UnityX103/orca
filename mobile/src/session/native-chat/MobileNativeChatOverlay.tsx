@@ -272,6 +272,7 @@ export function MobileNativeChatOverlayContent({
     <MobileNativeChatRowOverlaysHost
       conversation={{ surfaceId: sendSurfaceId, sessionId }}
       imageSource={imageSource}
+      promptStash={{ connState, draftScopeKey: controller.chatDraftKey, onToast }}
       onOpenUrlInOrca={onOpenUrlInOrca}
       linkOpenMode={linkOpenMode}
       rewind={controller.nativeChatRewind}

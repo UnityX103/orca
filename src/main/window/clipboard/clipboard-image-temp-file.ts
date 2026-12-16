@@ -12,6 +12,7 @@ import {
 } from '../../../shared/agent-session/agent-session-attachments'
 import { detectImageFileExtension } from '../../../shared/file-content/image-file-signature'
 import { nativeChatPasteFolder } from '../../native-chat/paste-files/native-chat-paste-files'
+import { PROMPT_STASH_IMAGE_SUBFOLDER } from '../../../shared/native-chat/prompt-stash/prompt-stash-types'
 
 export type SaveClipboardImageAsTempFileArgs = {
   connectionId?: string | null
@@ -22,6 +23,8 @@ export type SaveClipboardImageAsTempFileArgs = {
   agentSessionAttachment?: AgentSessionAttachmentClipboardTarget
   /** A native-chat composer paste: kept in Orca's paste folder so its draft can bring it back. */
   forNativeChatDraft?: boolean
+  /** A prompt-stash attachment uploaded from mobile: kept in a dedicated durable subfolder. */
+  forPromptStash?: boolean
   /** With forNativeChatDraft, sends claim local structured-chat pastes from the chat attachment store. */
   forStructuredChat?: boolean
   /** A marked image Orca drew for chat notes, saved where a paste would be instead of reading the clipboard. */
@@ -45,9 +48,12 @@ export async function saveClipboardImageBufferAsTempFile(
     throw new SshHostNotServedError(args.connectionId)
   }
 
-  // Composer drafts must restore pastes after restart; terminal/editor/phone pastes use OS temp.
+  // Composer drafts and prompt-stash attachments must survive restarts; terminal/phone pastes use OS temp.
   let folder = getAppEnvironment().getPath('temp')
-  if (args?.forNativeChatDraft === true) {
+  if (args?.forPromptStash === true) {
+    folder = path.join(nativeChatPasteFolder(), PROMPT_STASH_IMAGE_SUBFOLDER)
+    await fs.mkdir(folder, { recursive: true })
+  } else if (args?.forNativeChatDraft === true) {
     folder = nativeChatPasteFolder()
     await fs.mkdir(folder, { recursive: true })
   }

@@ -50,7 +50,8 @@ export const StartImageUpload = lazyZodSchema(() =>
       .max(MAX_CLIPBOARD_IMAGE_BASE64_CHARS, CLIPBOARD_IMAGE_TOO_LARGE_ERROR),
     connectionId: z.string().min(1).nullable().optional(),
     // Older hosts drop this unknown key and keep naming the upload .png.
-    fileName: z.string().min(1).max(1024).optional()
+    fileName: z.string().min(1).max(1024).optional(),
+    storage: z.enum(['temp', 'prompt-stash']).optional()
   })
 )
 

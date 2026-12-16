@@ -106,4 +106,13 @@ export abstract class RuntimeWorkspaceCatalogEvents extends OrcaRuntimeWithGetSt
     this.notifier?.mcpServersChanged?.()
     this.emitClientEvent({ type: 'mcpServersChanged' })
   }
+
+  /** Prompt stash changed on this host; notify local windows and paired clients. */
+  notifyPromptStashChanged(workspaceId?: string): void {
+    this.notifier?.promptStashChanged?.(workspaceId)
+    this.emitClientEvent({
+      type: 'promptStashChanged',
+      ...(workspaceId ? { workspaceId } : {})
+    })
+  }
 }

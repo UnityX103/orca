@@ -25394,7 +25394,11 @@
         "clearedOnRemoval_other": "{{count}} stashed prompts will also be cleared.",
         "empty": "Nothing stashed yet.",
         "unavailable": "Saved prompts couldn't be loaded, so nothing was stashed. Your input was kept.",
-        "restoreMissingAttachments": "Some attachments could not be restored. Attach them again to send."
+        "restoreMissingAttachments": "Some attachments could not be restored. Attach them again to send.",
+        "edit": "Edit stashed prompt",
+        "editInput": "Edit stashed prompt",
+        "editFailed": "Couldn't update this stashed prompt.",
+        "removeAttachment": "Remove attachment"
       }
     },
     "tab": {

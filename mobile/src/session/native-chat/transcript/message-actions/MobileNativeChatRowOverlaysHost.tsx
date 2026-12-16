@@ -37,10 +37,15 @@ import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { sayMobileNativeChatRewind } from '../../history/mobile-native-chat-rewind-copy'
 import { useMobileNativeChatRewindDialog } from './use-mobile-native-chat-rewind-dialog'
 import { MobileNativeChatRewindDialog } from './MobileNativeChatRewindDialog'
+import {
+  MobilePromptStashProvider,
+  type MobilePromptStashScope
+} from '../../stash/MobilePromptStashContext'
 
 export function MobileNativeChatRowOverlaysHost({
   conversation,
   imageSource,
+  promptStash,
   onOpenUrlInOrca,
   linkOpenMode,
   rewind,
@@ -49,6 +54,7 @@ export function MobileNativeChatRowOverlaysHost({
 }: {
   conversation: MobileNativeChatConversation
   imageSource?: MobileNativeChatImageSource
+  promptStash?: MobilePromptStashScope
   /** Absent where the host can't open a browser tab for this chat. */
   onOpenUrlInOrca?: (url: string) => void
   linkOpenMode: MobileLinkOpenMode
@@ -135,12 +141,14 @@ export function MobileNativeChatRowOverlaysHost({
   }, [imageSet, shown, setShown, onOpenUrlInOrca, unavailableLine])
   return (
     <MobileNativeChatRowOverlaysContext.Provider value={overlays}>
-      <MarkdownLinkHandlerContext.Provider value={openLink}>
-        <MobileNativeChatRewindContext.Provider value={rewind}>
-          {children}
-          {opened}
-        </MobileNativeChatRewindContext.Provider>
-      </MarkdownLinkHandlerContext.Provider>
+      <MobilePromptStashProvider imageSource={imageSource} scope={promptStash}>
+        <MarkdownLinkHandlerContext.Provider value={openLink}>
+          <MobileNativeChatRewindContext.Provider value={rewind}>
+            {children}
+            {opened}
+          </MobileNativeChatRewindContext.Provider>
+        </MarkdownLinkHandlerContext.Provider>
+      </MobilePromptStashProvider>
       {dialog ? <MobileNativeChatRewindDialog dialog={dialog} onClose={closeRewind} /> : null}
     </MobileNativeChatRowOverlaysContext.Provider>
   )

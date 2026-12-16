@@ -37,12 +37,10 @@ export function ensureProcessRuntimeNotifier(
     existing.trackedWindows = trackedWindows
     return existing
   }
-  const state: ProcessRuntimeNotifierState = {
-    trackedWindows,
-    detachClientEvents: () => {}
-  }
+  const state: ProcessRuntimeNotifierState = { trackedWindows, detachClientEvents: () => {} }
   notifierStateByRuntime.set(runtime, state)
   const targets = createRuntimeNotifierTargets(runtime, state)
+  const sendAll = targets.sendToAllFull
 
   // Process-scoped runtime notifier: resolves targets dynamically without capturing a single window.
   runtime.setNotifier({
@@ -50,29 +48,29 @@ export function ensureProcessRuntimeNotifier(
       if (options?.invalidateGitScans !== false) {
         runWorktreeChangeInvalidators(repoId)
       }
-      targets.sendToAllFull('worktrees:changed', renamed ? { repoId, renamed } : { repoId })
+      sendAll('worktrees:changed', renamed ? { repoId, renamed } : { repoId })
     },
-    workspaceMetadataSet: (set) => targets.sendToAllFull('worktrees:metadataSet', set),
-    reposChanged: () => targets.sendToAllFull('repos:changed'),
-    browserProfilesChanged: () => targets.sendToAllFull('browser:session:profilesChanged'),
-    automationsChanged: (payload) => targets.sendToAllFull('automations:changed', payload),
-    botsChanged: (scope) => targets.sendToAllFull('bots:changed', scope),
+    workspaceMetadataSet: (set) => sendAll('worktrees:metadataSet', set),
+    reposChanged: () => sendAll('repos:changed'),
+    browserProfilesChanged: () => sendAll('browser:session:profilesChanged'),
+    automationsChanged: (payload) => sendAll('automations:changed', payload),
+    botsChanged: (scope) => sendAll('bots:changed', scope),
     orchestrationSessionWorkersChanged: (sessionId) =>
-      targets.sendToAllFull('runtime:orchestrationSessionWorkersChanged', { sessionId }),
-    peerMailReturned: () => targets.sendToAllFull('runtime:peerMailReturned'),
-    mcpServersChanged: () => targets.sendToAllFull('runtime:mcpServersChanged'),
-    workspaceCleanupRunFinished: (run) =>
-      targets.sendToAllFull('workspaceCleanup:runFinished', run),
-    restartOffersChanged: () => targets.sendToAllFull('agentStatus:restartOffersChanged', {}),
+      sendAll('runtime:orchestrationSessionWorkersChanged', { sessionId }),
+    peerMailReturned: () => sendAll('runtime:peerMailReturned'),
+    mcpServersChanged: () => sendAll('runtime:mcpServersChanged'),
+    promptStashChanged: (workspaceId) => sendAll('runtime:promptStashChanged', { workspaceId }),
+    workspaceCleanupRunFinished: (run) => sendAll('workspaceCleanup:runFinished', run),
+    restartOffersChanged: () => sendAll('agentStatus:restartOffersChanged', {}),
     resolveLegacyWorkerTerminalRecovery: (paneKey, resolution, ptyId) =>
-      targets.sendToAllFull('agentStatus:legacyWorkerTerminalRecovery', {
+      sendAll('agentStatus:legacyWorkerTerminalRecovery', {
         paneKey,
         resolution,
         ...(ptyId ? { ptyId } : {})
       }),
-    sleepingMailChanged: (change) => targets.sendToAllFull('ui:sleepingMailChanged', change),
+    sleepingMailChanged: (change) => sendAll('ui:sleepingMailChanged', change),
     accountSelectedElsewhere: (agent, change) =>
-      targets.sendToAllFull(`${agent}Accounts:selectedElsewhere`, change),
+      sendAll(`${agent}Accounts:selectedElsewhere`, change),
 
     worktreeBaseStatus: (event) =>
       targets.sendToWorktreeOwner(event.worktreeId, 'worktree:baseStatus', event),
@@ -288,9 +286,9 @@ export function ensureProcessRuntimeNotifier(
   state.detachClientEvents = runtime.onClientEvent(
     (event) => {
       if (event.type === 'linearLinkedIssueUpdated') {
-        targets.sendToAllFull('linear:linkedIssueUpdated', event)
+        sendAll('linear:linkedIssueUpdated', event)
       } else if (ORCA_SIDEBAR_INPUTS_IS_MAIN && event.type === 'sidebarInputsChanged') {
-        targets.sendToAllFull('runtime:sidebarInputsChanged', event)
+        sendAll('runtime:sidebarInputsChanged', event)
       }
     },
     { consumesTerminalSideEffects: false }

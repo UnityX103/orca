@@ -1,40 +1,31 @@
 // The composer's stash: archive the draft, restore entries, and the pulse the badge replays.
 
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
-import { useShallow } from 'zustand/react/shallow'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store/index'
+import { useShallow } from '@/store/shallow'
+import { onPromptStashChanged } from '@/lib/prompt-stash-changed-window-event'
 import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import { isBrowserAttachmentToken } from '@/lib/files/drop/browser-attachment-files'
-import { isAgentSessionAttachmentStorePath } from '../../../../../../shared/agent-session/agent-session-attachments'
-import {
-  stageNativeChatDraftFile,
-  leaseNativeChatStagedFiles
-} from '../../drafts/native-chat-draft-attachment-staging'
+import { leaseNativeChatStagedFiles } from '../../drafts/native-chat-draft-attachment-staging'
 import { nativeChatPendingAttachmentSnapshot } from '../../attachments/chips/native-chat-pending-attachment-cache'
 import {
   clearStashedDraft,
-  degradeMissingImages,
   measureStashAttachment,
-  mergeRestoredDraft,
-  missingPaths,
   stashableDraft
 } from './native-chat-stash-draft-transfer'
-import { stashAttachmentName } from '../../drafts/native-chat-prompt-stash-attachment-fit'
-import {
-  readNativeChatComposerDraft,
-  updateNativeChatComposerDraft,
-  isNativeChatComposerDraftUnsaved
-} from '../../drafts/native-chat-composer-draft-store'
-import { nativeChatComposerDraftWriteSettled } from '../../drafts/native-chat-composer-draft-persistence'
+import { restoreNativeChatStashEntryToComposer } from './native-chat-stash-restore'
+import { readNativeChatComposerDraft } from '../../drafts/native-chat-composer-draft-store'
 import { resolveNativeChatStashScope } from '../../drafts/native-chat-stash-owner'
 import {
   NO_STASH_ENTRIES,
   deleteNativeChatStashEntry,
   readNativeChatStashEntries,
   stashNativeChatDraft,
-  subscribeToNativeChatStash
+  subscribeToNativeChatStash,
+  syncNativeChatStashScopeFromHost,
+  updateNativeChatStashEntry
 } from '../../drafts/native-chat-prompt-stash-store'
 import { claimNativeChatStashEntry } from '../../drafts/native-chat-prompt-stash-claim'
 import {
@@ -42,6 +33,7 @@ import {
   type NativeChatStashScope,
   type StoredNativeChatStashEntry
 } from '../../drafts/native-chat-prompt-stash-storage'
+import type { NativeChatComposerDraftImage } from '../../drafts/native-chat-composer-draft-storage'
 
 export type NativeChatPromptStash = {
   readonly scope: NativeChatStashScope | null
@@ -53,6 +45,10 @@ export type NativeChatPromptStash = {
   /** The shortcut: archive a non-empty draft, else restore the only entry or open the list. */
   stashOrRestore: () => void
   restore: (entry: StoredNativeChatStashEntry) => Promise<void>
+  edit: (
+    entry: StoredNativeChatStashEntry,
+    next: { text: string; images: readonly NativeChatComposerDraftImage[] }
+  ) => Promise<boolean>
   remove: (entry: StoredNativeChatStashEntry) => Promise<void>
 }
 
@@ -88,6 +84,18 @@ export function useNativeChatPromptStash(args: {
   const entries = useSyncExternalStore(subscribe, () =>
     scope ? readNativeChatStashEntries(scope) : NO_STASH_ENTRIES
   )
+
+  useEffect(() => {
+    if (!scope) {
+      return
+    }
+    void syncNativeChatStashScopeFromHost(scope)
+    return onPromptStashChanged((detail) => {
+      if (!detail.workspaceId || detail.workspaceId === scope.workspaceId) {
+        void syncNativeChatStashScopeFromHost(scope)
+      }
+    }, scope.executionHostId)
+  }, [scope])
 
   const notice = useCallback((text: string) => {
     toast.info(text)
@@ -181,57 +189,12 @@ export function useNativeChatPromptStash(args: {
       busy.current = true
       setOpen(false)
       const restoreDraft = async (): Promise<void> => {
-        // Use the latest stored copy, not the possibly-stale row the caller rendered.
-        const entry = claim.entry
-        const images = entry.draft.images
-        const pastes = Object.entries(entry.draft.pastedTextFiles ?? {})
-        const [missingImages, missingPastes] = await Promise.all([
-          missingPaths(images),
-          missingPaths(pastes.map(([id, path]) => ({ id, path })))
-        ])
-        const restoredImages = degradeMissingImages(images, missingImages)
-        // A dead paste keeps its token and gains a named placeholder: the pill shows its file name,
-        // Send is held, and the dead path is never handed to the agent.
-        const pastedTextFiles: Record<string, string> = {}
-        const pastedTextUnavailable: Record<string, string> = {
-          ...entry.draft.pastedTextUnavailable
-        }
-        for (const [id, path] of pastes) {
-          if (missingPastes.has(id)) {
-            pastedTextUnavailable[id] = stashAttachmentName(path)
-          } else if (path) {
-            pastedTextFiles[id] = path
-          }
-        }
-        // Re-stage only files this client must upload. A remote attachment already lives where the
-        // agent reads it, and staging it would retry an upload from a path this client cannot read.
-        for (const image of restoredImages) {
-          if (image.path && !image.connectionId && !isAgentSessionAttachmentStorePath(image.path)) {
-            stageNativeChatDraftFile(draftScopeKey, image.path)
-          }
-        }
-        for (const path of Object.values(pastedTextFiles)) {
-          if (path && !isBrowserAttachmentToken(path) && !isAgentSessionAttachmentStorePath(path)) {
-            stageNativeChatDraftFile(draftScopeKey, path)
-          }
-        }
-        const current = readNativeChatComposerDraft(draftScopeKey)
-        const merged = mergeRestoredDraft(current, entry.draft)
-        const held = new Set(current.images.map((image) => image.id))
-        updateNativeChatComposerDraft(
+        const outcome = await restoreNativeChatStashEntryToComposer(
+          scope,
           draftScopeKey,
-          {
-            text: merged.text,
-            document: merged.document,
-            pastedTextFiles: { ...current.pastedTextFiles, ...pastedTextFiles },
-            pastedTextUnavailable: { ...current.pastedTextUnavailable, ...pastedTextUnavailable },
-            images: [...current.images, ...restoredImages.filter((image) => !held.has(image.id))]
-          },
-          'immediate'
+          claim.entry
         )
-        // The entry leaves only after the merged draft is durably saved, so a refused write keeps it.
-        const settled = await nativeChatComposerDraftWriteSettled(draftScopeKey)
-        if (!settled || isNativeChatComposerDraftUnsaved(draftScopeKey)) {
+        if (outcome === 'not_saved') {
           notice(
             t(
               'components.native-chat.stash.restoreNotSaved',
@@ -240,16 +203,14 @@ export function useNativeChatPromptStash(args: {
           )
           return
         }
-        const removed = await deleteNativeChatStashEntry(scope, entry.id)
-        if (!removed) {
+        if (outcome === 'not_removed') {
           notice(
             t(
               'components.native-chat.stash.restoreNotRemoved',
               'Restored into the composer, but the stash entry could not be removed.'
             )
           )
-        }
-        if (missingImages.size + missingPastes.size > 0) {
+        } else if (outcome === 'missing_attachments') {
           notice(
             t(
               'components.native-chat.stash.restoreMissingAttachments',
@@ -265,6 +226,45 @@ export function useNativeChatPromptStash(args: {
       })
     },
     [draftScopeKey, focusComposer, notice, scope, t]
+  )
+
+  const edit = useCallback(
+    async (
+      entry: StoredNativeChatStashEntry,
+      next: { text: string; images: readonly NativeChatComposerDraftImage[] }
+    ): Promise<boolean> => {
+      if (!scope || busy.current) {
+        return false
+      }
+      const trimmedText = next.text.trimEnd()
+      if (trimmedText.trim() === '' && next.images.length === 0) {
+        return false
+      }
+      busy.current = true
+      const saveEdit = async (): Promise<boolean> => {
+        const { document: _droppedDoc, ...restDraft } = entry.draft
+        const updated = await updateNativeChatStashEntry(
+          scope,
+          entry.id,
+          {
+            ...restDraft,
+            text: trimmedText,
+            images: next.images
+          },
+          measureStashAttachment
+        )
+        if (!updated) {
+          notice(
+            t('components.native-chat.stash.editFailed', "Couldn't update this stashed prompt.")
+          )
+        }
+        return updated
+      }
+      return saveEdit().finally(() => {
+        busy.current = false
+      })
+    },
+    [notice, scope, t]
   )
 
   const remove = useCallback(
@@ -315,6 +315,7 @@ export function useNativeChatPromptStash(args: {
     setOpen,
     stashOrRestore,
     restore,
+    edit,
     remove
   }
 }

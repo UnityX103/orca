@@ -24178,6 +24178,30 @@
         "hoursMinutesSeconds": "{{hours}} 小时 {{minutes}} 分 {{seconds}} 秒",
         "minutesSeconds": "{{minutes}} 分 {{seconds}} 秒",
         "seconds": "{{seconds}} 秒"
+      },
+      "stash": {
+        "badgeLabel": "已暂存提示词：{{count}}",
+        "emptySnippet": "（空）",
+        "attachmentSnippet_one": "（{{count}} 个附件）",
+        "attachmentSnippet_other": "（{{count}} 个附件）",
+        "menuLabel": "暂存列表",
+        "menuTitle": "暂存区",
+        "edit": "编辑暂存内容",
+        "editInput": "编辑暂存内容",
+        "editFailed": "无法更新该条暂存内容。",
+        "removeAttachment": "移除附件",
+        "delete": "删除暂存内容",
+        "restoreHint": "应用会追加到当前输入内容之后",
+        "pasteStillSaving": "正在保存粘贴内容，完成后再暂存。",
+        "attachmentStillSaving": "正在添加附件，完成后再暂存。",
+        "full": "当前工作区暂存最多保留 {{max}} 条，请先应用或删除后再试。",
+        "saveFailed": "无法暂存该条内容，原输入已保留。",
+        "restoreNotSaved": "已填入输入框，但草稿未能保存，暂存条目已保留。",
+        "restoreNotRemoved": "已填入输入框，但未能从暂存区移除。",
+        "restoreMissingAttachments": "部分附件无法恢复，请重新添加后再发送。",
+        "deleteFailed": "无法删除该条暂存内容。",
+        "empty": "当前工作区暂无暂存内容。",
+        "unavailable": "暂存内容未能加载，原输入已保留。"
       }
     },
     "tab": {

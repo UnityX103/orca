@@ -32,6 +32,7 @@ import {
   type MobileProgressiveMediaStream
 } from './mobile-progressive-media-source'
 import { MobileMediaPlayback } from './MobileMediaPlayback'
+import type { MobileVideoAnnotationContext } from './annotations/mobile-video-notes-state'
 import { MobileDocumentPreview } from './MobileDocumentPreview'
 import { MobilePanZoomImage } from './presentation/MobilePanZoomImage'
 import { MobileMediaSwipeStage } from './presentation/MobileMediaSwipeStage'
@@ -283,6 +284,15 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
       </MobileMediaSwipeStage>
     )
   }
+  const annotationContext: MobileVideoAnnotationContext | null = mimeType.startsWith('video/')
+    ? {
+        client,
+        worktreeId: media.source === 'terminalArtifact' ? null : media.worktreeId,
+        mediaPath: media.source === 'terminalArtifact' ? title : media.relativePath,
+        mediaName: title,
+        requestFullDownload: () => setFullDownloadKey(mediaKey)
+      }
+    : null
   if ('stream' in state) {
     return (
       <MobileMediaPlayback
@@ -291,6 +301,7 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
         mimeType={mimeType}
         title={title}
         swipe={swipe}
+        annotationContext={annotationContext}
         shareTarget={
           media.source === 'terminalArtifact'
             ? null
@@ -325,6 +336,7 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
         mimeType={mimeType}
         title={title}
         swipe={swipe}
+        annotationContext={annotationContext}
         shareTarget={
           media.source === 'terminalArtifact'
             ? null

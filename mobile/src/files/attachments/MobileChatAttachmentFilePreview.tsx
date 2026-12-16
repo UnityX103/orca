@@ -13,6 +13,7 @@ import { chatAttachmentPreviewStylesSheet } from '../preview/mobile-file-preview
 import { formatPreviewByteLength } from '../preview/mobile-file-preview-response'
 import type { MobileFilePreviewRouteParams } from '../preview/mobile-file-preview-route'
 import { MobileMediaPlayback } from '../media/MobileMediaPlayback'
+import type { MobileVideoAnnotationContext } from '../media/annotations/mobile-video-notes-state'
 import { MobileDocumentPreview } from '../media/MobileDocumentPreview'
 import { MobilePanZoomImage } from '../media/presentation/MobilePanZoomImage'
 import type { MobileMediaSwipe } from '../media/presentation/mobile-media-swipe'
@@ -359,6 +360,17 @@ function MobileChatAttachmentFilePreview({
           mimeType={mimeType}
           title={name}
           swipe={swipe}
+          annotationContext={
+            kind === 'video'
+              ? ({
+                  client,
+                  worktreeId: params.worktreeId || null,
+                  mediaPath: name,
+                  mediaName: name,
+                  requestFullDownload: () => setFullDownloadPath(path)
+                } satisfies MobileVideoAnnotationContext)
+              : null
+          }
           onStreamFallback={() => setFullDownloadPath(path)}
           onRetry={() => setAttempt((n) => n + 1)}
         />
