@@ -87,7 +87,10 @@ if (process.platform === 'linux') {
   void installAppImageMountExit()
 }
 
-setMainWindowOpener(openMainWindowController)
+const openDesktopMainWindow: typeof openMainWindowController = (options) =>
+  openMainWindowController(options)
+
+setMainWindowOpener(openDesktopMainWindow)
 setBackgroundWindowOpener(() => requestDesktopActivation([BACKGROUND_OPEN_ARG]))
 ipcMain.handle('ui:consumePendingOpenMobilePairing', (e) =>
   consumePendingOpenMobilePairing(e.sender.id)
@@ -231,7 +234,7 @@ const mainProcessStartup = (() => {
       try {
         await wslHostsGateReady
         await initializeMainProcessReady({
-          openMainWindow: openMainWindowController,
+          openMainWindow: openDesktopMainWindow,
           handleMacAppActivation
         })
       } catch (error) {

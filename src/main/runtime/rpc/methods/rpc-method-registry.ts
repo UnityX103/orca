@@ -95,6 +95,7 @@ import { CLIENT_UI_METHODS } from './client-state/client-ui'
 import { WINDOW_OWNERSHIP_METHODS } from './window-ownership/window-ownership'
 import { AGENT_LAUNCH_METHODS } from './agent-launch/agent-launch'
 import { NATIVE_CHAT_METHODS } from './native-chat/native-chat'
+import { PROMPT_STASH_METHODS } from './native-chat/prompt-stash'
 
 const CORE_RPC_METHODS = [
   ...EAGER_CORE_RPC_METHODS,
@@ -162,6 +163,7 @@ const SERVICE_RPC_METHODS = [
   ...UPDATER_METHODS,
   ...PREFLIGHT_METHODS,
   ...WORKSPACE_PORT_METHODS,
+  ...PROMPT_STASH_METHODS,
   ...NETWORK_PORT_FORWARD_METHODS,
   ...RECIPE_VM_WAKE_METHODS,
   ...ENVIRONMENT_DOCTOR_METHODS,

@@ -38,6 +38,10 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
     async () => (await import('./workspace-ports/workspace-ports')).WORKSPACE_PORT_METHODS
   ),
   group(
+    ['promptStash.'],
+    async () => (await import('./native-chat/prompt-stash')).PROMPT_STASH_METHODS
+  ),
+  group(
     [],
     async () =>
       (await import('./workspace-ports/network-port-forward')).NETWORK_PORT_FORWARD_METHODS,

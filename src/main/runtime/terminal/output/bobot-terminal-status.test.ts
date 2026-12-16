@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest'
 import { AgentHookServer } from '../../../agent-hooks/server/agent-hook-server'
+import { partialRuntimeStore } from '../../construction/test-context/runtime-store-partial-fixture'
 import { OrcaRuntimeService } from '../../orca-runtime'
+import { registerBoundPty } from '../layout/bind-first-pane.test-fixture'
 
 it('projects the current BoBot turn from a live terminal without recording a completed turn', async () => {
   const hooks = new AgentHookServer()
-  const runtime = new OrcaRuntimeService(null, undefined, {
+  const runtime = new OrcaRuntimeService(partialRuntimeStore({}), undefined, {
     onTerminalAgentStatus: (event) => hooks.ingestTerminalStatus(event),
     getAgentStatusSnapshotForPane: (pane) => hooks.getStatusSnapshotForPane(pane)
   })
@@ -20,7 +22,7 @@ it('projects the current BoBot turn from a live terminal without recording a com
     getForegroundProcess: async () => 'bobot',
     getSize: () => ({ cols: 104, rows: 28 })
   })
-  runtime.registerPty(ptyId, 'repo::/workspace', null, {
+  registerBoundPty(runtime, ptyId, 'repo::/workspace', null, {
     tabId,
     leafId,
     incarnationId: 'bobot-incarnation',

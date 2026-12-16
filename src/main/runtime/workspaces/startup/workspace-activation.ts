@@ -44,7 +44,7 @@ import {
   type ActivateManagedWorktreeOptions,
   type ActivateManagedWorktreeResult,
   type HostWindowOutcome
-} from './workspace-activation-helpers'
+} from './workspace-activation-contract'
 
 export abstract class OrcaRuntimeWithActivateManagedWorktree extends OrcaRuntimeWithForegroundInspection {
   protected abstract toAgentSessionOptions(

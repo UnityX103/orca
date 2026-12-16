@@ -122,6 +122,7 @@ describe('the workspace tier’s method table', () => {
         'nativeChatLaunchDraftResolved',
         'notificationAttentionAcknowledged',
         'peerMailReturned',
+        'promptStashChanged',
         'relayHostRowsChanged',
         'relayHostsChanged',
         'settingsChanged',

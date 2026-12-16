@@ -1739,7 +1739,7 @@ async function performLocalWorktreeCreate(
   assertAttachableParentWorkspace(
     store,
     args.parentWorkspace,
-    worktreeWorkspaceKey(`${repo.id}::${worktreePath}`)
+    worktreeWorkspaceKey(composeWorktreeId(repo.id, worktreePath))
   )
 
   if (legacyFetchPromise) {
@@ -1945,7 +1945,7 @@ async function performLocalWorktreeCreate(
     timing.recordWorktreeCount(gitWorktrees.length)
   }
 
-  const worktreeId = `${repo.id}::${created.path}`
+  const worktreeId = composeWorktreeId(repo.id, created.path)
   if (created.path !== worktreePath) {
     emitCreateWorktreeProgress(mainWindow, 'creating', args.creationId, { worktreeId })
   }

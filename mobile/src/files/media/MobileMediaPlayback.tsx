@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
-import { Text, View } from 'react-native'
-import { CircleAlert } from 'lucide-react-native'
+import { Pressable, Text, View } from 'react-native'
+import { CircleAlert, Highlighter } from 'lucide-react-native'
 import { MobileStateView } from '../../components/feedback/MobileStateView'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { onPageAppInactive } from '../../mobile-web-shell/bridge/page-lifecycle/bridge-app-inactive'
@@ -9,9 +9,15 @@ import { FileShareRefusedError } from '../../platform/file-sharing/file-sharer-c
 import { triggerError } from '../../platform/haptics/haptics'
 import { filePreviewStylesSheet } from '../preview/mobile-file-preview-styles'
 import { useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
+import { pressedStyle, radii, spacing } from '../../theme/mobile-theme'
 import { MobileMediaSwipeStage } from './presentation/MobileMediaSwipeStage'
 import type { MobileMediaSwipe } from './presentation/mobile-media-swipe'
 import type { MobileProgressiveMediaStream } from './mobile-progressive-media-source'
+import type { MobileVideoAnnotationContext } from './annotations/mobile-video-notes-state'
+import { useMobileVideoAnnotator } from './annotations/use-mobile-video-annotator'
+import { MobileVideoMarkOverlay } from './annotations/MobileVideoMarkOverlay'
+import { MobileVideoAnnotatorPanel } from './annotations/MobileVideoAnnotatorPanel'
 
 export type MobileMediaPlaybackShareTarget = {
   worktreeId: string
@@ -25,6 +31,7 @@ export type MobileMediaPlaybackProps = {
   title: string
   shareTarget?: MobileMediaPlaybackShareTarget | null
   swipe?: MobileMediaSwipe | null
+  annotationContext?: MobileVideoAnnotationContext | null
   onStreamFallback?: () => void
   onRetry?: () => void
 }
@@ -61,10 +68,12 @@ export function MobileMediaPlayback({
   title,
   shareTarget = null,
   swipe = null,
+  annotationContext = null,
   onStreamFallback,
   onRetry
 }: MobileMediaPlaybackProps) {
   const styles = useThemedStyles(filePreviewStylesSheet)
+  const colors = useMobileColors()
   const t = useMobileTranslation()
   const sharer = useFileSharer()
   const mediaRef = useRef<HTMLMediaElement>(null)
@@ -76,6 +85,12 @@ export function MobileMediaPlayback({
   const [sharing, setSharing] = useState(false)
   const [shareError, setShareError] = useState('')
   const isAudio = mimeType.startsWith('audio/')
+  const canAnnotateVideo = !isAudio && annotationContext !== null
+  const annotator = useMobileVideoAnnotator({
+    enabled: canAnnotateVideo && failure === null,
+    videoRef: mediaRef,
+    context: annotationContext
+  })
   // Keep blob: URIs free of media fragments (#t=...): iOS WKWebView fails to resolve blob URLs with fragments.
   const playbackSrc = !stream && uri ? uri : ''
 
@@ -258,14 +273,97 @@ export function MobileMediaPlayback({
     )
   }
   return (
-    <MobileMediaSwipeStage swipe={swipe} guardVideoControls>
-      <View style={styles.videoStage}>
-        <video
-          {...props}
-          playsInline
-          style={{ width: '100%', maxHeight: '100%', objectFit: 'contain' }}
+    <View style={{ flex: 1 }}>
+      {/* Disable horizontal sibling swipe while annotating so touch drags draw boxes cleanly. */}
+      <MobileMediaSwipeStage swipe={annotator.annotating ? null : swipe} guardVideoControls>
+        <View
+          style={[styles.videoStage, { position: 'relative' }]}
+          onLayout={(event) => {
+            const { width, height } = event.nativeEvent.layout
+            annotator.setStageSize({ width, height })
+          }}
+        >
+          <video
+            {...props}
+            controls={!annotator.annotating}
+            playsInline
+            style={{ width: '100%', maxHeight: '100%', objectFit: 'contain' }}
+          />
+          {canAnnotateVideo && !annotator.annotating ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('files.videoAnnotate.annotate', 'Annotate video')}
+              onPress={annotator.enterAnnotating}
+              style={({ pressed }) => [
+                {
+                  position: 'absolute',
+                  top: spacing.md,
+                  right: spacing.md,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingHorizontal: spacing.md,
+                  paddingVertical: 7,
+                  borderRadius: radii.pill,
+                  backgroundColor: 'rgba(18, 18, 20, 0.78)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(255, 255, 255, 0.18)',
+                  zIndex: 6
+                },
+                pressed && pressedStyle
+              ]}
+            >
+              <Highlighter size={14} color={colors.onAccent} strokeWidth={2.2} />
+              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.onAccent }}>
+                {annotator.notes.length > 0
+                  ? `${t('files.videoAnnotate.annotateShort', 'Annotate')} (${annotator.notes.length})`
+                  : t('files.videoAnnotate.annotateShort', 'Annotate')}
+              </Text>
+            </Pressable>
+          ) : null}
+          {canAnnotateVideo && annotator.annotating && annotator.overlayRect ? (
+            <MobileVideoMarkOverlay
+              rect={annotator.overlayRect}
+              notes={annotator.visibleNotes}
+              pending={annotator.visiblePending}
+              selectedId={annotator.editingId ?? annotator.pending?.id ?? null}
+              disabled={annotator.busy}
+              onPlace={(mark) => void annotator.placeMark(mark)}
+              onSelect={annotator.selectNoteById}
+              onMove={annotator.moveMark}
+            />
+          ) : null}
+        </View>
+      </MobileMediaSwipeStage>
+      {canAnnotateVideo && annotator.annotating ? (
+        <MobileVideoAnnotatorPanel
+          playing={annotator.playing}
+          currentTime={annotator.currentTime}
+          duration={annotator.duration}
+          notes={annotator.notes}
+          noteTimes={annotator.noteTimes}
+          timeDigits={annotator.timeDigits}
+          pending={annotator.pending}
+          editingId={annotator.editingId}
+          draftText={annotator.draftText}
+          busy={annotator.busy}
+          savingStash={annotator.savingStash}
+          canStash={annotator.canStash}
+          statusMessage={annotator.statusMessage}
+          onTogglePlay={annotator.togglePlay}
+          onSeek={annotator.seekTo}
+          onStep={annotator.stepBy}
+          onDraftTextChange={annotator.setDraftText}
+          onCommitDraft={annotator.commitDraft}
+          onCancelDraft={annotator.cancelDraft}
+          onSelectNote={annotator.selectNote}
+          onDeleteNote={annotator.deleteNote}
+          onClearAll={annotator.clearAll}
+          onCopyNotes={() => void annotator.copyNotes()}
+          onSaveToStash={() => void annotator.saveToStash()}
+          onExit={annotator.exitAnnotating}
         />
-      </View>
-    </MobileMediaSwipeStage>
+      ) : null}
+    </View>
   )
 }

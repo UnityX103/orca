@@ -5,7 +5,6 @@
 1 src/main/ipc/worktrees/creation/worktree-folder-rename-target.ts
 1 src/main/ipc/worktrees/listing/ssh-worktree-fallback.ts
 1 src/main/ipc/worktrees/metadata/worktree-metadata-merge.ts
-1 src/main/ipc/worktrees/worktree-remote.ts
 1 src/main/memory/hydrate-local-pty-registry.ts
 1 src/main/runtime/workspaces/catalog/repo-worktree-row-resolution.ts
 1 src/main/runtime/workspaces/catalog/runtime-managed-worktree-queries.ts

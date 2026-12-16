@@ -3,7 +3,7 @@ import {
   chatSessionForTabId,
   findTerminalsForTabId,
   normalizeBrowserPageReference
-} from '../../../../src/cli/tab-reference/copied-tab-reference'
+} from '../../../../src/cli/tab-reference/copied-tab-reference-parse'
 import { formatMobileTabReference } from './mobile-tab-reference'
 
 describe('formatMobileTabReference', () => {

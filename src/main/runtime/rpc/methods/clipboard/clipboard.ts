@@ -17,6 +17,7 @@ type ClipboardImageUpload = {
   expectedBase64Length: number
   connectionId?: string | null
   fileName?: string
+  storage?: 'temp' | 'prompt-stash'
   mobileClientId?: string
   chunks: string[]
   receivedBase64Length: number
@@ -137,6 +138,7 @@ export const CLIPBOARD_METHODS = [
         expectedBase64Length: params.expectedBase64Length,
         connectionId: params.connectionId,
         fileName: params.fileName,
+        storage: params.storage,
         mobileClientId: mobileClientId(ctx),
         chunks: [],
         receivedBase64Length: 0,
@@ -183,7 +185,8 @@ export const CLIPBOARD_METHODS = [
           decodeClipboardImageUpload(upload.chunks),
           {
             connectionId: upload.connectionId,
-            fileName: upload.fileName
+            fileName: upload.fileName,
+            forPromptStash: upload.storage === 'prompt-stash'
           }
         )
         if (clientId && !upload.connectionId) {

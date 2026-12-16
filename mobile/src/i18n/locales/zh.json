@@ -1579,6 +1579,35 @@
       "runCommandTitle": "运行命令？",
       "approveActionTitle": "批准此操作？",
       "allowToolCallTitle": "允许此工具调用？"
+    },
+    "stash": {
+      "open": "工作区暂存区",
+      "openCount": "工作区暂存区（{{count}}）",
+      "title": "工作区暂存区",
+      "countSubtitle": "当前工作区已暂存 {{count}} 条",
+      "stashCurrentDraft": "暂存当前草稿",
+      "hostOutdated": "请先更新电脑端 Orca 以同步工作区暂存区。",
+      "emptyHint": "当前工作区的视频标注与暂存草稿会显示在这里。应用仅填入输入框，不会自动发送。",
+      "draftBadge": "草稿",
+      "apply": "应用",
+      "applied": "已填入输入框",
+      "appliedPartialImages": "已填入输入框，部分附件未能添加。",
+      "applyFailed": "无法应用该暂存条目。",
+      "editTitle": "编辑暂存内容",
+      "editPlaceholder": "编辑暂存的标注或提示词内容",
+      "attachmentsLabel": "附带标注帧图（{{count}}）",
+      "removeAttachment": "移除附件",
+      "updated": "暂存内容已更新",
+      "editNotFound": "该暂存条目已不存在。",
+      "editFailed": "无法更新该暂存条目。",
+      "saved": "已存入当前工作区暂存区",
+      "saveFailed": "无法暂存当前草稿。",
+      "full": "当前工作区暂存区最多保留 {{max}} 条，请先应用或删除后再试。",
+      "attachmentStillSaving": "正在添加附件，完成后再暂存。",
+      "copied": "已复制到剪贴板",
+      "copyFailed": "无法复制文本",
+      "deleteFailed": "无法删除该暂存条目。",
+      "footerHint": "按工作区独立隔离。应用后仅填入聊天输入框，不会直接发送。"
     }
   },
   "common": {
@@ -2821,6 +2850,32 @@
     "mediaPreview": {
       "noPlayableMedia": "此文件没有可播放的媒体内容",
       "tooLarge": "移动端无法预览大于 {{max}} MB 的文件"
+    },
+    "videoAnnotate": {
+      "annotate": "标注视频",
+      "annotateShort": "标注",
+      "stepBack": "后退 0.5 秒",
+      "stepForward": "前进 0.5 秒",
+      "halfSecond": "0.5秒",
+      "noteBadgeLabel": "标注 {{number}}",
+      "timeline": "视频进度条",
+      "newNoteAt": "新增标注 · {{time}}",
+      "editNoteAt": "编辑标注 · {{time}}",
+      "notePlaceholder": "输入此位置的修改说明…",
+      "notesCount": "视频标注（{{count}}）",
+      "tapHint": "轻点画面打点，或单指拖拽框选区域",
+      "done": "完成",
+      "copyNotes": "复制标注",
+      "saveToStash": "存入暂存",
+      "savingStash": "保存中…",
+      "copied": "标注信息已复制",
+      "copyFailed": "无法复制标注信息",
+      "savedToStash": "已存入当前工作区暂存区，可在聊天输入框编辑或应用",
+      "stashFull": "当前工作区暂存区已满，请先应用或删除已有条目。",
+      "stashFailed": "无法存入暂存区。",
+      "frameLimit": "单次最多标注 {{max}} 个不同时间帧。",
+      "reloadingForCapture": "正在切换整包下载以捕获视频帧…",
+      "captureTextOnly": "当前视频帧未能截屏，仍可复制文字标注。"
     }
   },
   "home": {

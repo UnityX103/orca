@@ -174,5 +174,11 @@ export const runtimeApi = {
     const listener = (): void => callback()
     ipcRenderer.on('runtime:mcpServersChanged', listener)
     return () => ipcRenderer.removeListener('runtime:mcpServersChanged', listener)
+  },
+  onPromptStashChanged: (callback: (event: { workspaceId?: string }) => void): (() => void) => {
+    const listener = (_event: unknown, payload: { workspaceId?: string }): void =>
+      callback(payload ?? {})
+    ipcRenderer.on('runtime:promptStashChanged', listener)
+    return () => ipcRenderer.removeListener('runtime:promptStashChanged', listener)
   }
 } satisfies PreloadApi['runtime']
