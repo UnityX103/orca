@@ -1,6 +1,6 @@
 # Never steal focus
 
-- Run tests and agent-launched apps with `ORCA_BACKGROUND_LAUNCH=1`. Never show, focus or activate windows on the user's desktop; use CDP screenshots of hidden renderers.
+- Run tests and agent-launched test/dev apps with `ORCA_BACKGROUND_LAUNCH=1`. Never show, focus or activate test windows on the user's desktop; use CDP screenshots of hidden renderers. (Does not apply to normal user-requested installation/relaunch of `/Applications/Orca.app` via `./scripts/update-orca-dev`.)
 
 # Checks
 
@@ -11,7 +11,7 @@
 # Orca 自用版交付
 
 - Orca 应用源码、提交和安装在本仓库处理。发布使用 `UnityX103/orca` 的 `自用版` 分支。
-- 用户要求更新本机 Apple Silicon 版时，验证后从仓库根目录运行 `./scripts/update-orca-dev`。安装器会等待运行中的 Orca 正常退出。交付时核对开发包版本和实际安装版本。只打包时使用 `./scripts/update-orca-dev --package-only`。
+- 用户要求更新或落地本机 Apple Silicon 版时，验证后从仓库根目录直接运行 `./scripts/update-orca-dev`（**不要加 `ORCA_BACKGROUND_LAUNCH=1`**，确保安装完成后正常重启并显示 Orca 界面）。若打包排队后 Orca 仍在运行，直接接着运行 `./scripts/update-orca-dev --install-package <dmg-path>` 请求正常退出并自动完成安装重启，无需让用户手动重启或切前台显示。重启恢复后核对开发包版本和实际安装版本。只打包时使用 `./scripts/update-orca-dev --package-only`。
 
 # Repo Rules
 

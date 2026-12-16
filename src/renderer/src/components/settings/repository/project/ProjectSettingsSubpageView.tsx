@@ -6,6 +6,7 @@ import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import type { GlobalSettings } from '../../../../../../shared/settings/global-settings-types'
 import type { SourceControlAiSettingsPatch } from '../../../../../../shared/source-control/ai/settings/source-control-ai-settings-types'
+import { getRepoHostIdentity } from '../../../../../../shared/repository/repo-host-identity'
 import { isFolderRepo } from '../../../../../../shared/repository/repo-kind'
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '../../../ui/button'
@@ -20,6 +21,11 @@ import { RepositoryJiraProjectSection } from '../RepositoryJiraProjectSection'
 import { RepositorySidebarVisibilitySection } from '../RepositorySidebarVisibilitySection'
 import { RepositoryWorkspaceCleanupSection } from '../workspace-cleanup/RepositoryWorkspaceCleanupSection'
 import { RepositoryWorktreeDefaultsSection } from '../worktrees/RepositoryWorktreeDefaultsSection'
+import { RepositoryRecycleSection } from '../worktrees/RepositoryRecycleSection'
+import {
+  getRepositoryRecycleHost,
+  getRepositoryRecycleSearchEntry
+} from '../worktrees/repository-recycle-settings'
 import { WorktreeSymlinksSection } from '../worktrees/WorktreeSymlinksSection'
 import { SparsePresetSettingsSection } from '../worktrees/SparsePresetSettingsSection'
 import { RepositoryFormatterSection } from '../RepositoryFormatterSection'
@@ -74,6 +80,8 @@ export function ProjectSettingsSubpageView(
   const t = useTranslate()
   const [openProviderDialog, setOpenProviderDialog] = useState<SecretProviderDialogKind>(null)
   const isFolder = isFolderRepo(repo)
+  const recycleHost = getRepositoryRecycleHost(repo)
+  const recycleEntry = getRepositoryRecycleSearchEntry(t)
   const projectName = project?.displayName || repo.displayName
 
   let content: React.ReactNode = null
@@ -196,6 +204,14 @@ export function ProjectSettingsSubpageView(
             <WorktreeSymlinksSection repo={repo} updateRepo={updateSelectedRepo} />
           ) : null}
           {!isFolder ? <SparsePresetSettingsSection repoId={repo.id} /> : null}
+          {recycleHost ? (
+            <RepositoryRecycleSection
+              key={getRepoHostIdentity(repo)}
+              repo={repo}
+              host={recycleHost}
+              searchEntry={recycleEntry}
+            />
+          ) : null}
           <RepositoryFormatterSection repo={repo} updateRepo={updateSelectedRepo} forceVisible />
         </>
       )

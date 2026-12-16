@@ -1,4 +1,4 @@
-const MAX_RULES = 256
+const MAX_RULES = 500
 const MAX_PATH_LENGTH = 1024
 // eslint-disable-next-line no-control-regex -- These names are unsafe on host filesystems.
 const UNSAFE_SEGMENT = /[\\/:<>"|?\u0000-\u001f\u007f\ufffd]|[. ]$/u
@@ -66,7 +66,9 @@ function validateManifest(raw: unknown, declared: boolean): WorktreeRecyclePaths
   const readList = (key: 'keep' | 'clean') => {
     const value: unknown = raw[key]
     if (!Array.isArray(value) || value.length > MAX_RULES) {
-      throw new Error('The recycle manifest requires bounded keep and clean arrays.')
+      throw new Error(
+        `The recycle manifest requires bounded keep and clean arrays (max ${MAX_RULES} each).`
+      )
     }
     return value.map((rule: unknown) => {
       if (

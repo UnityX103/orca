@@ -108,6 +108,7 @@ export function WorkspaceRecycleExtension({
           host={host}
           draft={drafts[key] ?? {}}
           setDraft={(draft) => setDrafts((current) => ({ ...current, [key]: draft }))}
+          showScriptEditor
         />
       ) : repo ? (
         <p

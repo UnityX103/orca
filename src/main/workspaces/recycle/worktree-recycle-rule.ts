@@ -126,7 +126,7 @@ export async function runRecycleRule(args: {
         ORCA_WORKTREE_BASE_COMMIT: args.baseCommit
       }),
       timeoutMs: 30_000,
-      maxOutputBytes: 64 * 1024,
+      maxOutputBytes: 256 * 1024,
       killOnOutputLimit: true,
       detached: !windows,
       terminationBarrier: windows ? true : 'wait-for-posix-group'
