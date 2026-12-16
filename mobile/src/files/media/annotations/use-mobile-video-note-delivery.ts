@@ -3,7 +3,7 @@ import type { NativeChatMediaNote } from '../../../../../src/shared/native-chat/
 import { translate } from '../../../i18n/mobile-i18n'
 import { useClipboardWriter } from '../../../platform/clipboard/clipboard'
 import { triggerError, triggerSelection } from '../../../platform/haptics/haptics'
-import { MobilePromptStashHostUnsupportedError } from '../../../session/native-chat/stash/mobile-prompt-stash-operations'
+import { MobilePromptStashHostUnsupportedError } from '../../../session/native-chat/stash/mobile-prompt-stash-rpc'
 import {
   saveMobileVideoNotesToWorkspaceStash,
   type CapturedMobileVideoFrame

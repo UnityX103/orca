@@ -16,7 +16,7 @@ import type { MobileClipboardImageRpcSender } from '../../attachments/mobile-cli
 import {
   createMobilePromptStashEntry,
   type MobilePromptStashRpcSender
-} from '../../../session/native-chat/stash/mobile-prompt-stash-operations'
+} from '../../../session/native-chat/stash/mobile-prompt-stash-rpc'
 import { mobileVideoNoteTime } from './mobile-video-notes-state'
 
 export type CapturedMobileVideoFrame = {

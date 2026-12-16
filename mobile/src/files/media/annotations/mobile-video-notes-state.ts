@@ -6,7 +6,7 @@ import {
   type NativeChatMediaNote
 } from '../../../../../src/shared/native-chat/media-notes/media-notes-model'
 import type { MobileClipboardImageRpcSender } from '../../attachments/mobile-clipboard-image-operations'
-import type { MobilePromptStashRpcSender } from '../../../session/native-chat/stash/mobile-prompt-stash-operations'
+import type { MobilePromptStashRpcSender } from '../../../session/native-chat/stash/mobile-prompt-stash-rpc'
 
 export type MobileVideoAnnotationContext = {
   readonly client: (MobileClipboardImageRpcSender & MobilePromptStashRpcSender) | null

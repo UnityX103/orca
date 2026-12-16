@@ -111,7 +111,7 @@ export function useMobilePromptStash(args: {
         setLoading(false)
       }
     }
-  }, [client, connState, worktreeId])
+  }, [client, connected, worktreeId])
 
   useEffect(() => {
     setEntries(NO_ENTRIES)
@@ -129,7 +129,7 @@ export function useMobilePromptStash(args: {
         void refresh()
       }
     })
-  }, [client, connState, refresh, worktreeId])
+  }, [client, connected, refresh, worktreeId])
 
   const stashCurrentDraft = useCallback(async (): Promise<boolean> => {
     if (!client || !worktreeId || !draftScopeKey || connState !== 'connected') {
@@ -249,7 +249,7 @@ export function useMobilePromptStash(args: {
         }
       })
     },
-    [client, connState, fail, notify, refresh, runBusy, worktreeId]
+    [client, connected, fail, notify, refresh, runBusy, worktreeId]
   )
 
   const copyEntry = useCallback(
@@ -286,7 +286,7 @@ export function useMobilePromptStash(args: {
         }
       })
     },
-    [client, connState, fail, runBusy, worktreeId]
+    [client, connected, fail, runBusy, worktreeId]
   )
 
   return {

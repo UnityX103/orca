@@ -115,16 +115,20 @@ describe('host prompt-stash store', () => {
       expect(updated.entry.draft.text).toBe('Edited text')
       expect(updated.entry.updatedAt).toBeTypeOf('number')
     }
-    // Wait a tick for async cleanup of removed stash image img2.
-    await new Promise((r) => setTimeout(r, 30))
-    await expect(fs.stat(img2)).rejects.toThrow()
+    await expect
+      .poll(() =>
+        fs.stat(img2).then(
+          () => true,
+          () => false
+        )
+      )
+      .toBe(false)
     await expect(fs.stat(img1)).resolves.toBeDefined()
     await expect(fs.stat(externalImgPath)).resolves.toBeDefined()
 
     // Take must NOT delete img1 because the composer will send it.
     const taken = await takePromptStashEntry({ workspaceId: 'ws-1', entryId: 'entry-1' })
     expect(taken.entry?.draft.text).toBe('Edited text')
-    await new Promise((r) => setTimeout(r, 30))
     await expect(fs.stat(img1)).resolves.toBeDefined()
 
     // Delete entry removes its prompt-stash image, never external paths.
@@ -141,8 +145,14 @@ describe('host prompt-stash store', () => {
     })
     const deleted = await deletePromptStashEntry({ workspaceId: 'ws-1', entryId: 'entry-2' })
     expect(deleted.deleted).toBe(true)
-    await new Promise((r) => setTimeout(r, 30))
-    await expect(fs.stat(img1)).rejects.toThrow()
+    await expect
+      .poll(() =>
+        fs.stat(img1).then(
+          () => true,
+          () => false
+        )
+      )
+      .toBe(false)
     await expect(fs.stat(externalImgPath)).resolves.toBeDefined()
   })
 
