@@ -186,6 +186,7 @@ function isRuntimeClientEvent(
     message.type === 'activityMarksChanged' ||
     message.type === 'peerMailReturned' ||
     message.type === 'mcpServersChanged' ||
+    message.type === 'promptStashChanged' ||
     message.type === 'workspaceCleanupRunFinished' ||
     // A paired machine's relay host list changed: its WSL hosts are read again.
     message.type === 'relayHostsChanged' ||

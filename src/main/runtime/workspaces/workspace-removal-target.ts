@@ -32,6 +32,7 @@ import {
 } from '../../../shared/execution-host/execution-host'
 import { invalidateAuthorizedRootsCacheForRepo } from '../../ipc/worktrees/removal/registered-worktree-roots-scoped-invalidation'
 import { dropOrcaCreatedAgentTrustForRemovedWorktree } from './removal/worktree-removal-agent-trust-cleanup'
+import { deletePromptStashScope } from '../../native-chat/prompt-stash/prompt-stash-store'
 import {
   resumeInterruptedWorktreeRemovals,
   retryFailedWorktreeRemoval,
@@ -258,6 +259,15 @@ export abstract class OrcaRuntimeWithResolveWorktreeRemovalTarget extends Runtim
     const snapshotDirectory = store.getProfileStorageDirectory?.()
     if (snapshotDirectory) {
       pruneRemovedWorktreeSnapshots(snapshotDirectory, worktreeId, hostId)
+    }
+    if (!worktreeOwnedByOtherHost) {
+      const removed = await deletePromptStashScope({
+        workspaceId: worktreeId,
+        executionHostId: hostId
+      }).catch(() => ({ deleted: 0 }))
+      if (removed.deleted > 0) {
+        this.notifyPromptStashChanged(worktreeId)
+      }
     }
   }
 

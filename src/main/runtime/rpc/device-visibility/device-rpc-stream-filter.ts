@@ -180,6 +180,10 @@ function filterClientEvent(
     case 'linearLinkedIssueUpdated':
     case 'workspaceMetadataSet':
       return hasWorkspace(text(event.worktreeId)) ? event : null
+    case 'promptStashChanged': {
+      const workspaceId = text(event.workspaceId)
+      return workspaceId && hasWorkspace(workspaceId) ? event : null
+    }
     case 'worktreeTerminalSleepState': {
       const rawId = text(event.worktreeId)
       return hasWorkspace(rawId ? toWireWorkspaceId(rawId) : undefined) ? event : null

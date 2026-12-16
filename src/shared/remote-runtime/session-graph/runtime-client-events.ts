@@ -88,6 +88,8 @@ export type RuntimeClientEvent =
   | { type: 'peerMailReturned' }
   /** This host's MCP server list changed; clients showing it re-read. Old clients drop it. */
   | { type: 'mcpServersChanged' }
+  /** Prompt stash changed for a workspace (or across scopes); clients re-read. Old clients drop it. */
+  | { type: 'promptStashChanged'; workspaceId?: string }
   // Old clients drop the unknown type; the report RPC has the same run.
   | WorkspaceCleanupRunFinishedEvent
   | {

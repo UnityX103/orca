@@ -45,6 +45,7 @@ import { useMobileNativeChatComposerGoalMode } from './commands/use-mobile-nativ
 import { useMobileNativeChatOrcaCommands } from './commands/use-mobile-native-chat-orca-commands'
 import type { MobileNativeChatComposerProps } from './mobile-native-chat-composer-props'
 import { MobileNativeChatMcpTray } from '../mcp/MobileNativeChatMcpTray'
+import { MobilePromptStashButton } from '../stash/MobilePromptStashButton'
 import { MobileNativeChatEdgeTabs } from './hidden-characters/MobileNativeChatEdgeTabs'
 import { tuiAgentDisplayName } from '../../../../../src/shared/agent-launch/catalog/tui-agent-display-names'
 import { useThemedStyles } from '../../../theme/themed-styles'
@@ -351,6 +352,13 @@ export function MobileNativeChatComposer({
                   plan={modes.plan}
                   onGoal={modes.onGoal}
                 />
+                {!editSession ? (
+                  <MobilePromptStashButton
+                    imageSource={imageSource}
+                    hasComposerDraft={value.trim().length > 0 || attachments.length > 0}
+                    disabled={disabled || offline}
+                  />
+                ) : null}
                 {collapsed ? null : (
                   <MobileNativeChatComposerModeRow
                     fade={collapse.fade}
@@ -376,24 +384,11 @@ export function MobileNativeChatComposer({
                 />
               ) : (
                 <MobileNativeChatComposerSendSlot
-                  {...{
-                    fieldRef,
-                    value,
-                    draftScopeKey,
-                    attachmentCount,
-                    structured,
-                    agent,
-                    followUp,
-                    canSend,
-                    sending,
-                    stop,
-                    mic
-                  }}
-                  micLive={micLive}
+                  {...{ fieldRef, value, draftScopeKey, attachmentCount, structured, agent }}
+                  {...{ followUp, canSend, sending, stop, mic, micLive, sendDisabled }}
                   snapshot={sessionOptions?.controller.snapshot}
                   steerHead={headChord}
                   pickerOpen={menu.rows.length > 0}
-                  sendDisabled={sendDisabled}
                   attaching={isAttaching || filesUploading || micLive}
                   onSend={(intent, keepFocus) => void handleSend(intent, keepFocus)}
                   onWidth={collapse.onSlotWidth}

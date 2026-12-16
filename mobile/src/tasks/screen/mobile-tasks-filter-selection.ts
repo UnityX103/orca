@@ -215,5 +215,3 @@ export function selectMobileTasksLinearWorkspace(
       )
     })
 }
-
-export { mobileTasksFilterCount, resetMobileTasksFilters } from './mobile-tasks-filter-reset'

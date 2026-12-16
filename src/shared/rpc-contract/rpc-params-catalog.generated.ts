@@ -770,6 +770,14 @@ import {
 } from './mcp-servers-params'
 import { NativeChatSession, NativeChatUnsubscribe } from './native-chat/native-chat-params'
 import {
+  PromptStashCreateParams,
+  PromptStashDeleteScopeParams,
+  PromptStashEntryActionParams,
+  PromptStashImportParams,
+  PromptStashListParams,
+  PromptStashUpdateParams
+} from './native-chat/prompt-stash-params'
+import {
   NotificationGetMissedSinceParams,
   NotificationPushCoverageParams,
   NotificationRegisterPushParams,
@@ -2420,6 +2428,13 @@ export const RPC_PARAMS_BY_METHOD = {
   'projectHostSetup.list': null,
   'projectHostSetup.setupExistingFolder': ProjectHostSetupExistingFolder,
   'projectHostSetup.update': ProjectHostSetupUpdate,
+  'promptStash.create': PromptStashCreateParams,
+  'promptStash.delete': PromptStashEntryActionParams,
+  'promptStash.deleteScope': PromptStashDeleteScopeParams,
+  'promptStash.import': PromptStashImportParams,
+  'promptStash.list': PromptStashListParams,
+  'promptStash.take': PromptStashEntryActionParams,
+  'promptStash.update': PromptStashUpdateParams,
   'reference.find': ReferenceFind,
   'reference.list': ReferenceList,
   'repo.add': RepoPath,

@@ -39,6 +39,7 @@ export async function saveMobileClipboardImageAsTempFile(
   args?: {
     connectionId?: string | null
     fileName?: string
+    storage?: 'temp' | 'prompt-stash'
     /** Resolves true once the connection is back. Without it only a connection move is retried. */
     waitForReconnect?: () => Promise<boolean>
   }
@@ -51,7 +52,8 @@ export async function saveMobileClipboardImageAsTempFile(
         client,
         contentBase64,
         connectionId,
-        args?.fileName
+        args?.fileName,
+        args?.storage
       )
     } catch (error) {
       if (
@@ -85,13 +87,15 @@ async function uploadMobileClipboardImageTransaction(
   client: MobileClipboardImageRpcSender,
   contentBase64: string,
   connectionId: string | null,
-  fileName?: string
+  fileName?: string,
+  storage?: 'temp' | 'prompt-stash'
 ): Promise<string> {
   const startResponse = await clipboardImageUploadStart.request(client, {
     expectedBase64Length: contentBase64.length,
     connectionId,
     // Image uploads keep the exact request shape older hosts and recordings expect.
-    ...(fileName ? { fileName } : {})
+    ...(fileName ? { fileName } : {}),
+    ...(storage ? { storage } : {})
   })
 
   // Read method_not_found before interpretation to allow a small image’s legacy single-frame fallback.

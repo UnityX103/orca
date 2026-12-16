@@ -39,6 +39,7 @@ const HOST = [
   'orchestrationSessionWorkersChanged',
   'peerMailReturned',
   'mcpServersChanged',
+  'promptStashChanged',
   'workspaceCleanupRunFinished',
   'restartOffersChanged',
   'sleepingMailChanged',

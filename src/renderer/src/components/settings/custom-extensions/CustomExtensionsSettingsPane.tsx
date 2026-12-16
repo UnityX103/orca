@@ -1,4 +1,5 @@
 import { useAppStore } from '@/store'
+import { appStoreActions } from '@/store/actions'
 import { useTranslate } from '@/i18n/use-translate'
 import type { Repo } from '../../../../../shared/repository/repo-types'
 import { SettingsNavigationRow } from '../form-controls/SettingsNavigationRow'
@@ -19,8 +20,8 @@ export function CustomExtensionsSettingsPane({
 }): React.JSX.Element {
   const t = useTranslate()
   const query = useAppStore((state) => state.settingsSearchQuery)
-  const openSettingsTarget = useAppStore((state) => state.openSettingsTarget)
-  const setSettingsSearchQuery = useAppStore((state) => state.setSettingsSearchQuery)
+  const openSettingsTarget = appStoreActions.openSettingsTarget
+  const setSettingsSearchQuery = appStoreActions.setSettingsSearchQuery
   const entries = getCustomExtensionsEntries(t, canShowCnbSettings(isWebClientLocation()))
   const showAll = !Object.values(entries).some(
     (entry) => entry && matchesSettingsSearch(query, entry)

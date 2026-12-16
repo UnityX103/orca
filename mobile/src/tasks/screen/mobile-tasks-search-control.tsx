@@ -7,7 +7,7 @@ import {
   scopeGitHubTaskSearch
 } from '../../../../src/shared/work-items/task-github-search'
 import { BottomSearchBar } from '../../components/nav-bar/BottomSearchBar'
-import { mobileTasksFilterCount } from './mobile-tasks-filter-selection'
+import { mobileTasksFilterCount } from './mobile-tasks-filter-reset'
 import { githubQueryFromSearchField, githubSearchFieldText } from './github-task-search-field'
 
 function searchPlaceholder(model: ConnectionPresentationModel): string {

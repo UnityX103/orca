@@ -276,7 +276,10 @@
     },
     "waitingForHost": "Waiting for host…",
     "connectingToHost": "Connecting to host…",
-    "loading": "Loading…"
+    "loading": "Loading…",
+    "clear": "Clear",
+    "pause": "Pause",
+    "play": "Play"
   },
   "host": {
     "edit": {
@@ -2829,6 +2832,32 @@
     "mediaPreview": {
       "noPlayableMedia": "This file has no playable media",
       "tooLarge": "Files larger than {{max}} MB cannot be previewed on mobile"
+    },
+    "videoAnnotate": {
+      "annotate": "Annotate video",
+      "annotateShort": "Annotate",
+      "stepBack": "Back 0.5s",
+      "stepForward": "Forward 0.5s",
+      "halfSecond": "0.5s",
+      "noteBadgeLabel": "Note {{number}}",
+      "timeline": "Video timeline",
+      "newNoteAt": "New note at {{time}}",
+      "editNoteAt": "Edit note at {{time}}",
+      "notePlaceholder": "Describe what to change here…",
+      "notesCount": "Annotations ({{count}})",
+      "tapHint": "Tap video to pin or drag to box a region",
+      "done": "Done",
+      "copyNotes": "Copy annotations",
+      "saveToStash": "Save to stash",
+      "savingStash": "Saving…",
+      "copied": "Annotations copied",
+      "copyFailed": "Couldn't copy annotations",
+      "savedToStash": "Saved to this workspace’s stash. Open chat stash to edit or apply.",
+      "stashFull": "This workspace stash is full. Apply or delete an entry first.",
+      "stashFailed": "Couldn't save annotations to stash.",
+      "frameLimit": "Up to {{max}} video frames per annotation batch.",
+      "reloadingForCapture": "Switching to full video download for frame capture…",
+      "captureTextOnly": "Could not capture frame image; annotation text is still available to copy."
     }
   },
   "session": {
@@ -5072,6 +5101,35 @@
       "runCommandTitle": "Run a command?",
       "approveActionTitle": "Approve this action?",
       "allowToolCallTitle": "Allow this tool call?"
+    },
+    "stash": {
+      "open": "Workspace stash",
+      "openCount": "Workspace stash ({{count}})",
+      "title": "Workspace stash",
+      "countSubtitle": "{{count}} saved in this workspace",
+      "stashCurrentDraft": "Stash current draft",
+      "hostOutdated": "Update Orca on your computer to sync workspace stash.",
+      "emptyHint": "Video annotations and stashed drafts for this workspace appear here. Apply adds them to the composer without sending.",
+      "draftBadge": "Draft",
+      "apply": "Apply",
+      "applied": "Applied to composer",
+      "appliedPartialImages": "Applied to draft. Some attachments could not be added.",
+      "applyFailed": "Couldn't apply stashed entry.",
+      "editTitle": "Edit stash",
+      "editPlaceholder": "Edit stashed content",
+      "attachmentsLabel": "Attached frames ({{count}})",
+      "removeAttachment": "Remove attachment",
+      "updated": "Stash updated",
+      "editNotFound": "This stashed entry is no longer available.",
+      "editFailed": "Couldn't update stashed entry.",
+      "saved": "Saved to workspace stash",
+      "saveFailed": "Couldn't stash this draft.",
+      "full": "Stash holds {{max}} prompts. Apply or delete one to make room.",
+      "attachmentStillSaving": "Still adding an attachment. Stash again once it finishes.",
+      "copied": "Copied to clipboard",
+      "copyFailed": "Couldn't copy text",
+      "deleteFailed": "Couldn't delete stashed entry.",
+      "footerHint": "Isolated per workspace. Applying places text and frames into the composer without sending."
     }
   },
   "sourceControl": {

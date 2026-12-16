@@ -18,9 +18,8 @@ import {
   selectMobileTasksCnbKind
 } from '../providers/cnb/mobile-cnb-filter-options'
 import { CnbSections } from '../providers/cnb/MobileTasksCnbFilterSections'
+import { mobileTasksFilterCount, resetMobileTasksFilters } from './mobile-tasks-filter-reset'
 import {
-  mobileTasksFilterCount,
-  resetMobileTasksFilters,
   selectMobileTasksGitHubKind,
   selectMobileTasksProvider
 } from './mobile-tasks-filter-selection'

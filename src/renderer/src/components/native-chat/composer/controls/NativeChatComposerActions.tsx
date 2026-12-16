@@ -322,6 +322,7 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
                 disabled={stashDisabled}
                 onOpenChange={stash.setOpen}
                 onRestore={(entry) => void stash.restore(entry)}
+                onEdit={(entry, next) => void stash.edit(entry, next)}
                 onRemove={(entry) => void stash.remove(entry)}
               />
             )

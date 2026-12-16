@@ -189,6 +189,10 @@ export function handleRequest(
       )
       break
 
+    case 'promptStash.list':
+      respond(success(request.id, { entries: [] }))
+      break
+
     case 'repo.list':
       respond(success(request.id, { repos: FAKE_REPOS }))
       break

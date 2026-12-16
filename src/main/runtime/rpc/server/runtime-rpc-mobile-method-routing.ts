@@ -4,6 +4,7 @@ import { MOBILE_BOT_RPC_METHODS } from './runtime-rpc-mobile-bot-methods'
 import { MOBILE_CNB_RPC_METHODS } from './runtime-rpc-mobile-cnb-methods'
 import { MOBILE_HOST_UPDATE_RPC_METHODS } from './runtime-rpc-mobile-host-update-methods'
 import { MOBILE_MCP_SERVER_RPC_METHODS } from './runtime-rpc-mobile-mcp-server-methods'
+import { MOBILE_PROMPT_STASH_RPC_METHODS } from './runtime-rpc-mobile-prompt-stash-methods'
 import { MOBILE_ORCA_ACCOUNT_RPC_METHODS } from './runtime-rpc-mobile-orca-account-methods'
 import { MOBILE_PROJECT_RPC_METHODS } from './runtime-rpc-mobile-project-methods'
 import { DEFAULT_SCOPE_HOST_METHODS } from './runtime-rpc-mobile-tracker-methods'
@@ -222,6 +223,7 @@ export const EXECUTION_HOST_METHODS = [
   'preflight.installedAgents',
   'preflight.detectRemoteAgents',
   'preflight.refreshAgents',
+  ...MOBILE_PROMPT_STASH_RPC_METHODS,
   'hostedReview.create',
   'hostedReview.createStacked',
   'hostedReview.detectProvider',

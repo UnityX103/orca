@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { Bot } from '../../../../../../shared/bot-types'
-import {
-  normalizeDeviceAccessPolicy,
-  type DeviceAccessPolicy
-} from '../../../../../../shared/remote-runtime/pairing/device-access-policy'
+import type { DeviceAccessPolicy } from '../../../../../../shared/remote-runtime/pairing/device-access-policy'
 import { folderWorkspaceKey } from '../../../../../../shared/workspace/identity/workspace-scope'
 import { ownBotHost } from '@/lib/bot-hosts'
 import { useTranslate } from '@/i18n/use-translate'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { useAppStore } from '@/store'
+import {
+  selectFolderWorkspaces,
+  selectWorktreesByRepo
+} from '@/store/workspaces/catalog/workspace-record-fields'
 import { Button } from '../../../ui/button'
 import {
   Dialog,
@@ -25,11 +26,14 @@ import {
   PolicyModeCard,
   togglePolicyId
 } from './DeviceAccessPolicyControls'
+import {
+  saveDeviceAccessPolicy,
+  type DeviceNotificationMode,
+  type DeviceVisibilityMode
+} from './device-access-policy-save'
 
 export { DeviceAccessPolicyBadge }
 
-type VisibilityMode = 'all' | 'restricted'
-type NotificationMode = 'all' | 'include' | 'exclude'
 type BotOption = { id: string; name: string; folderWorkspaceId: string }
 type WorkspaceOption = { id: string; label: string }
 
@@ -53,9 +57,9 @@ export function DeviceAccessPolicyDialog({
   onSaved
 }: DeviceAccessPolicyDialogProps): React.JSX.Element {
   const t = useTranslate()
-  const [visibilityMode, setVisibilityMode] = useState<VisibilityMode>('all')
+  const [visibilityMode, setVisibilityMode] = useState<DeviceVisibilityMode>('all')
   const [allowedBotIds, setAllowedBotIds] = useState<string[]>([])
-  const [notificationMode, setNotificationMode] = useState<NotificationMode>('all')
+  const [notificationMode, setNotificationMode] = useState<DeviceNotificationMode>('all')
   const [notifBotIds, setNotifBotIds] = useState<string[]>([])
   const [notifWorktreeIds, setNotifWorktreeIds] = useState<string[]>([])
   const [bots, setBots] = useState<BotOption[]>([])
@@ -64,8 +68,8 @@ export function DeviceAccessPolicyDialog({
   const [error, setError] = useState<string | null>(null)
 
   const repos = useAppStore((state) => state.repos)
-  const worktreesByRepo = useAppStore((state) => state.worktreesByRepo)
-  const folderWorkspaces = useAppStore((state) => state.folderWorkspaces)
+  const worktreesByRepo = useAppStore(selectWorktreesByRepo)
+  const folderWorkspaces = useAppStore(selectFolderWorkspaces)
 
   useEffect(() => {
     if (!open) {
@@ -153,47 +157,34 @@ export function DeviceAccessPolicyDialog({
       )
       return
     }
-    setSaving(true)
     setError(null)
-    try {
-      const nextPolicy = normalizeDeviceAccessPolicy({
-        ...(visibilityMode === 'restricted'
-          ? { visibility: { mode: 'restricted', allowedBotIds } }
-          : {}),
-        ...(showNotificationSection && notificationMode !== 'all'
-          ? {
-              notifications: {
-                mode: notificationMode,
-                botIds: notifBotIds,
-                ...(visibilityMode === 'all' && notifWorktreeIds.length > 0
-                  ? { worktreeIds: notifWorktreeIds }
-                  : {})
-              }
-            }
-          : {})
-      })
-      const { updated } = await api({ deviceId, accessPolicy: nextPolicy ?? null })
-      if (!updated) {
-        setError(
-          t(
-            'auto.components.settings.DeviceAccessPolicy.saveFailedUnavailable',
-            'Failed to save. The device may have been revoked or is not ready.'
-          )
-        )
-        return
-      }
-      onSaved?.(nextPolicy)
-      onOpenChange(false)
-    } catch {
+    const result = await saveDeviceAccessPolicy({
+      api,
+      deviceId,
+      visibilityMode,
+      allowedBotIds,
+      showNotificationSection,
+      notificationMode,
+      notifBotIds,
+      notifWorktreeIds,
+      onSavingChange: setSaving
+    })
+    if (!result.ok) {
       setError(
-        t(
-          'auto.components.settings.DeviceAccessPolicy.saveError',
-          'An error occurred while saving the device policy. Please try again.'
-        )
+        result.reason === 'unavailable'
+          ? t(
+              'auto.components.settings.DeviceAccessPolicy.saveFailedUnavailable',
+              'Failed to save. The device may have been revoked or is not ready.'
+            )
+          : t(
+              'auto.components.settings.DeviceAccessPolicy.saveError',
+              'An error occurred while saving the device policy. Please try again.'
+            )
       )
-    } finally {
-      setSaving(false)
+      return
     }
+    onSaved?.(result.policy)
+    onOpenChange(false)
   }
 
   return (
