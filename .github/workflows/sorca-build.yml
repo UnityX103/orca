@@ -15,7 +15,7 @@ on:
         default: false
       mac_runner:
         type: string
-        default: xcode-27
+        default: macos-15
       expected_commit:
         type: string
     secrets:
@@ -46,10 +46,10 @@ on:
         description: 手动构建时选择 Mac 运行器
         type: choice
         options:
-          - xcode-27
-          - macos-26
           - macos-15
-        default: xcode-27
+          - macos-26
+          - xcode-27
+        default: macos-15
       expected_commit:
         description: 指定已验证的自用版提交
         type: string
@@ -88,7 +88,7 @@ jobs:
           SYNC_UPSTREAM: ${{ inputs.sync_upstream }}
           PLATFORMS: ${{ inputs.platforms || 'both' }}
           PUBLISH_AFTER_BUILD: ${{ inputs.publish_after_build }}
-          MAC_RUNNER: ${{ inputs.mac_runner || 'xcode-27' }}
+          MAC_RUNNER: ${{ inputs.mac_runner || 'macos-15' }}
           EXPECTED_COMMIT: ${{ inputs.expected_commit }}
           SORCA_MAC_SIGNING_CONFIGURED: ${{ vars.SORCA_MAC_SIGNING_SHA1 != '' && secrets.SORCA_MAC_CERTS != '' && secrets.SORCA_MAC_CERTS_PASSWORD != '' }}
         shell: bash
