@@ -7,9 +7,23 @@ import {
   WorktreeRecycleRecovery
 } from '../../../../../shared/rpc-contract/workspaces/worktree-recycle-params'
 import { defineMethod, type RpcContext } from '../../core'
+import { isPersonCaller } from '../orchestration/access/worker-approval-access'
 import { resolvePairedCallerHostId } from '../pairing/paired-caller-host-id'
 
+function isPairedDesktopPerson(context: RpcContext): boolean {
+  return (
+    context.callerScope?.kind === 'runtime-paired' &&
+    !context.callerScope.browser &&
+    context.caller?.kind === 'paired-device' &&
+    isPersonCaller(context) &&
+    !context.plugin
+  )
+}
+
 function requireRecycleOwner(context: RpcContext): void {
+  if (isPairedDesktopPerson(context)) {
+    return
+  }
   if (
     context.caller?.kind === 'paired-device' ||
     (context.callerScope && context.callerScope.kind !== 'owner')

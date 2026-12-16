@@ -1,11 +1,5 @@
 import React, { useCallback, useMemo } from 'react'
-import {
-  LoaderCircle,
-  GitBranchMinus,
-  GitMerge,
-  ChevronDown,
-  GitPullRequestClosed
-} from 'lucide-react'
+import { LoaderCircle, GitMerge, ChevronDown, GitPullRequestClosed } from 'lucide-react'
 import { useAppStore } from '@/store/index'
 import { cn } from '@/lib/class-names'
 import { Button } from '@/components/ui/button'
@@ -368,35 +362,16 @@ export default function HostedReviewActions({
   if (review.state === 'merged') {
     // Why: a merge can report failure yet land; the reread then shows merged and the write's error must stay visible.
     return (
-      <div className="flex flex-col items-start gap-1.5">
-        <div className="flex flex-wrap gap-1.5">
-          {isCnb && review.cnbSourceBranch && review.headSha && (
-            <Button
-              type="button"
-              variant="destructive-chip"
-              size="xs"
-              disabled={deletingSourceBranch || isDeletingWorktree}
-              onClick={() => void handleDeleteSourceBranch()}
-            >
-              {deletingSourceBranch ? (
-                <LoaderCircle className="size-3.5 animate-spin" />
-              ) : (
-                <GitBranchMinus className="size-3.5" />
-              )}
-              {deletingSourceBranch
-                ? t('auto.components.right.sidebar.HostedReviewActions.eefd50457e', 'Deleting...')
-                : t('cnb.review.deleteSourceBranch', 'Delete Source Branch')}
-            </Button>
-          )}
-          <MergedReviewActions
-            isMainWorktree={worktree.isMainWorktree}
-            isDeletingWorktree={isDeletingWorktree}
-            disabled={deletingSourceBranch}
-            onDeleteWorktree={handleDeleteWorktree}
-          />
-        </div>
-        <HostedReviewActionError message={actionError} />
-      </div>
+      <MergedReviewActions
+        repo={repo}
+        worktree={worktree}
+        isDeletingWorktree={isDeletingWorktree}
+        showDeleteSourceBranch={Boolean(isCnb && review.cnbSourceBranch && review.headSha)}
+        deletingSourceBranch={deletingSourceBranch}
+        actionError={actionError}
+        onDeleteSourceBranch={() => void handleDeleteSourceBranch()}
+        onDeleteWorktree={handleDeleteWorktree}
+      />
     )
   }
 

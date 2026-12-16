@@ -167,7 +167,7 @@ export function RepositoryRecycleControls({
     await actions.reconcile({ id, generation }).finally(readPool)
   }
   const confirmRecycle = () => {
-    if (!target || !rule || settingsReadOnly) {
+    if (!target || !rule || isWebClientLocation()) {
       return
     }
     setTarget(undefined)
@@ -193,7 +193,7 @@ export function RepositoryRecycleControls({
     }
   }
   const controlsEnabled = status?.hostGate === 'enabled' && pool?.available === true && !readFailed
-  const actionsEnabled = controlsEnabled && !settingsReadOnly
+  const actionsEnabled = controlsEnabled && !isWebClientLocation()
   const canRecycle =
     actionsEnabled &&
     pool?.enabled &&

@@ -2,6 +2,7 @@ import { Recycle } from 'lucide-react'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
+import { getRecycleBlockHint } from '../../../settings/repository/worktrees/use-workspace-recycle-action'
 import type { WorktreeContextMenuModel } from './use-worktree-context-menu-model'
 
 export function WorktreeContextMenuRecycleItem({ model }: { model: WorktreeContextMenuModel }) {
@@ -22,21 +23,7 @@ export function WorktreeContextMenuRecycleItem({ model }: { model: WorktreeConte
       </DropdownMenuItem>
     )
   }
-  const hint =
-    recycleBlockReason === 'missing-rule'
-      ? t(
-          'components.settings.repository.recycle.contextMenuMissingRuleHint',
-          'No recycle script configured — click to configure'
-        )
-      : recycleBlockReason === 'host-disabled'
-        ? t(
-            'components.settings.repository.recycle.contextMenuHostDisabledHint',
-            'Recycling is off on this computer — click to enable'
-          )
-        : t(
-            'components.settings.repository.recycle.contextMenuProjectDisabledHint',
-            'Recycling is off for this project — click to enable'
-          )
+  const hint = getRecycleBlockHint(t, recycleBlockReason)
   const badge =
     recycleBlockReason === 'missing-rule'
       ? t('components.settings.repository.recycle.contextMenuNoScriptBadge', 'No script')
