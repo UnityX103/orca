@@ -159,25 +159,30 @@ export async function verifyRecycleCheckout(
   }
 }
 
+export function isRecycleCheckoutMarkerStampStale(
+  stamp: { isFile: () => boolean; birthtimeMs: number; ctimeMs: number; mtimeMs: number },
+  orcaCreatedAt: number,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  // NTFS updates ctime on metadata-only touches without modifying content.
+  const latest =
+    platform === 'win32'
+      ? Math.max(stamp.birthtimeMs, stamp.mtimeMs)
+      : Math.max(stamp.birthtimeMs, stamp.ctimeMs, stamp.mtimeMs)
+  return !stamp.isFile() || stamp.birthtimeMs <= 0 || latest >= orcaCreatedAt + 1
+}
+
 export async function verifyExistingRecycleCheckoutAge(
   checkout: RecycleCheckout,
   orcaCreatedAt: number
 ): Promise<void> {
-  const stamps = await Promise.all(
-    [join(checkout.physicalPath, '.git'), join(checkout.admin, 'gitdir')].map((path) =>
-      lstat(toHostFilesystemPath(path))
-    )
-  )
+  const paths = [join(checkout.physicalPath, '.git'), join(checkout.admin, 'gitdir')]
+  const stamps = await Promise.all(paths.map((path) => lstat(toHostFilesystemPath(path))))
   if (
     !Number.isFinite(orcaCreatedAt) ||
     checkout.createdAt <= 0 ||
     checkout.createdAt >= orcaCreatedAt + 1 ||
-    stamps.some(
-      (stamp) =>
-        !stamp.isFile() ||
-        stamp.birthtimeMs <= 0 ||
-        Math.max(stamp.birthtimeMs, stamp.ctimeMs, stamp.mtimeMs) >= orcaCreatedAt + 1
-    )
+    stamps.some((stamp) => isRecycleCheckoutMarkerStampStale(stamp, orcaCreatedAt))
   ) {
     throw new Error('The registered Git checkout cannot be tied to its original Orca creation.')
   }
