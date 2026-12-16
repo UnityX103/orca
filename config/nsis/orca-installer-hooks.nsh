@@ -27,6 +27,28 @@
       !endif
     ${endIf}
     ClearErrors
+
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "--orca-deferred-update" $R1
+    ${IfNot} ${Errors}
+      ReadRegStr $R2 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+      ReadEnvStr $R3 ORCA_SORCA_EXPECTED_INSTALL_DIRECTORY
+      ${If} $installMode != "CurrentUser"
+      ${OrIf} $R2 != "$INSTDIR"
+      ${OrIf} $R3 != "$INSTDIR"
+        !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "install-location-changed"
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+      !insertmacro ORCA_BEGIN_DEFERRED_UNINSTALL R3
+      ${If} $R3 == 0
+        !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "previous-uninstall-failed"
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+    ${EndIf}
+    ClearErrors
   !macroend
 !endif
 
@@ -115,30 +137,6 @@
   Pop $R2
   Pop $R1
   Pop $R0
-!macroend
-
-!macro customInit
-  ${GetParameters} $R0
-  ClearErrors
-  ${GetOptions} $R0 "--orca-deferred-update" $R1
-  ${IfNot} ${Errors}
-    ReadRegStr $R2 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
-    ReadEnvStr $R3 ORCA_SORCA_EXPECTED_INSTALL_DIRECTORY
-    ${If} $installMode != "CurrentUser"
-    ${OrIf} $R2 != "$INSTDIR"
-    ${OrIf} $R3 != "$INSTDIR"
-      !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "install-location-changed"
-      SetErrorLevel 2
-      Quit
-    ${EndIf}
-    !insertmacro ORCA_BEGIN_DEFERRED_UNINSTALL R3
-    ${If} $R3 == 0
-      !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "previous-uninstall-failed"
-      SetErrorLevel 2
-      Quit
-    ${EndIf}
-  ${EndIf}
-  ClearErrors
 !macroend
 
 !macro customInstall
