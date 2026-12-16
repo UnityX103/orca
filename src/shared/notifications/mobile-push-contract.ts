@@ -21,6 +21,8 @@ export type MobilePushFilter = {
   badge?: boolean
   /** The iOS app clears its icon badge on open, so live lease renewals need not resend unchanged counts. */
   clearBadgeOnOpen?: boolean
+  /** Exclude notifications mirrored from other remote hosts paired with this desktop (keeps local WSL). */
+  excludeRemoteHosts?: boolean
 }
 
 export const MOBILE_PUSH_TOKEN_DIGEST_MAX_CHARS = 128
@@ -66,7 +68,8 @@ function parseFilter(value: unknown): MobilePushFilter | null {
       typeof filter.onlyWhenAgentNeedsInput !== 'boolean') ||
     (filter.sound !== undefined && typeof filter.sound !== 'boolean') ||
     (filter.badge !== undefined && typeof filter.badge !== 'boolean') ||
-    (filter.clearBadgeOnOpen !== undefined && typeof filter.clearBadgeOnOpen !== 'boolean')
+    (filter.clearBadgeOnOpen !== undefined && typeof filter.clearBadgeOnOpen !== 'boolean') ||
+    (filter.excludeRemoteHosts !== undefined && typeof filter.excludeRemoteHosts !== 'boolean')
   ) {
     return null
   }
@@ -81,6 +84,9 @@ function parseFilter(value: unknown): MobilePushFilter | null {
     ...(typeof filter.badge === 'boolean' ? { badge: filter.badge } : {}),
     ...(typeof filter.clearBadgeOnOpen === 'boolean'
       ? { clearBadgeOnOpen: filter.clearBadgeOnOpen }
+      : {}),
+    ...(typeof filter.excludeRemoteHosts === 'boolean'
+      ? { excludeRemoteHosts: filter.excludeRemoteHosts }
       : {})
   }
 }

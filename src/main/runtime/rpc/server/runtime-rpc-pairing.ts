@@ -144,6 +144,10 @@ export class RuntimeRpcPairing extends RuntimeRpcNetworkExposure {
     this.mobileRelayPairingProviderInstaller = install
   }
 
+  isOwnWslRelayHost(environmentId: string): Promise<boolean> {
+    return this.mobileDesktopRelay?.runtimeHosts.owns(environmentId) ?? Promise.resolve(false)
+  }
+
   setMobileDesktopRelayHosts(hosts: MobileDesktopRelayHosts | null): void {
     this.mobileDesktopRelay?.dispose()
     this.mobileDesktopRelay = hosts

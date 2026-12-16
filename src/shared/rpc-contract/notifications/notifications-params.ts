@@ -41,7 +41,8 @@ export const NotificationPushFilterParams = lazyZodSchema(() =>
     onlyWhenAgentNeedsInput: z.boolean().optional(),
     sound: z.boolean().optional(),
     badge: z.boolean().optional(),
-    clearBadgeOnOpen: z.boolean().optional()
+    clearBadgeOnOpen: z.boolean().optional(),
+    excludeRemoteHosts: z.boolean().optional()
   })
 )
 

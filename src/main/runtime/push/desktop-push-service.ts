@@ -80,6 +80,7 @@ export class DesktopPushService {
       registry,
       deliveryMode: this.deliveryMode,
       coverage: options.coverage,
+      isOwnWslHost: (id) => this.runtimeRpc.isOwnWslRelayHost?.(id) ?? Promise.resolve(false),
       onRegistrationsDropped: () => this.badgeSync.noteRegistrationsChanged(),
       allowsDeviceEvent: createDeviceNotificationAllowance(
         (id) => this.registry.getEffectiveAccessPolicy(id),
@@ -193,10 +194,8 @@ export class DesktopPushService {
     const previous = this.registry.getDevice(input.deviceId)?.pushRegistration
     const result = await this.client.registerDevice(input)
     if (!result.ok) {
-      return {
-        registered: false,
-        reason: result.reason === 'unreachable' ? 'gateway_unreachable' : 'gateway_rejected'
-      }
+      const reason = result.reason === 'unreachable' ? 'gateway_unreachable' : 'gateway_rejected'
+      return { registered: false, reason }
     }
     const failure = storeDevicePushRegistration(this.registry, input, result.registrationId)
     if (failure) {
@@ -316,11 +315,10 @@ export class DesktopPushService {
       return true
     }
     const deleted = await this.client.deleteDevice(registrationId)
-    if (!deleted) {
-      return false
+    if (deleted) {
+      this.outbox.remove(reqId)
     }
-    this.outbox.remove(reqId)
-    return true
+    return deleted
   }
 
   private scheduleFlushRetry(): void {

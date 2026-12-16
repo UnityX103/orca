@@ -4,6 +4,10 @@ import { dismissPresentedPushNotification } from '../dismissal/push-tray-dismiss
 import { shouldSuppressNotificationWhileViewing } from '../delivery-policy/notification-viewing-policy'
 import { loadPushNotificationsEnabled } from '../../storage/preferences'
 import { loadHostCatalog } from '../../host-catalog/host-store'
+import {
+  isKnownHostLocalWslExecutionHost,
+  readHostExcludeRemoteHostsForNotifications
+} from '../../host-catalog/host-remote-hosts-preference'
 import { resolveHostIdForFingerprint } from '../payload-identity/push-host-fingerprint'
 import { readOrcaPushPayload, type OrcaPushPayload } from '../payload-identity/push-payload'
 import type { NotificationBehavior } from 'expo-notifications'
@@ -13,7 +17,10 @@ import {
   loadNotificationDeliveryPreferences,
   type NotificationDeliveryPreferences
 } from '../delivery-policy/notification-delivery-preferences'
-import { allowsMobilePushAlertKind } from '../../../../src/shared/notifications/mobile-push-alert'
+import {
+  allowsMobilePushAlertKind,
+  isRemoteNotificationExecutionHost
+} from '../../../../src/shared/notifications/mobile-push-alert'
 
 const RECENT_FOREGROUND_PUSH_CAP = 512
 const recentForegroundPushes = new Set<string>()
@@ -117,6 +124,14 @@ async function shouldSuppressForegroundPush(
   const hostId = await resolvePushHostId(payload)
   // Suppress removed-host pushes: stale gateway registrations cannot route a useful tap and the phone can no longer disable them per host.
   if (!hostId) {
+    return true
+  }
+  // An older host ignores filter.excludeRemoteHosts, so suppress mirrored remote-host pushes here too (preserving local WSL).
+  if (
+    isRemoteNotificationExecutionHost(payload.executionHost) &&
+    (await readHostExcludeRemoteHostsForNotifications(hostId)) &&
+    !isKnownHostLocalWslExecutionHost(hostId, payload.executionHost)
+  ) {
     return true
   }
   if (!(await loadPushNotificationsEnabled())) {

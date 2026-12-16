@@ -5,6 +5,10 @@ import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { waitForPushFallback } from './push-registration/push-fallback'
 import { getHostPushSupported, getHostPushSupportCompletion } from './push-registration'
 import { loadHostCatalog } from '../host-catalog/host-store'
+import {
+  isKnownHostLocalWslExecutionHost,
+  readHostExcludeRemoteHostsForNotifications
+} from '../host-catalog/host-remote-hosts-preference'
 import { deriveHostFingerprint } from './payload-identity/push-host-fingerprint'
 import { presentForegroundPush } from './foreground-delivery/android-foreground-push'
 import {
@@ -14,6 +18,7 @@ import {
 import { loadNotificationDeliveryPreferences } from './delivery-policy/notification-delivery-preferences'
 import {
   allowsMobilePushDelivery,
+  isRemoteNotificationExecutionHost,
   mobilePushAlertContent
 } from '../../../src/shared/notifications/mobile-push-alert'
 import { reserveNotificationCooldown } from '../../../src/shared/notifications/notification-burst-cooldown'
@@ -51,8 +56,21 @@ export function subscribeToDesktopNotifications(client: RpcClient, hostId: strin
     if (!(await prepareFallback())) {
       return
     }
-    const preferences = await loadNotificationDeliveryPreferences()
-    if (!allowsMobilePushDelivery(preferences, event)) {
+    const [preferences, excludeRemoteHosts] = await Promise.all([
+      loadNotificationDeliveryPreferences(),
+      readHostExcludeRemoteHostsForNotifications(hostId)
+    ])
+    const candidateHost = event.executionHost ?? event.workspaceExecutionHostId
+    const isRemoteHost =
+      isRemoteNotificationExecutionHost(event.executionHost, event.workspaceExecutionHostId) &&
+      !isKnownHostLocalWslExecutionHost(hostId, candidateHost)
+    if (
+      !allowsMobilePushDelivery(
+        { ...preferences, ...(excludeRemoteHosts ? { excludeRemoteHosts: true } : {}) },
+        event,
+        { isRemoteHost }
+      )
+    ) {
       return
     }
     const host = (await loadHostCatalog()).find((entry) => entry.id === hostId)

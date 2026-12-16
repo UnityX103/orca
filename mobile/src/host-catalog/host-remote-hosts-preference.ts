@@ -9,11 +9,12 @@ import type { MobileRelayHost } from '../../../src/shared/remote-runtime/relay/m
 import { hostExcludeRemoteHostsStorageKey } from '../mobile-web-shell/page-storage/page-storage-keys'
 import type { BridgeRpcClient } from '../mobile-web-shell/bridge/client-state/bridge-rpc-client-contract'
 import { useShellStorage } from '../platform/shell-storage/shell-storage'
-import { persistMirrored } from '../storage/mirrored-storage-keys'
+import { persistMirrored, readMirroredKeyOrStore } from '../storage/mirrored-storage-keys'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 
 const clientHostIds = new WeakMap<RpcClient, string>()
 const excludedByHost = new Map<string, boolean>()
+const localWslExecutionHostsByHost = new Map<string, ReadonlySet<string>>()
 const loadedHosts = new Set<string>()
 const revisionByHost = new Map<string, number>()
 const writeChainByHost = new Map<string, Promise<void>>()
@@ -63,6 +64,37 @@ export function isSshExecutionHost(hostId: ExecutionHostId | string | null | und
   return hostId != null && parseExecutionHostId(hostId)?.kind === 'ssh'
 }
 
+export function recordHostLocalWslExecutionHostIds(
+  hostId: string,
+  hosts: readonly Pick<MobileRelayHost, 'hostId' | 'wsl'>[] | null
+): void {
+  if (!hostId || !hosts) {
+    return
+  }
+  localWslExecutionHostsByHost.set(
+    hostId,
+    new Set(hosts.filter((host) => !isRelayedRemoteHost(host)).map((host) => host.hostId))
+  )
+}
+
+export function isKnownHostLocalWslExecutionHost(
+  hostId: string,
+  executionHost: string | null | undefined
+): boolean {
+  return Boolean(executionHost && localWslExecutionHostsByHost.get(hostId)?.has(executionHost))
+}
+
+export async function readHostExcludeRemoteHostsForNotifications(hostId: string): Promise<boolean> {
+  if (!hostId) {
+    return false
+  }
+  try {
+    return parseStoredFlag(await readMirroredKeyOrStore(hostExcludeRemoteHostsStorageKey(hostId)))
+  } catch {
+    return readHostExcludeRemoteHosts(hostId)
+  }
+}
+
 export function registerRpcClientHostId(client: RpcClient, hostId: string): void {
   clientHostIds.set(client, hostId)
 }
@@ -78,10 +110,9 @@ export function readHostExcludeRemoteHostsFromShellStorage(
   hostId: string | undefined,
   storage: Readonly<Record<string, string>> | null | undefined
 ): boolean {
-  if (!hostId || !storage) {
-    return false
-  }
-  return parseStoredFlag(storage[hostExcludeRemoteHostsStorageKey(hostId)])
+  return Boolean(
+    hostId && storage && parseStoredFlag(storage[hostExcludeRemoteHostsStorageKey(hostId)])
+  )
 }
 
 export function readHostExcludeRemoteHosts(hostId: string | undefined): boolean {
@@ -212,6 +243,7 @@ export async function forgetHostExcludeRemoteHosts(hostId: string): Promise<void
   const nextRevision = (revisionByHost.get(hostId) ?? 0) + 1
   revisionByHost.set(hostId, nextRevision)
   excludedByHost.delete(hostId)
+  localWslExecutionHostsByHost.delete(hostId)
   loadedHosts.delete(hostId)
   if (hadExcluded) {
     emit()
@@ -289,6 +321,7 @@ export function useExcludedRemoteHostIds(hostIds: readonly string[]): ReadonlySe
 
 export function resetHostExcludeRemoteHostsForTests(): void {
   excludedByHost.clear()
+  localWslExecutionHostsByHost.clear()
   loadedHosts.clear()
   revisionByHost.clear()
   writeChainByHost.clear()

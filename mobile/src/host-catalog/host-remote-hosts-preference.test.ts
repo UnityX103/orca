@@ -161,4 +161,24 @@ describe('host excludeRemoteHosts preference and relay feed filtering', () => {
       'runtime:win-1'
     ])
   })
+
+  it('tracks notification exclusion preference and local WSL hosts from relay snapshots', async () => {
+    const pref = await import('./host-remote-hosts-preference')
+    pref.resetHostExcludeRemoteHostsForTests()
+
+    expect(await pref.readHostExcludeRemoteHostsForNotifications('win-1')).toBe(false)
+    await pref.setHostExcludeRemoteHosts('win-1', true)
+    expect(await pref.readHostExcludeRemoteHostsForNotifications('win-1')).toBe(true)
+
+    pref.recordHostLocalWslExecutionHostIds('win-1', [
+      { hostId: 'runtime:wsl-ubuntu', wsl: { distro: 'Ubuntu' } },
+      { hostId: 'runtime:mac-1' }
+    ])
+    expect(pref.isKnownHostLocalWslExecutionHost('win-1', 'runtime:wsl-ubuntu')).toBe(true)
+    expect(pref.isKnownHostLocalWslExecutionHost('win-1', 'runtime:mac-1')).toBe(false)
+
+    await pref.forgetHostExcludeRemoteHosts('win-1')
+    expect(await pref.readHostExcludeRemoteHostsForNotifications('win-1')).toBe(false)
+    expect(pref.isKnownHostLocalWslExecutionHost('win-1', 'runtime:wsl-ubuntu')).toBe(false)
+  })
 })

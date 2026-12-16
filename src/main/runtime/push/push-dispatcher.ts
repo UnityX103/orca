@@ -3,6 +3,7 @@ import {
   allowsMobilePushDelivery,
   mobilePushAlertContent
 } from '../../../shared/notifications/mobile-push-alert'
+import { parseExecutionHostId } from '../../../shared/execution-host/execution-host'
 import type {
   MobileNotificationDispatchEvent,
   MobileNotificationEvent
@@ -49,6 +50,8 @@ type PushDispatcherOptions = {
   /** Test seam: lets a suite drive the single retry without real time. */
   scheduleRetry?: (run: () => void, delayMs: number) => void
   coverage?: ExecutionHostPushCoverage
+  /** Identifies this desktop's own local WSL hosts so excludeRemoteHosts preserves their pushes. */
+  isOwnWslHost?: (environmentId: string) => Promise<boolean>
   onRegistrationsDropped?: () => void
   /** Optional per-device visibility and notification filter evaluated before gateway delivery. */
   allowsDeviceEvent?: (deviceId: string, event: MobileNotificationDispatchEvent) => boolean
@@ -67,16 +70,10 @@ export class PushDispatcher {
   private readonly registry: PushDispatcherRegistry
   private readonly deliveryMode: MobilePushDeliveryMode
   private readonly scheduleRetry: (run: () => void, delayMs: number) => void
-  private readonly coverage: ExecutionHostPushCoverage | undefined
-  private readonly onRegistrationsDropped: (() => void) | undefined
-  private readonly allowsDeviceEvent:
-    | ((deviceId: string, event: MobileNotificationDispatchEvent) => boolean)
-    | undefined
+  private readonly options: PushDispatcherOptions
 
   constructor(options: PushDispatcherOptions) {
-    this.coverage = options.coverage
-    this.onRegistrationsDropped = options.onRegistrationsDropped
-    this.allowsDeviceEvent = options.allowsDeviceEvent
+    this.options = options
     this.client = options.client
     this.registry = options.registry
     this.deliveryMode = options.deliveryMode ?? 'full'
@@ -101,24 +98,58 @@ export class PushDispatcher {
     if (this.stopped || this.deliveryMode === 'disabled') {
       return
     }
-    const executionHost = event.type === 'notification' ? event.executionHost : undefined
-    const tokenDigests =
-      event.type === 'notification' && executionHost
-        ? livePushTargets(this.registry.listDevices(), Date.now()).flatMap(
-            ({ deviceId, registration }) =>
-              registration.tokenDigest &&
-              allowsMobilePushDelivery(registration.filter, event) &&
-              (this.allowsDeviceEvent?.(deviceId, event) ?? true)
-                ? [registration.tokenDigest]
-                : []
-          )
-        : []
-    if (!this.coverage || event.type !== 'notification' || !executionHost || !tokenDigests.length) {
-      this.send(event, NO_COVERAGE)
+    if (event.type !== 'notification') {
+      this.send(event, NO_COVERAGE, false)
+      return
+    }
+    const parsedHost = parseExecutionHostId(
+      event.executionHost ?? event.workspaceExecutionHostId ?? ''
+    )
+    if (!parsedHost || parsedHost.kind === 'local') {
+      this.dispatchNotification(event, false)
+      return
+    }
+    if (
+      parsedHost.kind === 'runtime' &&
+      this.options.isOwnWslHost &&
+      livePushTargets(this.registry.listDevices(), Date.now()).some(
+        ({ registration }) => registration.filter.excludeRemoteHosts
+      )
+    ) {
+      void this.options
+        .isOwnWslHost(parsedHost.environmentId)
+        .catch(() => false)
+        .then((ownsWsl) => {
+          if (!this.stopped) {
+            this.dispatchNotification(event, !ownsWsl)
+          }
+        })
+      return
+    }
+    this.dispatchNotification(event, true)
+  }
+
+  private dispatchNotification(
+    event: MobileNotificationDispatchEvent,
+    isRemoteHost: boolean
+  ): void {
+    const executionHost = event.executionHost
+    const tokenDigests = executionHost
+      ? livePushTargets(this.registry.listDevices(), Date.now()).flatMap(
+          ({ deviceId, registration }) =>
+            registration.tokenDigest &&
+            allowsMobilePushDelivery(registration.filter, event, { isRemoteHost }) &&
+            (this.options.allowsDeviceEvent?.(deviceId, event) ?? true)
+              ? [registration.tokenDigest]
+              : []
+        )
+      : []
+    if (!this.options.coverage || !executionHost || !tokenDigests.length) {
+      this.send(event, NO_COVERAGE, isRemoteHost)
       return
     }
     // A mirrored session's own host may already have pushed the phones it has; this copy is for the rest.
-    void this.coverage
+    void this.options.coverage
       .ask(executionHost, {
         // Phones past the cap are not asked about, so they keep this desktop's copy.
         tokenDigests: tokenDigests.slice(0, NOTIFICATION_PUSH_COVERAGE_MAX_DIGESTS),
@@ -130,7 +161,7 @@ export class PushDispatcher {
       })
       .then((covered) => {
         if (!this.stopped) {
-          this.send(event, covered)
+          this.send(event, covered, isRemoteHost)
         }
       })
   }
@@ -142,9 +173,13 @@ export class PushDispatcher {
       : []
   }
 
-  private send(event: MobileNotificationEvent, covered: ReadonlySet<string>): void {
+  private send(
+    event: MobileNotificationEvent,
+    covered: ReadonlySet<string>,
+    isRemoteHost: boolean
+  ): void {
     try {
-      const plan = this.planSend(event, covered)
+      const plan = this.planSend(event, covered, isRemoteHost)
       if (!plan) {
         return
       }
@@ -154,11 +189,8 @@ export class PushDispatcher {
         )
         for (let start = 0; start < targets.length; start += MAX_REGISTRATIONS_PER_SEND) {
           const batch = targets.slice(start, start + MAX_REGISTRATIONS_PER_SEND)
-          const queued = this.deliver(
-            batch,
-            { ...plan.notification, ...(!sound ? { sound: false } : {}) },
-            0
-          )
+          const payload = sound ? plan.notification : { ...plan.notification, sound: false }
+          const queued = this.deliver(batch, payload, 0)
           for (const { slot, registration } of batch) {
             if (slot) {
               this.slots.recordDelivery(
@@ -178,7 +210,8 @@ export class PushDispatcher {
 
   private planSend(
     event: MobileNotificationEvent,
-    covered: ReadonlySet<string>
+    covered: ReadonlySet<string>,
+    isRemoteHost: boolean
   ): { targets: PushTarget[]; notification: PushSendNotification } | null {
     if (event.type === 'dismiss') {
       const target = event.dismissedDelivery ?? event
@@ -211,8 +244,8 @@ export class PushDispatcher {
     const targets = livePushTargets(this.registry.listDevices(), Date.now()).flatMap((target) => {
       const { deviceId, registration } = target
       if (
-        !allowsMobilePushDelivery(registration.filter, event) ||
-        !(this.allowsDeviceEvent?.(deviceId, event) ?? true) ||
+        !allowsMobilePushDelivery(registration.filter, event, { isRemoteHost }) ||
+        !(this.options.allowsDeviceEvent?.(deviceId, event) ?? true) ||
         (registration.tokenDigest !== undefined && covered.has(registration.tokenDigest))
       ) {
         return []
@@ -269,7 +302,7 @@ export class PushDispatcher {
           }
         }
         if (dropDeadPushRegistrations(this.registry, targets, result.results)) {
-          this.onRegistrationsDropped?.()
+          this.options.onRegistrationsDropped?.()
         }
         return new Set(
           result.results.flatMap((entry) =>

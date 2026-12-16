@@ -1,3 +1,4 @@
+import { parseExecutionHostId } from '../execution-host/execution-host'
 import { sliceAtGraphemeCodeUnitLimit } from '../text/surrogate-safe-text-slice'
 import {
   MOBILE_PUSH_SOURCES,
@@ -13,8 +14,22 @@ type AlertEvent = {
   desktopAway?: boolean
   notificationSeq?: number
   notificationEpoch?: string
+  executionHost?: string
+  workspaceExecutionHostId?: string | null
   title?: string
   body?: string
+}
+
+export function isRemoteNotificationExecutionHost(
+  executionHost?: string | null,
+  workspaceExecutionHostId?: string | null
+): boolean {
+  const candidate = executionHost ?? workspaceExecutionHostId
+  if (!candidate) {
+    return false
+  }
+  const parsed = parseExecutionHostId(candidate)
+  return parsed !== null && (parsed.kind === 'runtime' || parsed.kind === 'ssh')
 }
 
 function clip(value: string, maxLength: number): string {
@@ -54,7 +69,19 @@ export function allowsMobilePushAlertKind(
   )
 }
 
-export function allowsMobilePushDelivery(filter: MobilePushFilter, event: AlertEvent): boolean {
+export function allowsMobilePushDelivery(
+  filter: MobilePushFilter,
+  event: AlertEvent,
+  options?: { isRemoteHost?: boolean }
+): boolean {
+  if (filter.excludeRemoteHosts) {
+    const isRemoteHost =
+      options?.isRemoteHost ??
+      isRemoteNotificationExecutionHost(event.executionHost, event.workspaceExecutionHostId)
+    if (isRemoteHost) {
+      return false
+    }
+  }
   return (
     event.type === 'notification' &&
     event.desktopAllowed !== false &&

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MobilePushRegistration } from '../../../shared/notifications/mobile-push-contract'
 import { PushDispatcher } from './push-dispatcher'
 import type { PushGatewayClient, PushSendNotification } from './push-gateway-client'
+import { parseMobilePushRegistration } from '../../../shared/notifications/mobile-push-contract'
 
 describe('PushDispatcher', () => {
   const NOW = Date.UTC(2026, 0, 1)
@@ -217,6 +218,126 @@ describe('PushDispatcher', () => {
         agentState: null,
         body: 'New notification. Open Orca to view.'
       }
+    ])
+  })
+
+  it('drops remote-host pushes when excludeRemoteHosts is enabled while preserving local and own-WSL alerts', async () => {
+    expect(
+      parseMobilePushRegistration({
+        registrationId: 'reg-1',
+        filter: { excludeRemoteHosts: true },
+        expiresAt: NOW + 60_000
+      })?.filter
+    ).toEqual({ excludeRemoteHosts: true })
+    expect(
+      parseMobilePushRegistration({
+        registrationId: 'reg-1',
+        filter: { excludeRemoteHosts: 'yes' },
+        expiresAt: NOW + 60_000
+      })
+    ).toBeUndefined()
+
+    const deliveries: { registrationIds: readonly string[]; notification: PushSendNotification }[] =
+      []
+    const coverageAsked: { executionHost: string; tokenDigests: readonly string[] }[] = []
+    const client: Pick<PushGatewayClient, 'send'> = {
+      send: async ({ registrationIds, notification }) => {
+        deliveries.push({ registrationIds, notification })
+        return {
+          ok: true,
+          results: registrationIds.map((registrationId) => ({ registrationId, status: 'queued' }))
+        }
+      }
+    }
+    const devices = [
+      {
+        deviceId: 'phone-excluded',
+        pushRegistration: {
+          registrationId: 'reg-excluded',
+          tokenDigest: 'digest-excluded',
+          filter: { onlyWhenDesktopAway: false, excludeRemoteHosts: true },
+          expiresAt: NOW + 60_000
+        }
+      },
+      {
+        deviceId: 'phone-all',
+        pushRegistration: {
+          registrationId: 'reg-all',
+          tokenDigest: 'digest-all',
+          filter: { onlyWhenDesktopAway: false },
+          expiresAt: NOW + 60_000
+        }
+      }
+    ]
+    const dispatcher = new PushDispatcher({
+      client,
+      registry: { listDevices: () => devices, setPushRegistration: () => true },
+      isOwnWslHost: async (environmentId) => environmentId === 'wsl-ubuntu',
+      coverage: {
+        ask: async (executionHost, request) => {
+          coverageAsked.push({ executionHost, tokenDigests: [...request.tokenDigests] })
+          return new Set()
+        }
+      }
+    })
+    dispatcher.start()
+
+    // 1. Local event reaches both phones.
+    dispatcher.enqueue({
+      type: 'notification',
+      source: 'agent-task-complete',
+      title: 'Local',
+      body: 'Local done',
+      workspaceExecutionHostId: 'local',
+      desktopAway: true,
+      notificationSeq: 1,
+      notificationEpoch: 'epoch'
+    })
+    // 2. Own local WSL event reaches both phones.
+    dispatcher.enqueue({
+      type: 'notification',
+      source: 'agent-task-complete',
+      title: 'WSL',
+      body: 'WSL done',
+      executionHost: 'runtime:wsl-ubuntu',
+      workspaceExecutionHostId: 'runtime:wsl-ubuntu',
+      desktopAway: true,
+      notificationSeq: 2,
+      notificationEpoch: 'epoch'
+    })
+    // 3. Mirrored remote paired server event skips phone-excluded and its coverage check.
+    dispatcher.enqueue({
+      type: 'notification',
+      source: 'agent-task-complete',
+      title: 'Mac',
+      body: 'Mac done',
+      executionHost: 'runtime:mac-1',
+      workspaceExecutionHostId: 'runtime:mac-1',
+      desktopAway: true,
+      notificationSeq: 3,
+      notificationEpoch: 'epoch'
+    })
+    // 4. SSH remote workspace event skips phone-excluded.
+    dispatcher.enqueue({
+      type: 'notification',
+      source: 'agent-task-complete',
+      title: 'SSH',
+      body: 'SSH done',
+      workspaceExecutionHostId: 'ssh:box-1',
+      desktopAway: true,
+      notificationSeq: 4,
+      notificationEpoch: 'epoch'
+    })
+
+    await vi.waitFor(() => expect(deliveries).toHaveLength(4))
+    const byTitle = new Map(deliveries.map((d) => [d.notification.title, d.registrationIds]))
+    expect(byTitle.get('Local')).toEqual(['reg-excluded', 'reg-all'])
+    expect(byTitle.get('WSL')).toEqual(['reg-excluded', 'reg-all'])
+    expect(byTitle.get('Mac')).toEqual(['reg-all'])
+    expect(byTitle.get('SSH')).toEqual(['reg-all'])
+    expect(coverageAsked).toEqual([
+      { executionHost: 'runtime:wsl-ubuntu', tokenDigests: ['digest-excluded', 'digest-all'] },
+      { executionHost: 'runtime:mac-1', tokenDigests: ['digest-all'] }
     ])
   })
 })

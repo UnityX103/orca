@@ -32,6 +32,9 @@ import {
   type MobilePushToken
 } from './push-registration/push-token'
 import { clearAppIconBadge } from './push-registration/app-icon-badge'
+import { readHostExcludeRemoteHostsForNotifications } from '../host-catalog/host-remote-hosts-preference'
+import { hostExcludeRemoteHostsStorageKey } from '../mobile-web-shell/page-storage/page-storage-keys'
+import { subscribeMirroredKey } from '../storage/mirrored-storage-keys'
 
 const REQUEST_TIMEOUT_MS = 5_000
 const REMOVAL_TIMEOUT_MS = 2_000
@@ -108,6 +111,13 @@ async function currentToken(): Promise<MobilePushToken | null> {
   return tokenPromise
 }
 
+function clearHostRecord(hostId: string): Promise<void> {
+  return mutateRecords((current) => {
+    current.pending.delete(hostId)
+    current.registered.delete(hostId)
+  })
+}
+
 async function reconcileHost(hostId: string): Promise<void> {
   const state = hostsById.get(hostId)
   const client = state?.connection.client
@@ -122,10 +132,7 @@ async function reconcileHost(hostId: string): Promise<void> {
     if (state.supported === false || !(await sendUnregister(client, REQUEST_TIMEOUT_MS))) {
       return
     }
-    await mutateRecords((current) => {
-      current.pending.delete(hostId)
-      current.registered.delete(hostId)
-    })
+    await clearHostRecord(hostId)
     // A preference change can invalidate a register without disabling push.
     if (!(await loadPushNotificationsEnabled())) {
       return
@@ -151,10 +158,7 @@ async function reconcileHost(hostId: string): Promise<void> {
   if (!(await loadPushNotificationsEnabled())) {
     // Saved consent recovers a disable even if its pending-record write failed.
     if (await sendUnregister(client, REQUEST_TIMEOUT_MS)) {
-      await mutateRecords((current) => {
-        current.pending.delete(hostId)
-        current.registered.delete(hostId)
-      })
+      await clearHostRecord(hostId)
     }
     return
   }
@@ -168,7 +172,14 @@ async function reconcileHost(hostId: string): Promise<void> {
       timer = setTimeout(() => resolve(null), TOKEN_TIMEOUT_MS)
     })
   ]).finally(() => clearTimeout(timer))
-  const filter = notificationPreferencesFilter(await loadNotificationDeliveryPreferences())
+  const [deliveryPreferences, excludeRemoteHosts] = await Promise.all([
+    loadNotificationDeliveryPreferences(),
+    readHostExcludeRemoteHostsForNotifications(hostId)
+  ])
+  const filter = {
+    ...notificationPreferencesFilter(deliveryPreferences),
+    ...(excludeRemoteHosts ? { excludeRemoteHosts: true } : {})
+  }
   if (
     !token ||
     !isCurrent() ||
@@ -203,6 +214,12 @@ async function reconcileAllHosts(): Promise<void> {
   await Promise.all([...hostsById.keys()].map((hostId) => enqueueReconcile(hostId)))
 }
 
+function resetProbe(target: HostPushState): void {
+  target.capabilityProbeStop?.()
+  target.capabilityProbeStop = null
+  target.supported = null
+}
+
 // Keep tracked host intent across disconnects; this disposer detaches only its current connected client.
 export function attachPushRegistration(
   hostId: string,
@@ -210,29 +227,29 @@ export function attachPushRegistration(
 ): () => void {
   const state = hostState(hostId)
   if (state.connection.client !== client) {
-    state.capabilityProbeStop?.()
-    state.capabilityProbeStop = null
+    resetProbe(state)
     state.connection.support?.retire()
     state.connection.support = createHostPushSupportCompletion()
     state.connection.client = client
-    state.supported = null
   }
   void enqueueReconcile(hostId)
+  const stopExclude = subscribeMirroredKey(hostExcludeRemoteHostsStorageKey(hostId), () => {
+    consentGeneration++
+    void enqueueReconcile(hostId)
+  })
   const connection = state.connection
   return () => {
-    if (connection.client === client) {
-      connection.support?.retire()
-      connection.support = null
-      connection.client = null
-      state.capabilityProbeStop?.()
-      state.capabilityProbeStop = null
-      state.supported = null
-      const current = hostsById.get(hostId)
-      if (current && current !== state) {
-        current.capabilityProbeStop?.()
-        current.capabilityProbeStop = null
-        current.supported = null
-      }
+    stopExclude()
+    if (connection.client !== client) {
+      return
+    }
+    connection.support?.retire()
+    connection.support = null
+    connection.client = null
+    resetProbe(state)
+    const current = hostsById.get(hostId)
+    if (current && current !== state) {
+      resetProbe(current)
     }
   }
 }
@@ -278,10 +295,7 @@ export async function unregisterPushForRemovedHost(hostId: string): Promise<() =
   if (state?.connection.client && state.supported !== false) {
     await sendUnregister(state.connection.client, REMOVAL_TIMEOUT_MS)
   }
-  await mutateRecords((current) => {
-    current.registered.delete(hostId)
-    current.pending.delete(hostId)
-  }).catch(() => {})
+  await clearHostRecord(hostId).catch(() => {})
   return () => {
     if (state && !hostsById.has(hostId)) {
       // Preserve disconnect ownership without reviving stale registration work.
@@ -295,17 +309,10 @@ export async function unregisterPushForRemovedHost(hostId: string): Promise<() =
 // Provider token rollover invalidates delivery, so refresh every connected host immediately.
 export function startPushTokenSync(): () => void {
   // Opening or returning to the app resets the iOS icon badge so handled or stale counts clear.
-  let stopAppState: (() => void) | undefined
+  const clearIfActive = (s: string | null | undefined) => s === 'active' && clearAppIconBadge()
+  const sub = Platform.OS === 'ios' ? AppState.addEventListener('change', clearIfActive) : null
   if (Platform.OS === 'ios') {
-    if (AppState.currentState === 'active') {
-      clearAppIconBadge()
-    }
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        clearAppIconBadge()
-      }
-    })
-    stopAppState = () => sub.remove()
+    clearIfActive(AppState.currentState)
   }
   // Also covers a badge an app version without this clear left behind.
   void readRecords()
@@ -317,7 +324,7 @@ export function startPushTokenSync(): () => void {
     void reconcileAllHosts()
   })
   return () => {
-    stopAppState?.()
+    sub?.remove()
     stopLease()
     stopToken()
   }

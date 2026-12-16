@@ -16,6 +16,8 @@ import {
   ensureClientExcludeRemoteHostsLoaded,
   isRelayedRemoteHost,
   readClientExcludeRemoteHosts,
+  readRpcClientHostId,
+  recordHostLocalWslExecutionHostIds,
   subscribeClientExcludeRemoteHosts
 } from '../../host-catalog/host-remote-hosts-preference'
 
@@ -100,22 +102,23 @@ function createFeed(client: RpcClient): RelayHostsFeed {
     }
   }
 
+  const applyExclude = (nextExclude: boolean, notify: boolean): void => {
+    if (nextExclude === excludeRemoteHosts) {
+      return
+    }
+    excludeRemoteHosts = nextExclude
+    listed = filterListed(snapshot, direct, excludeRemoteHosts)
+    if (notify) {
+      notifyAll()
+    }
+  }
+
   const syncExcludeSubscription = (): void => {
     const active = listeners.size > 0 || observers.size > 0
     if (active && !stopExcludeUpdates) {
-      const currentExclude = readClientExcludeRemoteHosts(client)
-      if (currentExclude !== excludeRemoteHosts) {
-        excludeRemoteHosts = currentExclude
-        listed = filterListed(snapshot, direct, excludeRemoteHosts)
-      }
+      applyExclude(readClientExcludeRemoteHosts(client), false)
       stopExcludeUpdates = subscribeClientExcludeRemoteHosts(client, () => {
-        const nextExclude = readClientExcludeRemoteHosts(client)
-        if (nextExclude === excludeRemoteHosts) {
-          return
-        }
-        excludeRemoteHosts = nextExclude
-        listed = filterListed(snapshot, direct, excludeRemoteHosts)
-        notifyAll()
+        applyExclude(readClientExcludeRemoteHosts(client), true)
       })
     } else if (!active && stopExcludeUpdates) {
       stopExcludeUpdates()
@@ -143,6 +146,7 @@ function createFeed(client: RpcClient): RelayHostsFeed {
       }
     }
     lastRead = next ?? lastRead
+    recordHostLocalWslExecutionHostIds(readRpcClientHostId(client) ?? '', next)
     snapshot = next
     direct = nextDirect
     excludeRemoteHosts = nextExclude
@@ -202,11 +206,7 @@ function createFeed(client: RpcClient): RelayHostsFeed {
   const read = (): Promise<readonly MobileRelayHost[] | null> => {
     if (inFlight === null && (current() || fresh())) {
       return ensureClientExcludeRemoteHostsLoaded(client).then((nextExclude) => {
-        if (nextExclude !== excludeRemoteHosts) {
-          excludeRemoteHosts = nextExclude
-          listed = filterListed(snapshot, direct, excludeRemoteHosts)
-          notifyAll()
-        }
+        applyExclude(nextExclude, true)
         return listed
       })
     }
