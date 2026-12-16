@@ -3209,6 +3209,7 @@
     },
     "nativeChatAttachActions": {
       "photos": "Photos",
+      "videos": "Videos",
       "files": "Files",
       "workspaceFile": "Workspace file",
       "skills": "Skills",

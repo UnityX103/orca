@@ -14,7 +14,6 @@ import {
 } from '../../../../shared/agent-session/failures/agent-session-failure-words'
 import { TUI_AGENT_DISPLAY_NAMES } from '../../../../shared/agent-launch/catalog/tui-agent-display-names'
 import {
-  AGENT_SESSION_ATTACHMENT_MAX_BYTES,
   AGENT_SESSION_MESSAGE_IMAGE_MAX_COUNT,
   AGENT_SESSION_MESSAGE_IMAGE_MAX_TOTAL_BYTES
 } from '../../../../shared/agent-session/agent-session-attachments'
@@ -67,7 +66,7 @@ type ImageBudget = {
 
 export async function readClaudeImage(
   path: string,
-  maxBytes = AGENT_SESSION_ATTACHMENT_MAX_BYTES,
+  maxBytes = AGENT_SESSION_MESSAGE_IMAGE_MAX_TOTAL_BYTES,
   openImpl: typeof open = open
 ): Promise<Buffer> {
   const file = await openImpl(path, 'r')

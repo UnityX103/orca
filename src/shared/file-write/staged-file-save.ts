@@ -25,10 +25,10 @@ export const STAGED_FILE_UPLOAD_METHODS = {
 export const STAGED_FILE_SAVE_CHUNK_BYTES = 384 * 1024
 
 export const STAGED_FILE_SAVE_LIMITS = {
-  // The largest file the editor opens from a remote host (PAGED_REMOTE_FILE_MAX_BYTES); uploads share it.
-  maxBytesPerSave: 50 * 1024 * 1024,
+  // Match AGENT_SESSION_ATTACHMENT_MAX_BYTES so workspace uploads and chat files share a 200 MB ceiling.
+  maxBytesPerSave: 200 * 1024 * 1024,
   maxSavesPerConnection: 2,
-  maxBytesPerConnection: 100 * 1024 * 1024,
+  maxBytesPerConnection: 400 * 1024 * 1024,
   maxSavesPerHost: 8,
   // A save no chunk has touched for this long is dropped with its temp.
   idleMs: 2 * 60 * 1000

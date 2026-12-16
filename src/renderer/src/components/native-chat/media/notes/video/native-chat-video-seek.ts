@@ -65,6 +65,26 @@ export function nativeChatVideoKeyTarget({
   return to === undefined ? null : Math.min(duration, Math.max(0, to))
 }
 
+/** Seeks `player` by a keyboard shortcut step when `canMove()` allows it; true if the key mapped. */
+export function seekNativeChatVideoByKey(args: {
+  key: string
+  shift: boolean
+  videoTime: number | undefined
+  shownTime: number
+  duration: number
+  canMove: () => boolean
+  seek: (to: number) => void
+}): boolean {
+  const to = nativeChatVideoKeyTarget(args)
+  if (to === null) {
+    return false
+  }
+  if (args.canMove()) {
+    args.seek(to)
+  }
+  return true
+}
+
 /** Where a tick sits: on the thumb's centre at that time. */
 export function nativeChatVideoTickLeft(at: number, duration: number): string {
   const fraction = Math.min(1, Math.max(0, at / duration))

@@ -8,14 +8,16 @@ import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { mobileNativeChatAttachActions } from '../../composer/attachments/mobile-native-chat-attach-actions'
 
-/** The answer box's paperclip: Photos or Files, as the composer's + offers them. */
+/** The answer box's paperclip: Photos, Videos or Files, as the composer's + offers them. */
 export function MobileNativeChatAskAttachButton({
   onPhotos,
+  onVideos,
   onFiles,
   uploading,
   disabled
 }: {
   onPhotos: () => void
+  onVideos?: () => void
   onFiles: () => void
   uploading: boolean
   disabled: boolean
@@ -47,7 +49,7 @@ export function MobileNativeChatAskAttachButton({
       </Pressable>
       <ActionSheetModal
         visible={open}
-        actions={mobileNativeChatAttachActions({ onPhotos, onFiles, t })}
+        actions={mobileNativeChatAttachActions({ onPhotos, onVideos, onFiles, t })}
         onClose={() => setOpen(false)}
       />
     </>

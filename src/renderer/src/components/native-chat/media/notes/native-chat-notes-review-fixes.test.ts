@@ -150,3 +150,68 @@ it('stepping to another image keeps the opener, and closing returns focus to it'
   expect(document.activeElement).toBe(opener)
   opener.remove()
 })
+
+it('video preview seeks with left/right arrows without focusing the slider, and ignores arrows while typing', () => {
+  const seeks: [string, boolean][] = []
+  const preventDefault = (): void => {}
+  const button = document.createElement('button')
+  const textarea = document.createElement('textarea')
+  const press = (target: EventTarget, key: string, shiftKey = false): void =>
+    handleNativeChatMediaDialogKey(
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the handler reads only these fields of the key event.
+      {
+        key,
+        shiftKey,
+        altKey: false,
+        metaKey: false,
+        ctrlKey: false,
+        defaultPrevented: false,
+        target,
+        preventDefault
+      } as unknown as React.KeyboardEvent<HTMLDivElement>,
+      {
+        editor: { undo: () => false, redo: () => false },
+        annotating: false,
+        canAnnotate: true,
+        step: null,
+        startAnnotating: () => {},
+        finishAnnotating: () => {},
+        togglePanel: () => {},
+        seekByKey: (arrow, shift) => {
+          seeks.push([arrow, shift])
+          return true
+        }
+      }
+    )
+
+  press(button, 'ArrowRight')
+  press(button, 'ArrowLeft', true)
+  press(textarea, 'ArrowRight')
+  expect(seeks).toEqual([
+    ['ArrowRight', false],
+    ['ArrowLeft', true]
+  ])
+
+  const viewport = document.createElement('div')
+  const panZoom = {
+    zoomBy: () => {},
+    fit: () => {},
+    isFitted: false,
+    canZoomIn: true,
+    canZoomOut: true
+  }
+  const consumed = handleNativeChatMediaViewportKey(
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the handler reads only these fields of the key event.
+    {
+      key: 'ArrowRight',
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      target: viewport,
+      currentTarget: viewport
+    } as unknown as React.KeyboardEvent<HTMLDivElement>,
+    { panZoom, annotating: false, onPlace: () => {}, isVideo: true }
+  )
+  expect(consumed).toBe(false)
+})

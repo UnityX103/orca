@@ -57,6 +57,21 @@ export const TERMINAL_LIFECYCLE_METHODS = [
       const activate = pairedViewer ? false : params.activate === true
       const presentation =
         pairedViewer && params.presentation === 'focused' ? 'background' : params.presentation
+      const startup = {
+        command: params.command,
+        terminalImageViewerSupported: terminalImageViewerSupported(context),
+        ...(params.shell ? { shellOverride: params.shell } : {}),
+        startupCommandDelivery: params.startupCommandDelivery,
+        env: params.env,
+        envToDelete: params.envToDelete,
+        ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
+        ...(params.resumeProviderSession
+          ? { resumeProviderSession: params.resumeProviderSession }
+          : {}),
+        ...(params.launchToken ? { launchToken: params.launchToken } : {}),
+        ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
+        ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {})
+      }
       // The window's own new tab, which main starts; refused as a pane-named split is.
       if (params.windowTab) {
         // Only transport-proven local IPC owns these host tabs; paired viewers create tabs on their own hosts.
@@ -75,8 +90,9 @@ export const TERMINAL_LIFECYCLE_METHODS = [
               worktree.slice('id:'.length),
               { tabId, leafId },
               {
-                ...windowTabStartOptions(params),
-                terminalImageViewerSupported: terminalImageViewerSupported(context)
+                ...startup,
+                ...(params.cwd ? { cwd: params.cwd } : {}),
+                ...windowTabStartOptions(params)
               }
             )
           )
@@ -94,20 +110,8 @@ export const TERMINAL_LIFECYCLE_METHODS = [
             runtime.createTerminal(canonicalWorktreeSelector, {
               // A CLI command (typed or an agent's) or a window's create is the user's act.
               wslUserAct: true,
-              command: params.command,
-              terminalImageViewerSupported: terminalImageViewerSupported(context),
-              ...(params.shell ? { shellOverride: params.shell } : {}),
-              startupCommandDelivery: params.startupCommandDelivery,
-              env: params.env,
-              envToDelete: params.envToDelete,
-              ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
-              ...(params.resumeProviderSession
-                ? { resumeProviderSession: params.resumeProviderSession }
-                : {}),
+              ...startup,
               ...(params.resumeOrigin ? { resumeOrigin: params.resumeOrigin } : {}),
-              ...(params.launchToken ? { launchToken: params.launchToken } : {}),
-              ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
-              ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {}),
               ...(params.terminalKittyKeyboardProtocol === true
                 ? { terminalKittyKeyboardProtocol: true }
                 : {}),

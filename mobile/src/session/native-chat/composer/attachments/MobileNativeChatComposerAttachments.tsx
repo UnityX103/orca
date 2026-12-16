@@ -12,7 +12,7 @@ import {
   Text,
   View
 } from 'react-native'
-import { FileText, Image as ImageIcon, X } from 'lucide-react-native'
+import { FileText, Film, Image as ImageIcon, X } from 'lucide-react-native'
 import { concentricRadius, radii, spacing, pressedStyle } from '../../../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../../../theme/themed-styles'
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
@@ -25,6 +25,14 @@ import { useContext, useState } from 'react'
 import { MobileImageViewer } from '../../../../files/media/presentation/MobileImageViewer'
 import { MobileImageViewerActions } from '../../visual/MobileImageViewerActions'
 import { chatTextAttachmentName } from '../../../../../../src/shared/native-chat/attachments/native-chat-text-attachment-references'
+import { playableMobileFileMediaMime } from '../../../../files/media/mobile-file-media'
+
+function isVideoAttachmentFile(file: Pick<PendingNativeChatFile, 'name' | 'mime'>): boolean {
+  return (
+    file.mime.trim().toLowerCase().startsWith('video/') ||
+    (playableMobileFileMediaMime(file.name)?.startsWith('video/') ?? false)
+  )
+}
 
 const THUMB_SIZE = 58
 // Items sit 12pt in from the composer box's edge (box padding plus strip padding).
@@ -183,7 +191,11 @@ export function MobileNativeChatComposerAttachments({
         {files.map((file) => (
           <View key={file.id} style={styles.fileCard}>
             <View style={styles.fileIcon}>
-              <FileText size={17} color={colors.textSecondary} strokeWidth={2} />
+              {isVideoAttachmentFile(file) ? (
+                <Film size={17} color={colors.textSecondary} strokeWidth={2} />
+              ) : (
+                <FileText size={17} color={colors.textSecondary} strokeWidth={2} />
+              )}
             </View>
             <Pressable
               style={styles.fileText}

@@ -1,12 +1,21 @@
 import * as z from 'zod'
 import {
+  AGENT_SESSION_ATTACHMENT_CHUNK_BYTES,
   agentSessionAttachmentAppends,
   agentSessionAttachmentUploadDestination,
   base64DecodedByteLength,
   type AgentSessionAttachmentUploadCommitResult
 } from '../../../../src/shared/agent-session/agent-session-attachments'
+import { BRIDGE_MEDIA_READ_MAX_BYTES } from '../../mobile-web-shell/bridge/native-capabilities/bridge-media-verbs'
+import type { StagedMobileFile } from '../../platform/media-picking/media-picker-contract'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
+
+// One shell read matches one host append chunk, so base64 streams without re-encoding or buffering whole files.
+const STAGED_ATTACHMENT_CHUNK_BYTES = Math.min(
+  BRIDGE_MEDIA_READ_MAX_BYTES,
+  AGENT_SESSION_ATTACHMENT_CHUNK_BYTES
+)
 
 const uploadSlotSchema = z.looseObject({ uploadId: z.string() })
 const storedAttachmentSchema = z.looseObject({
@@ -74,6 +83,54 @@ export async function uploadMobileAgentSessionAttachment(
       attachmentUploadAppend.interpret(
         await attachmentUploadAppend.request(client, { uploadId, ...chunk })
       )
+    }
+    return attachmentUploadCommit.interpret(
+      await attachmentUploadCommit.request(client, { uploadId })
+    )
+  } catch (error) {
+    await attachmentUploadAbort.request(client, { uploadId }).catch(() => {})
+    throw error
+  }
+}
+
+/** Streams a staged file or video to the host attachment store one chunk at a time. */
+export async function uploadStagedMobileAgentSessionAttachment(
+  client: MobileAgentSessionAttachmentRpcSender,
+  args: { sessionId: string; file: StagedMobileFile }
+): Promise<AgentSessionAttachmentUploadCommitResult> {
+  const { file } = args
+  const { uploadId } = attachmentUploadStart.interpret(
+    await attachmentUploadStart.request(client, {
+      ...agentSessionAttachmentUploadDestination(args.sessionId),
+      name: file.name,
+      byteLength: file.byteLength
+    })
+  )
+  try {
+    let offset = 0
+    for (;;) {
+      const length = Math.max(1, Math.min(STAGED_ATTACHMENT_CHUNK_BYTES, file.byteLength - offset))
+      const chunk = await file.read(offset, length)
+      const bytes = base64DecodedByteLength(chunk.base64)
+      if (bytes > 0 || (offset === 0 && chunk.eof)) {
+        attachmentUploadAppend.interpret(
+          await attachmentUploadAppend.request(client, {
+            uploadId,
+            offset,
+            contentBase64: chunk.base64
+          })
+        )
+        offset += bytes
+      }
+      if (chunk.eof) {
+        break
+      }
+      if (bytes === 0) {
+        throw new Error('The phone stopped reading the file before it ended')
+      }
+    }
+    if (offset !== file.byteLength) {
+      throw new Error('The file changed on the phone while it was uploading')
     }
     return attachmentUploadCommit.interpret(
       await attachmentUploadCommit.request(client, { uploadId })

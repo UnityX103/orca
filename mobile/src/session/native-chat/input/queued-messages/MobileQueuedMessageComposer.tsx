@@ -128,6 +128,7 @@ export function MobileQueuedMessageComposer({
             ? {
                 ...context.structured,
                 files: files.files,
+                onAttachVideos: () => void files.attachVideos(),
                 onAttachFiles: () => void files.attachFiles(),
                 onAttachPastedText: context.structured.onAttachPastedText
                   ? (files.attachPastedText ?? undefined)

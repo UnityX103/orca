@@ -1,8 +1,9 @@
-import { CLIPBOARD_IMAGE_MAX_SOURCE_BYTES } from '../../../../src/shared/clipboard/clipboard-image'
+import { AGENT_SESSION_ATTACHMENT_MAX_BYTES } from '../../../../src/shared/agent-session/agent-session-attachments'
 
 // Keep contracts/errors free of Expo imports so a page-side instanceof cannot pull native picker code into the bundle.
 
 export type MobileImageSource = 'library' | 'files'
+export type MobileFileSource = 'files' | 'videos'
 
 export type PickedMobileImage = {
   // Raw base64 (no data: prefix); fed straight into the existing upload pipeline.
@@ -28,6 +29,7 @@ export type PickedMobileFile = {
 /** A picked file left in the shell's cache and read a chunk at a time, so no whole copy sits in page memory. */
 export type StagedMobileFile = {
   readonly name: string
+  readonly mime: string
   readonly byteLength: number
   /** Raw base64 of up to `length` bytes from `offset`; `eof` once the file ends. */
   readonly read: (offset: number, length: number) => Promise<{ base64: string; eof: boolean }>
@@ -45,8 +47,8 @@ export class MobilePickedFileGoneError extends Error {
   }
 }
 
-// Match the shell’s staging ceiling so native/page callers refuse the same file sizes.
-export const MOBILE_PICKED_FILE_MAX_BYTES = CLIPBOARD_IMAGE_MAX_SOURCE_BYTES
+// Match the shell’s file/video staging ceiling (200 MB) and host chat attachment cap.
+export const MOBILE_PICKED_FILE_MAX_BYTES = AGENT_SESSION_ATTACHMENT_MAX_BYTES
 
 export class MobileFileTooLargeError extends Error {
   readonly fileName: string | null
@@ -80,6 +82,6 @@ export type MediaPicker = {
   pickImage: (source: MobileImageSource) => Promise<PickedMobileImage | null>
   pickImages: (source: MobileImageSource) => AsyncIterable<PickedMobileImage>
   pickFiles: () => AsyncIterable<PickedMobileFile>
-  /** Absent where the shell can't keep picked files for chunked reads (native screens, older shells). */
-  pickStagedFiles?: () => Promise<readonly StagedMobileFile[]>
+  /** Absent where the shell can't keep picked files for chunked reads (older shells). */
+  pickStagedFiles?: (source?: MobileFileSource) => Promise<readonly StagedMobileFile[]>
 }

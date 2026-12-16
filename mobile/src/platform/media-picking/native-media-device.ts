@@ -36,12 +36,11 @@ export function discardUnreturnedMediaFile(file: FsFile): void {
   }
 }
 
-// Use bytesSync(): Expo copy/open/stream paths require javaFile and reject content: URIs. The caller must weigh first because this read holds the whole file in memory.
-export function copyPickedMediaIntoCache(uri: string): string {
+// Stream-copy content: URIs on native IO threads so 200 MB files/videos never buffer whole in memory.
+export async function copyPickedMediaIntoCache(uri: string): Promise<string> {
   const destination = stagedMediaFile('bin')
-  destination.create({ overwrite: true })
   try {
-    destination.writeSync(new FsFile(uri).bytesSync())
+    await new FsFile(uri).copy(destination, { overwrite: true })
   } catch (error) {
     // Remove the failed destination because callers never receive its URI.
     discardUnreturnedMediaFile(destination)
@@ -68,6 +67,14 @@ export function nativeMediaDeviceDeps(
         allowsMultipleSelection: multiple,
         ...(multiple ? { selectionLimit: limit, orderedSelection: true } : {}),
         ...agentReadableLibraryImageOptions()
+      }),
+    launchVideos: ({ multiple, limit }) =>
+      ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        base64: false,
+        allowsMultipleSelection: multiple,
+        ...(multiple ? { selectionLimit: limit, orderedSelection: true } : {}),
+        videoExportPreset: ImagePicker.VideoExportPreset.Passthrough
       }),
     // DocumentPicker has no selection cap; enforce remaining room again before staging and minting.
     launchFiles: ({ multiple }) =>

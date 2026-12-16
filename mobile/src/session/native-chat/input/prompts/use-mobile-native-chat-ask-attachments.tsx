@@ -107,6 +107,10 @@ export function useMobileNativeChatAskAttachments(
     setNotice(null)
     void photos.attach()
   }
+  const attachVideos = (): void => {
+    setNotice(null)
+    void files.attachVideos()
+  }
   const attachFiles = (): void => {
     setNotice(null)
     void files.attachFiles()
@@ -120,6 +124,7 @@ export function useMobileNativeChatAskAttachments(
     button: (disabled: boolean) => (
       <MobileNativeChatAskAttachButton
         onPhotos={attachPhotos}
+        onVideos={attachVideos}
         onFiles={attachFiles}
         uploading={uploading}
         disabled={

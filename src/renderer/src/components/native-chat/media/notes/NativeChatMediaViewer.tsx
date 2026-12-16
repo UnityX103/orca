@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, type DialogContent } from '@/components/ui/dialog'
 import { cn } from '@/lib/class-names'
 import { useTranslate } from '@/i18n/use-translate'
 import { usePanZoomViewport } from '@/components/editor/viewer-viewport/use-pan-zoom-viewport'
@@ -22,11 +22,10 @@ import {
 } from './video/use-native-chat-video-notes'
 import { NativeChatVideoTransport } from './video/NativeChatVideoTransport'
 import {
-  useNativeChatMediaViewerFocus,
-  useNativeChatMediaViewerFocusSession
-} from './use-native-chat-media-viewer-focus'
+  NativeChatMediaViewerDialogShell,
+  type ViewerDialogActions
+} from './NativeChatMediaViewerDialogShell'
 import { useViewerZoomCommands } from '@/components/editor/viewer-viewport/use-viewer-zoom-commands'
-import { useImagePreviewCloseShortcut } from '@/components/editor/viewer-viewport/use-image-preview-close-shortcut'
 import {
   buildNativeChatMediaViewerStep,
   focusNativeChatMediaViewportSoon,
@@ -38,13 +37,6 @@ import {
 
 const NOOP = (): void => {}
 type ImageLoaded = NativeChatMediaLoaded & { src: string }
-
-type ViewerDialogActions = {
-  focusMedia: () => void
-  close: () => Promise<void>
-  onEscapeKeyDown: (event: KeyboardEvent) => void
-  onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void
-}
 
 export type NativeChatMediaViewerProps = {
   open: boolean
@@ -71,56 +63,30 @@ export type NativeChatMediaViewerProps = {
 
 /** Full-window image viewer with notes: Annotate, numbered pins and boxes, and a Notes panel. */
 export function NativeChatMediaViewer(props: NativeChatMediaViewerProps): React.JSX.Element {
+  const mediaKey = props.source.path ?? props.source.url ?? props.title
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      {props.open ? <ViewerDialogShell {...props} /> : null}
+      {props.open ? (
+        <NativeChatMediaViewerDialogShell
+          title={props.title}
+          mediaKey={mediaKey}
+          copySrc={props.copySrc}
+          isVideo={props.kind === 'video'}
+          onInteractOutside={props.onInteractOutside}
+        >
+          {({ actionsRef, animateSwap, frozenDockTop, onFreezeDockTop }) => (
+            <ViewerBody
+              key={mediaKey}
+              {...props}
+              actionsRef={actionsRef}
+              animateSwap={animateSwap}
+              frozenDockTop={frozenDockTop}
+              onFreezeDockTop={onFreezeDockTop}
+            />
+          )}
+        </NativeChatMediaViewerDialogShell>
+      ) : null}
     </Dialog>
-  )
-}
-
-function ViewerDialogShell(props: NativeChatMediaViewerProps): React.JSX.Element {
-  const focusSession = useNativeChatMediaViewerFocusSession()
-  const actionsRef = useRef<ViewerDialogActions | null>(null)
-  const closeShortcutRef = useImagePreviewCloseShortcut(() => void actionsRef.current?.close())
-  const mediaKey = props.source.path ?? props.source.url ?? props.title
-  const [stepState, setStepState] = useState({ key: mediaKey, stepped: false })
-  // Kept on the stationary shell so repeated Next/Previous clicks never shift the dock under the pointer.
-  const [frozenDockTop, setFrozenDockTop] = useState<number | null>(null)
-  if (stepState.key !== mediaKey) {
-    setStepState({ key: mediaKey, stepped: true })
-  }
-  const focusMedia = useCallback(() => actionsRef.current?.focusMedia(), [])
-  const focusHandlers = useNativeChatMediaViewerFocus(focusSession, focusMedia)
-
-  return (
-    <DialogContent
-      ref={closeShortcutRef}
-      aria-describedby={undefined}
-      showCloseButton={false}
-      surface="media-canvas"
-      data-native-chat-copy-image-src={props.copySrc}
-      {...focusHandlers}
-      onInteractOutside={(event) => {
-        props.onInteractOutside?.(event)
-        if (event.defaultPrevented) {
-          return
-        }
-        event.preventDefault()
-        void actionsRef.current?.close()
-      }}
-      onEscapeKeyDown={(event) => actionsRef.current?.onEscapeKeyDown(event)}
-      onKeyDown={(event) => actionsRef.current?.onKeyDown(event)}
-    >
-      <DialogTitle className="sr-only">{props.title}</DialogTitle>
-      <ViewerBody
-        key={mediaKey}
-        {...props}
-        actionsRef={actionsRef}
-        animateSwap={stepState.stepped}
-        frozenDockTop={frozenDockTop}
-        onFreezeDockTop={setFrozenDockTop}
-      />
-    </DialogContent>
   )
 }
 
@@ -201,7 +167,6 @@ function ViewerBody({
     showPanel,
     onRestored: resumeAnnotating
   })
-  // A click outside closes through the same guard as Close, never dropping notes without a word.
   const handleScrimClick = useCallback((): void => {
     if (menuOpenAtPointerDownRef.current) {
       menuOpenAtPointerDownRef.current = false
@@ -216,16 +181,13 @@ function ViewerBody({
     actualSizeClickZoom: 2,
     zoomedDragPans: !annotating,
     metaWheelZooms: true,
-    onClickOutsideContent: !loaded ? undefined : annotating ? NOOP : handleScrimClick
+    onClickOutsideContent: !loaded ? undefined : isVideo || annotating ? NOOP : handleScrimClick
   })
-  // While a video is annotated it holds still and fitted.
   const still = useNativeChatVideoAnnotatingStill(isVideo && annotating, fullPanZoom, video.player)
   const { panZoom } = still
-  // ⌘+ ⌘− ⌘0 zoom here as in Orca's other image viewers.
   useViewerZoomCommands(panZoom, 'popup')
   const { setCanvas, canvasHandlers, cursor, scale, offset: viewOffset } = panZoom
   const imageCursor = !annotating && (cursor === 'zoom-in' || cursor === 'zoom-out')
-  // Stepping away would drop notes in progress, so it waits until there are none.
   const step = buildNativeChatMediaViewerStep({
     position,
     onPrevious,
@@ -245,15 +207,15 @@ function ViewerBody({
 
   useEffect(() => {
     const action = afterPrompt.current
-    // While Close holds the notes, an answered Clear waits for them to be released.
-    if (action && !editor.hasUnadded && !editor.confirm && !editor.locked) {
-      afterPrompt.current = null
-      if (action === 'close') {
-        void resumeClose()
-      } else {
-        editor.clear()
-        viewportRef.current?.focus({ preventScroll: true })
-      }
+    if (!action || editor.hasUnadded || editor.confirm || editor.locked) {
+      return
+    }
+    afterPrompt.current = null
+    if (action === 'close') {
+      void resumeClose()
+    } else {
+      editor.clear()
+      viewportRef.current?.focus({ preventScroll: true })
     }
   }, [resumeClose, editor])
 
@@ -287,7 +249,7 @@ function ViewerBody({
           showPanel,
           focusMedia,
           finishAnnotating,
-          close: () => void close()
+          close: isVideo ? NOOP : () => void close()
         }),
       onKeyDown: (event) =>
         handleNativeChatMediaDialogKey(event, {
@@ -298,7 +260,8 @@ function ViewerBody({
           startAnnotating: startAnnotatingNow,
           finishAnnotating,
           togglePanel: () => setPanelHidden((hidden) => !hidden),
-          togglePlay: video.togglePlay
+          togglePlay: video.togglePlay,
+          seekByKey: video.seekByKey
         })
     }
   })
@@ -349,7 +312,9 @@ function ViewerBody({
               : title
           }
           onKeyDown={(event) => {
-            if (handleNativeChatMediaViewportKey(event, { panZoom, annotating, onPlace })) {
+            if (
+              handleNativeChatMediaViewportKey(event, { panZoom, annotating, onPlace, isVideo })
+            ) {
               event.preventDefault()
               event.stopPropagation()
             }

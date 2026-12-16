@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ActivityIndicator, Keyboard, Pressable } from 'react-native'
 import {
   AtSign,
+  Film,
   Goal,
   Image,
   Package,
@@ -39,6 +40,7 @@ type AddSheet = {
 /** The composer's + button: the add-to-message sheet in a structured chat, else the photo library. */
 export function MobileNativeChatComposerAttachButton({
   onAttachImage,
+  onAttachVideos,
   onAttachFiles,
   structured,
   isAttaching,
@@ -48,6 +50,7 @@ export function MobileNativeChatComposerAttachButton({
   onGoal
 }: {
   onAttachImage: (() => void) | undefined
+  onAttachVideos?: (() => void) | undefined
   onAttachFiles: (() => void) | undefined
   structured: boolean
   isAttaching: boolean
@@ -97,6 +100,7 @@ export function MobileNativeChatComposerAttachButton({
           onClose={() => setAttachOpen(false)}
           sheet={sheet}
           onPhotos={onAttachImage}
+          onVideos={onAttachVideos}
           onFiles={onAttachFiles}
           plan={plan}
           onGoal={onGoal}
@@ -111,6 +115,7 @@ function AddToMessageSheet({
   onClose,
   sheet,
   onPhotos,
+  onVideos,
   onFiles,
   plan,
   onGoal
@@ -119,6 +124,7 @@ function AddToMessageSheet({
   onClose: () => void
   sheet: AddSheet
   onPhotos: (() => void) | undefined
+  onVideos: (() => void) | undefined
   onFiles: (() => void) | undefined
   plan: MobileNativeChatPlanSwitch | undefined
   onGoal: (() => void) | undefined
@@ -155,7 +161,7 @@ function AddToMessageSheet({
       dragContentToDismiss
     >
       <SheetHeader title={t('chat.composer.addToMessage', 'Add to message')} />
-      {onPhotos || onFiles ? (
+      {onPhotos || onVideos || onFiles ? (
         <ListGroup separatorInset={LIST_LEADING_INSET} style={styles.group}>
           {onPhotos ? (
             <ListRow
@@ -163,6 +169,14 @@ function AddToMessageSheet({
               title={t('session.nativeChatAttachActions.photos', 'Photos')}
               leading={icon(Image)}
               onPress={closeThen(onPhotos)}
+            />
+          ) : null}
+          {onVideos ? (
+            <ListRow
+              key="videos"
+              title={t('session.nativeChatAttachActions.videos', 'Videos')}
+              leading={icon(Film)}
+              onPress={closeThen(onVideos)}
             />
           ) : null}
           {onFiles ? (

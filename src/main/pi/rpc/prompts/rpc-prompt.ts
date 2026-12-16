@@ -3,7 +3,6 @@ import {
   type JsonlRpcPeerOptions
 } from '../../../jsonl-rpc/peer-limits'
 import {
-  AGENT_SESSION_ATTACHMENT_MAX_BYTES,
   AGENT_SESSION_MESSAGE_IMAGE_MAX_COUNT,
   AGENT_SESSION_MESSAGE_IMAGE_MAX_TOTAL_BYTES
 } from '../../../../shared/agent-session/agent-session-attachments'
@@ -23,7 +22,7 @@ import {
 
 type ImageLimits = { image: number; total: number }
 const SHRUNK_IMAGE_LIMITS: ImageLimits = {
-  image: AGENT_SESSION_ATTACHMENT_MAX_BYTES,
+  image: AGENT_SESSION_MESSAGE_IMAGE_MAX_TOTAL_BYTES,
   total: AGENT_SESSION_MESSAGE_IMAGE_MAX_TOTAL_BYTES
 }
 const PEER_DEFAULTS = resolveJsonlRpcPeerOptions()

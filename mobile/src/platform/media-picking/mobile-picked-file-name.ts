@@ -20,7 +20,19 @@ const EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
   'image/vnd.microsoft.icon': 'ico',
   'image/gif': 'gif',
   'image/webp': 'webp',
-  'image/heic': 'heic'
+  'image/heic': 'heic',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
+  'video/x-matroska': 'mkv',
+  'video/x-m4v': 'm4v',
+  'video/3gpp': '3gp',
+  'video/ogg': 'ogv',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/wav': 'wav',
+  'audio/ogg': 'ogg',
+  'audio/webm': 'weba'
 }
 
 export function mobileFileExtensionForMime(mime: string): string {

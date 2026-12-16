@@ -20,6 +20,7 @@ import {
   MobilePickedFileGoneError,
   MobilePickedFilesBusyError,
   type MediaPicker,
+  type MobileFileSource,
   type MobileImageSource,
   type StagedMobileFile,
   type PickedMobileFile,
@@ -145,13 +146,20 @@ function throwCapturedSkippedFileError(result: SkippedReadResult): void {
   throwSkippedFileError(result.skipped)
 }
 
-async function pickFileItems(verbs: NativeVerbs): Promise<readonly BridgeMediaItem[]> {
+async function pickFileItems(
+  verbs: NativeVerbs,
+  source: MobileFileSource = 'files'
+): Promise<readonly BridgeMediaItem[]> {
   try {
-    return await verbs.pickMedia('files', true)
+    return await verbs.pickMedia(source, true)
   } catch (error) {
-    throw error instanceof NativeVerbError && error.reason === 'native_media_too_large'
-      ? new MobileFileTooLargeError(null)
-      : error
+    if (error instanceof NativeVerbError && error.reason === 'native_media_too_large') {
+      throw new MobileFileTooLargeError(null)
+    }
+    if (error instanceof NativeVerbError && error.reason === 'native_media_permission_denied') {
+      throw new ImageLibraryPermissionError()
+    }
+    throw error
   }
 }
 
@@ -183,8 +191,11 @@ function goneWhenUnknown(error: unknown): never {
 }
 
 // Names are read before returning so the caller can show every row at once; any failure frees every handle.
-async function stagedFiles(verbs: NativeVerbs): Promise<readonly StagedMobileFile[]> {
-  const items = await pickFileItems(verbs).catch((error: unknown) => {
+async function stagedFiles(
+  verbs: NativeVerbs,
+  source: MobileFileSource = 'files'
+): Promise<readonly StagedMobileFile[]> {
+  const items = await pickFileItems(verbs, source).catch((error: unknown) => {
     throw error instanceof NativeVerbError && error.reason === 'native_media_handle_cap'
       ? new MobilePickedFilesBusyError()
       : error
@@ -196,6 +207,7 @@ async function stagedFiles(verbs: NativeVerbs): Promise<readonly StagedMobileFil
     for (const [index, item] of items.entries()) {
       files.push({
         name: await pickedFileName(verbs, item, index + 1),
+        mime: item.mime,
         byteLength: item.byteLength,
         read: (offset, length) =>
           verbs.readMedia(item.handle, offset, length).catch(goneWhenUnknown),
@@ -244,7 +256,9 @@ export function useMediaPicker(): MediaPicker {
           throwCapturedSkippedFileError(skipped)
         }
       }),
-      ...(verbs.canPickMedia ? { pickStagedFiles: () => stagedFiles(verbs) } : {})
+      ...(verbs.canPickMedia
+        ? { pickStagedFiles: (source?: MobileFileSource) => stagedFiles(verbs, source) }
+        : {})
     }),
     [verbs]
   )

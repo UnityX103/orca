@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { CLIPBOARD_IMAGE_MAX_SOURCE_BYTES } from '../../../../src/shared/clipboard/clipboard-image'
+import { MOBILE_PICKED_FILE_MAX_BYTES } from './media-picker-contract'
 import {
   mediaNameResultSchema,
   mediaPickResultSchema,
+  mediaReadParamsSchema,
   mediaSkippedResultSchema
 } from '../../mobile-web-shell/bridge/native-capabilities/bridge-media-verbs'
 import { BridgeNativeVerbRefusedError } from '../../mobile-web-shell/host-bridge/bridge-host-errors'
@@ -38,6 +40,7 @@ describe('createNativeMediaVerbServer', () => {
           { uri: 'file:///good-2.jpg', mimeType: 'image/jpeg' }
         ]
       }),
+      launchVideos: async () => ({ canceled: true, assets: [] }),
       launchFiles: async () => ({ canceled: true, assets: [] }),
       readClipboardImage: async () => null,
       stageBase64: () => 'file:///clip.png',
@@ -90,6 +93,7 @@ describe('createNativeMediaVerbServer', () => {
           { uri: 'file:///huge-2.jpg', mimeType: 'image/jpeg' }
         ]
       }),
+      launchVideos: async () => ({ canceled: true, assets: [] }),
       launchFiles: async () => ({ canceled: true, assets: [] }),
       readClipboardImage: async () => null,
       stageBase64: () => 'file:///clip.png',
@@ -134,6 +138,7 @@ describe('createNativeMediaVerbServer', () => {
           { uri: 'file:///good-2.jpg', mimeType: 'image/jpeg' }
         ]
       }),
+      launchVideos: async () => ({ canceled: true, assets: [] }),
       launchFiles: async () => ({ canceled: true, assets: [] }),
       readClipboardImage: async () => null,
       stageBase64: () => 'file:///clip.png',
@@ -173,6 +178,7 @@ describe('createNativeMediaVerbServer', () => {
           }
         ]
       }),
+      launchVideos: async () => ({ canceled: true, assets: [] }),
       launchFiles: async () => ({ canceled: true, assets: [] }),
       readClipboardImage: async () => null,
       stageBase64: () => 'file:///clip.png',
@@ -191,5 +197,56 @@ describe('createNativeMediaVerbServer', () => {
       await server('native.media.name', { handle: item?.handle })
     )
     expect(name).toBe(`${'n'.repeat(250)}.jpg`)
+  })
+
+  it('stages 200 MB videos and files while refusing anything over the 200 MB limit', async () => {
+    const discarded: string[] = []
+    const registry = new MediaHandleRegistry({
+      now: () => 1_000,
+      discard: (uri) => discarded.push(uri)
+    })
+    const server = createNativeMediaVerbServer({
+      registry,
+      launchLibrary: async () => ({ canceled: true, assets: [] }),
+      launchVideos: async () => ({
+        canceled: false,
+        assets: [{ uri: 'file:///clip.mov', fileName: 'clip.mov' }]
+      }),
+      launchFiles: async () => ({
+        canceled: false,
+        assets: [{ uri: 'file:///archive.zip', name: 'archive.zip', mimeType: 'application/zip' }]
+      }),
+      readClipboardImage: async () => null,
+      stageBase64: () => 'file:///clip.png',
+      openFile: (uri) =>
+        fakeFile(
+          uri === 'file:///clip.mov'
+            ? MOBILE_PICKED_FILE_MAX_BYTES
+            : MOBILE_PICKED_FILE_MAX_BYTES + 1
+        ),
+      ownsStagedUri: (uri) => uri.startsWith('file:'),
+      copyIntoCache: (uri) => uri,
+      discard: (uri) => discarded.push(uri),
+      reportsSkipped: () => true
+    })
+
+    const [video] = mediaPickResultSchema.parse(
+      await server('native.media.pick', { source: 'videos', multiple: true })
+    ).items
+    expect(video).toBeDefined()
+    expect(video?.mime).toBe('video/quicktime')
+    expect(video?.byteLength).toBe(MOBILE_PICKED_FILE_MAX_BYTES)
+    expect(
+      mediaReadParamsSchema.safeParse({
+        handle: video?.handle,
+        offset: MOBILE_PICKED_FILE_MAX_BYTES - 1,
+        length: 1
+      }).success
+    ).toBe(true)
+
+    await expect(
+      server('native.media.pick', { source: 'files', multiple: true })
+    ).rejects.toMatchObject({ code: 'native_media_too_large' })
+    expect(discarded).toEqual(['file:///archive.zip'])
   })
 })

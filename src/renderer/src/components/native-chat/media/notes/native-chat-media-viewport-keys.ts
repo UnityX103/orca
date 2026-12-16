@@ -65,11 +65,13 @@ export function handleNativeChatMediaViewportKey(
   {
     panZoom,
     annotating,
-    onPlace
+    onPlace,
+    isVideo = false
   }: {
     panZoom: Pick<PanZoomViewport, 'zoomBy' | 'fit' | 'isFitted' | 'canZoomIn' | 'canZoomOut'>
     annotating: boolean
     onPlace: (mark: NativeChatNoteMark) => void
+    isVideo?: boolean
   }
 ): boolean {
   // Keys on a mark (move it) or inside the panel are theirs.
@@ -77,6 +79,10 @@ export function handleNativeChatMediaViewportKey(
     return false
   }
   const arrow = ARROWS[event.key]
+  // Video left/right always seeks playback rather than panning.
+  if (isVideo && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    return false
+  }
   if (arrow && !panZoom.isFitted) {
     const step = event.shiftKey ? PAN_STEP_PX * LARGE_PAN_STEPS : PAN_STEP_PX
     // The viewport's own wheel handling pans and keeps the image in bounds.
@@ -159,7 +165,8 @@ export function handleNativeChatMediaDialogKey(
     startAnnotating,
     finishAnnotating,
     togglePanel,
-    togglePlay = null
+    togglePlay = null,
+    seekByKey = null
   }: {
     editor: Pick<NativeChatNotesEditor, 'undo' | 'redo'>
     annotating: boolean
@@ -170,11 +177,15 @@ export function handleNativeChatMediaDialogKey(
     togglePanel: () => void
     /** A video's Play/Pause, for Space; null for an image. */
     togglePlay?: (() => void) | null
+    /** A video's ←/→ seek, usable without focusing the slider; null for an image. */
+    seekByKey?: ((key: string, shift: boolean) => boolean) | null
   }
 ): void {
   const typing =
-    event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement
-  // A control inside already acted on this key (the playback bar's Space): acting again would undo it.
+    event.target instanceof HTMLTextAreaElement ||
+    event.target instanceof HTMLInputElement ||
+    (event.target instanceof HTMLElement && event.target.isContentEditable)
+  // A control inside already acted on this key (the playback bar's Space or slider arrows): acting again would undo or double-step it.
   if (typing || event.defaultPrevented) {
     return
   }
@@ -189,6 +200,18 @@ export function handleNativeChatMediaDialogKey(
   ) {
     event.preventDefault()
     togglePlay()
+    return
+  }
+  if (
+    seekByKey &&
+    (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.ctrlKey
+  ) {
+    if (seekByKey(event.key, event.shiftKey)) {
+      event.preventDefault()
+    }
     return
   }
   // Shared matcher: exact modifiers, CapsLock-safe letters, and non-Latin Ctrl chords by physical key.

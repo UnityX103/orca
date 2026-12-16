@@ -46,6 +46,7 @@ vi.mock('react-native', () => ({
 }))
 vi.mock('lucide-react-native', () => ({
   FileText: 'FileText',
+  Film: 'Film',
   Image: 'ImageIcon',
   X: 'X'
 }))

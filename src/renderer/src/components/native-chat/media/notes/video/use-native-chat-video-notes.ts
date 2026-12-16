@@ -12,6 +12,7 @@ import {
 import type { NativeChatMediaLoaded } from '../native-chat-notes-handoff'
 import type { NativeChatNotesEditor } from '../use-native-chat-notes-editor'
 import { nativeChatSameVideoFrame, nativeChatVideoNoteTime } from './native-chat-video-frames'
+import { seekNativeChatVideoByKey } from './native-chat-video-seek'
 import {
   useNativeChatVideoFrames,
   type NativeChatVideoCaptureResult
@@ -167,6 +168,19 @@ export function useNativeChatVideoNotes({
         : null,
     /** Space's Play/Pause, refused like the button while a note on this frame isn't added. */
     togglePlay: loaded ? (): void => void (canMove() && player.togglePlay()) : null,
+    seekByKey:
+      loaded && player.hasLength && player.seeksWhole
+        ? (key: string, shift: boolean): boolean =>
+            seekNativeChatVideoByKey({
+              key,
+              shift,
+              videoTime: player.videoRef.current?.currentTime,
+              shownTime: player.time,
+              duration: player.duration,
+              canMove,
+              seek: player.seek
+            })
+        : null,
     capturing: frames.capturing,
     /** What the picture needs to show the video and its marks. */
     picture: {

@@ -51,7 +51,8 @@ export async function readUriAsBase64(
   uri: string,
   declaredSize: number | undefined | null,
   createFile: MobileImageFileFactory,
-  assertBytes: (byteLength: number) => void = assertClipboardImageByteLengthWithinLimit
+  assertBytes: (byteLength: number) => void = assertClipboardImageByteLengthWithinLimit,
+  maxBytes: number = CLIPBOARD_IMAGE_MAX_SOURCE_BYTES
 ): Promise<string> {
   if (typeof declaredSize === 'number' && Number.isFinite(declaredSize)) {
     assertBytes(declaredSize)
@@ -66,11 +67,8 @@ export async function readUriAsBase64(
     }
     const accumulator = new MobileImageBase64Accumulator()
     let bytesRead = 0
-    while (bytesRead <= CLIPBOARD_IMAGE_MAX_SOURCE_BYTES) {
-      const requested = Math.min(
-        MOBILE_IMAGE_READ_CHUNK_BYTES,
-        CLIPBOARD_IMAGE_MAX_SOURCE_BYTES - bytesRead + 1
-      )
+    while (bytesRead <= maxBytes) {
+      const requested = Math.min(MOBILE_IMAGE_READ_CHUNK_BYTES, maxBytes - bytesRead + 1)
       const bytes = handle.readBytesSync(requested)
       if (bytes.byteLength === 0) {
         break
@@ -80,7 +78,9 @@ export async function readUriAsBase64(
       accumulator.append(bytes)
     }
     const base64 = accumulator.finish()
-    assertClipboardImageBase64LengthWithinLimit(base64.length)
+    if (maxBytes === CLIPBOARD_IMAGE_MAX_SOURCE_BYTES) {
+      assertClipboardImageBase64LengthWithinLimit(base64.length)
+    }
     return base64
   } finally {
     handle.close()
