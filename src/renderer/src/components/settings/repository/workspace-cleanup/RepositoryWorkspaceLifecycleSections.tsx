@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { matchesSettingsSearch } from '../../search/settings-search'
 import { RepositoryRecycleSection } from '../worktrees/RepositoryRecycleSection'
 import {
@@ -14,7 +14,7 @@ export function RepositoryWorkspaceLifecycleSections(
   props: ComponentProps<typeof RepositoryWorkspaceCleanupSection>
 ): React.JSX.Element {
   const t = useTranslate()
-  const query = useAppStore((state) => state.settingsSearchQuery)
+  const query = useAppStoreKey('settingsSearchQuery')
   const { repo, forceVisible } = props
   const recycleHost = getRepositoryRecycleHost(repo)
   const recycleEntry = getRepositoryRecycleSearchEntry(t)

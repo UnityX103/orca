@@ -1,8 +1,9 @@
 import { useMemo } from 'react'
-import { useAppStore } from '@/store'
+import { useAppStoreFields } from '@/store/use-app-store-keys'
 import { useAllWorktrees } from '@/store/slices/worktrees/listing/use-worktree-catalog'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import { getExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
+import { workspaceOwnerKeys } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import type { CnbTaskRow } from '../../../../../../shared/cnb/cnb-tasks'
 import type { PreloadApi } from '../../../../../../preload/api-types'
 import { cnbRowWorkItemType } from '../cnb-work-item'
@@ -35,7 +36,7 @@ export function CnbTaskDispatchSection({
   const worktree = recordWorktreeId
     ? (worktrees.find((candidate) => candidate.id === recordWorktreeId) ?? null)
     : placement.worktree
-  const hostId = useAppStore((s) =>
+  const hostId = useAppStoreFields(workspaceOwnerKeys, (s) =>
     worktree ? getExecutionHostIdForWorktree(s, worktree.id) : null
   )
   const availability = useCnbDispatchChatAvailability({

@@ -9,8 +9,11 @@ import {
   createDesktopHandoff,
   desktopHandoffArguments
 } from './window/activation/macos-desktop-handoff'
-import { focusExistingWindow, setMainWindowOpener } from './startup/main-window/main-window-actions'
-import { openMainWindow as openMainWindowController } from './startup/main-window/main-window-controller'
+import {
+  focusExistingWindow as focusExistingWindowAction,
+  setMainWindowOpener
+} from './startup/main-window/main-window-actions'
+import { openMainWindow } from './startup/main-window/lazy-open-main-window'
 import { mainProcessState as state } from './startup/main-process-state'
 import { mainWindow } from './window/app-window-registry'
 import { sendToMainWindow } from './window/app-window-routing'
@@ -48,7 +51,7 @@ import { prepareEarlyMainUiLanguage, translateMain } from './i18n/main-i18n'
 import { ProfileStateRecoveryRequiredError } from './persistence/profile-state/recovery/profile-state-recovery-required'
 import { getProfileUserDataPath } from './orca-profiles/profile-storage-paths'
 import { leaseAppImageGenerationForCurrentProcess } from './cli/appimage/appimage-generation-lease'
-import { configureWslHostsGateFromDisk } from './wsl/host-lifecycle/wsl-host-gate-startup'
+import { configureWslHostsGateForApp } from './wsl/host-lifecycle/wsl-host-gate-startup'
 import { configureRemoteRuntimeE2EEV2HostLatch } from '../shared/remote-runtime/e2ee/node/remote-runtime-e2ee-v2-host-latch'
 import { ignoreInheritedWslHostsGateState } from '../shared/remote-runtime/wsl-hosts/wsl-host-internal-gate'
 import { registerOrcaProtocolClient } from './startup/open-routing/orca-protocol-registration'
@@ -87,16 +90,13 @@ if (process.platform === 'linux') {
   void installAppImageMountExit()
 }
 
-const openDesktopMainWindow: typeof openMainWindowController = (options) =>
-  openMainWindowController(options)
-
-setMainWindowOpener(openDesktopMainWindow)
+setMainWindowOpener(openMainWindow)
 setBackgroundWindowOpener(() => requestDesktopActivation([BACKGROUND_OPEN_ARG]))
 ipcMain.handle('ui:consumePendingOpenMobilePairing', (e) =>
   consumePendingOpenMobilePairing(e.sender.id)
 )
 setMobilePairingUiOpener((envId) =>
-  dispatchMobilePairingUiOpen(mainWindow(), envId, focusExistingWindow)
+  dispatchMobilePairingUiOpen(mainWindow(), envId, focusExistingWindowAction)
 )
 
 const requestDesktopHandoff = createDesktopHandoff({
@@ -170,12 +170,15 @@ installWindowsIsolatedSpawner()
 // A relaunch or installer inherits the parent's published WSL gate state; this process recomputes.
 ignoreInheritedWslHostsGateState()
 const mainProcessStartup = (() => {
-  // The uninstaller's holder release and hook removal run instead of the app, never alongside it.
+  // Build-time cache generation and uninstaller cleanups run instead of the app, never alongside it.
   const preflight =
     !runMainCompileCacheGenerationPreflight(__dirname) &&
     !runWslHolderUninstallPreflight() &&
     !runAgentHooksUninstallPreflight() &&
-    runMainProcessPreflight({ focusExistingWindow, requestDesktopActivation })
+    runMainProcessPreflight({
+      focusExistingWindow: focusExistingWindowAction,
+      requestDesktopActivation
+    })
 
   const start = (ready: boolean): void => {
     // Skip userData writes after losing the single-instance lock.
@@ -184,13 +187,11 @@ const mainProcessStartup = (() => {
     }
     enableLinearRegexpFallback()
     scheduleMacMainCompileCachePrune()
-    void import('./system/system-boot').then(({ readSystemBootId }) => readSystemBootId())
     void leaseAppImageGenerationForCurrentProcess()
+    // Worker-row writers and exit proofs read the boot id synchronously; read it before they run.
+    void import('./system/system-boot').then(({ readSystemBootId }) => readSystemBootId())
     // Before any gate check: saved WSL work keeps a closed gate serving it.
-    const wslHostsGateReady = configureWslHostsGateFromDisk(
-      app.getPath('userData'),
-      app.getVersion()
-    )
+    const wslHostsGateReady = configureWslHostsGateForApp(app)
     configureRemoteRuntimeE2EEV2HostLatch(app.getPath('userData'))
     // A launch restore is passive (E9): it never boots a WSL host's distro, so drop the old wake list.
     if (process.platform === 'win32') {
@@ -234,7 +235,7 @@ const mainProcessStartup = (() => {
       try {
         await wslHostsGateReady
         await initializeMainProcessReady({
-          openMainWindow: openDesktopMainWindow,
+          openMainWindow,
           handleMacAppActivation
         })
       } catch (error) {

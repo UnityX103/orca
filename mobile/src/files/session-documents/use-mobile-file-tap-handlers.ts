@@ -26,7 +26,6 @@ type MobileFileTapHandlerOptions<T extends FileTapSessionTab> = {
   nativeChatSessionId: string | null
   activeHandleRef: MutableRefObject<string | null>
   terminalCwdRef: MutableRefObject<Map<string, string>>
-  openBrowser: (url: string) => void
   fetchSessionTabs: () => Promise<void>
   getSessionTabs: () => readonly T[]
   getActiveSessionTabId: () => string | null
@@ -59,7 +58,6 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
     hostId,
     nativeChatSessionId,
     structuredAttachments,
-    openBrowser,
     scheduleDelayedAction,
     reportChatTapFailure,
     switchSessionTab,
@@ -88,7 +86,6 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
       hostId,
       nativeChatSessionId,
       structuredAttachments,
-      openBrowser,
       scheduleDelayedAction,
       reportChatTapFailure,
       switchSessionTab,
@@ -108,7 +105,6 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
     hostId,
     nativeChatSessionId,
     structuredAttachments,
-    openBrowser,
     router,
     scheduleDelayedAction,
     reportChatTapFailure,
@@ -140,7 +136,6 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
         cwd: current.terminalCwdRef.current.get(handle) ?? null,
         candidates,
         pushPreviewRoute: (href) => routerRef.current.push(href),
-        openBrowser: current.openBrowser,
         triggerOpenFeedback: triggerSelection,
         fetchSessionTabs: current.fetchSessionTabs,
         getSessionTabs: current.getSessionTabs,
@@ -220,7 +215,6 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
               mobileSessionRouteTarget({ hostId: current.hostId, worktreeId: linkedWorktreeId })
             )
           ),
-        openBrowser: current.openBrowser,
         triggerOpenFeedback: triggerSelection,
         fetchSessionTabs: current.fetchSessionTabs,
         getSessionTabs: current.getSessionTabs,

@@ -1,12 +1,12 @@
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
-import type { HostedStartPoint } from '../../mobile-tasks-project-workspace-types'
+import type { ComposerHostedBase } from '../../../new-workspace/source-selection/composer-source-base-resolve'
 import type { CnbWorkItem } from '../../mobile-tasks-provider-detail-types'
 import { cnbPrBaseResolve } from './mobile-cnb-operations'
 
 export async function resolveCnbHostedStartPoint(
   client: RpcClient,
   source: Pick<CnbWorkItem, 'repoId' | 'number' | 'branchName' | 'baseRefName'>
-): Promise<HostedStartPoint> {
+): Promise<ComposerHostedBase> {
   const reply = await cnbPrBaseResolve.request(
     client,
     {

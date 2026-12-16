@@ -2,6 +2,7 @@ import { runProcess } from '@orca/process-host'
 import { app } from 'electron'
 import { posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { readMacosBundleId } from '../macos-permissions/macos-tcc-reset'
 import { openPathWithSystemDefault } from '../system-default-open-path'
 import { formatFileLinkLocation } from '../../shared/file-links/file-link-location'
 import {
@@ -16,13 +17,22 @@ const GOTO_CAPABLE_MAC_APPS = new Set([
   'Visual Studio Code - Insiders.app'
 ])
 
+// Why: folder names are the fast path; bundle ids survive vendor-renamed .app folders.
+const CURSOR_MAC_BUNDLE_ID = 'com.todesktop.230313mzl4w4u92'
+
+async function isGotoCapableMacApp(appPath: string): Promise<boolean> {
+  if (GOTO_CAPABLE_MAC_APPS.has(posix.basename(appPath))) {
+    return true
+  }
+  return (await readMacosBundleId(appPath)) === CURSOR_MAC_BUNDLE_ID
+}
 async function openInMacDefaultAppAtLocation(
   filePath: string,
   location: RuntimeFileOpenPosition
 ): Promise<boolean> {
   try {
     const { path: appPath } = await app.getApplicationInfoForProtocol(pathToFileURL(filePath).href)
-    if (!GOTO_CAPABLE_MAC_APPS.has(posix.basename(appPath))) {
+    if (!(await isGotoCapableMacApp(appPath))) {
       return false
     }
     // Same `open -n -g` hand-off as the editor's CLI, minus its Node startup and `--env` forwarding.

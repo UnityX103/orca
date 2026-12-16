@@ -30,7 +30,6 @@ export type WorktreePointerDragFrameArgs = {
   ctx: WorktreeDropCommitContext
   workspaceBoardOpen: boolean
   onWorkspaceBoardDragPreviewStart: () => void
-  onWorkspaceBoardDragPreviewCommit: () => void
   shouldShowWorkspaceBoardDropIndicator: ShouldShowWorkspaceBoardDropIndicator
   setWorktreeDragState: React.Dispatch<React.SetStateAction<WorktreeRowDragState>>
   setDragOverStatus: (status: WorkspaceStatus | null) => void
@@ -91,6 +90,9 @@ export function flushWorktreePointerDragFrame(args: WorktreePointerDragFrameArgs
     offsetX: drag.previewOffsetX,
     offsetY: drag.previewOffsetY
   })
+  if (drag.windowOnly) {
+    return
+  }
   if (!ctx.refreshWorktreeDragSession()) {
     ctx.clearWorktreeDrag()
     return

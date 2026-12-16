@@ -1,4 +1,4 @@
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions } from '@/store/actions'
 import { useTranslate } from '@/i18n/use-translate'
 import type { Repo } from '../../../../../shared/repository/repo-types'
@@ -19,7 +19,7 @@ export function CustomExtensionsSettingsPane({
   repos: readonly Repo[]
 }): React.JSX.Element {
   const t = useTranslate()
-  const query = useAppStore((state) => state.settingsSearchQuery)
+  const query = useAppStoreKey('settingsSearchQuery')
   const openSettingsTarget = appStoreActions.openSettingsTarget
   const setSettingsSearchQuery = appStoreActions.setSettingsSearchQuery
   const entries = getCustomExtensionsEntries(t, canShowCnbSettings(isWebClientLocation()))

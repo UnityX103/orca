@@ -28,6 +28,7 @@ const ORCA_OWNED_PROVENANCE_META_KEYS = [
   'orcaCreationWorkspaceLayout',
   'automationProvenance',
   'cliProvenance',
+  'orchestrationProvenance',
   'creatorProvenance',
   'botOwner'
 ] as const

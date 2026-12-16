@@ -11,6 +11,8 @@ export type PairedMobileDevice = {
   // Paired by an app from before single-use pairing codes.
   olderPairingMethod?: true
   accessPolicy?: DeviceAccessPolicy
+  // Short 4x4 uppercase hex SHA-256 fingerprint of the device's Ed25519 public key.
+  keyFingerprint?: string
 }
 
 type PairedMobileDevicesSnapshot = {

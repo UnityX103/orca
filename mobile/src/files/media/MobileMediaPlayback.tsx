@@ -33,6 +33,7 @@ export type MobileMediaPlaybackProps = {
   swipe?: MobileMediaSwipe | null
   annotationContext?: MobileVideoAnnotationContext | null
   onStreamFallback?: () => void
+  onStreamError?: (message: string) => void
   onRetry?: () => void
 }
 
@@ -70,6 +71,7 @@ export function MobileMediaPlayback({
   swipe = null,
   annotationContext = null,
   onStreamFallback,
+  onStreamError,
   onRetry
 }: MobileMediaPlaybackProps) {
   const styles = useThemedStyles(filePreviewStylesSheet)
@@ -79,6 +81,7 @@ export function MobileMediaPlayback({
   const mediaRef = useRef<HTMLMediaElement>(null)
   const detachRef = useRef<(() => void) | null>(null)
   const fallbackRef = useRef(onStreamFallback)
+  const streamErrorRef = useRef(onStreamError)
   const pendingShareRef = useRef<object | null>(null)
   const sharerRef = useRef(sharer)
   const [failure, setFailure] = useState<PlaybackFailure | null>(null)
@@ -97,6 +100,7 @@ export function MobileMediaPlayback({
   useEffect(() => {
     sharerRef.current = sharer
     fallbackRef.current = onStreamFallback
+    streamErrorRef.current = onStreamError
   })
 
   useEffect(() => {
@@ -133,12 +137,21 @@ export function MobileMediaPlayback({
           detachRef.current = null
           fallbackRef.current?.()
         },
-        onError: (error) =>
+        onError: (error) => {
+          const message =
+            error instanceof Error && error.message
+              ? error.message
+              : t(
+                  'files.fileMediaPreview.unsupportedCodec',
+                  'Unable to play this media file. Its codec may not be supported on this device.'
+                )
           failWith({
             kind: 'playback',
             message: error instanceof Error && error.message ? error.message : undefined,
             details: describeMobileMediaError(undefined, mimeType)
           })
+          streamErrorRef.current?.(message)
+        }
       })
       detachRef.current = detach
       return () => {
@@ -244,6 +257,14 @@ export function MobileMediaPlayback({
     }
     const details = describeMobileMediaError(event.currentTarget?.error?.code, mimeType)
     setFailure((current) => current ?? { kind: 'playback', details })
+    if (stream !== undefined) {
+      streamErrorRef.current?.(
+        t(
+          'files.fileMediaPreview.unsupportedCodec',
+          'Unable to play this media file. Its codec may not be supported on this device.'
+        )
+      )
+    }
   }
 
   const props = {

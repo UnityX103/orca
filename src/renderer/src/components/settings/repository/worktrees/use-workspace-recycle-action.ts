@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useTranslate } from '@/i18n/use-translate'
 import { resolveWorktreeDisplayName } from '@/lib/workspace/display/worktree-default-display-name'
-import { useAppStore } from '@/store/index'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
@@ -53,7 +53,7 @@ export function useWorkspaceRecycleAction(args: {
 }) {
   const { active, disabled = false, repo, worktree, onBeforeAction } = args
   const t = useTranslate()
-  const hostSettingEnabled = useAppStore((s) => s.settings?.nativeWorktreeRecycleEnabled)
+  const hostSettingEnabled = useAppStoreKey('settings', (s) => s?.nativeWorktreeRecycleEnabled)
   const recycleHost = repo ? getRepositoryRecycleHost(repo) : null
   const worktreeHostId = worktree.hostId ?? LOCAL_EXECUTION_HOST_ID
   const environmentId = recycleHost?.kind === 'runtime' ? recycleHost.environmentId : undefined

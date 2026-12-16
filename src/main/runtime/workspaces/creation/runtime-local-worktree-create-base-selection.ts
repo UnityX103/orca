@@ -12,11 +12,11 @@ import { resolveWorktreeCreateBase } from '../../../workspaces/creation/worktree
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type { RemoteTrackingBase } from '../../repositories/runtime-remote-fetch-controller'
 import { resolveProjectPrimaryMembersForWorktree } from '../task-folder/project-worktree-companion-members'
-import { qualifyRefWithRemote } from '../task-folder/task-folder-git'
+import { taskFolderAnchorBases } from '../task-folder/task-folder-git'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
 
 export async function resolveRuntimeLocalWorktreeBaseBranch(args: {
-  request: Pick<RuntimeManagedWorktreeCreateArgs, 'baseBranch' | 'memberBaseBranches'>
+  request: RuntimeManagedWorktreeCreateArgs
   repo: Repo
   store: RuntimeStore
   gitExecOptions: LocalDefaultBaseRefGitOptions
@@ -36,19 +36,11 @@ export async function resolveRuntimeLocalWorktreeBaseBranch(args: {
   reusedTrackingBase: RemoteTrackingBase | undefined
 }> {
   const { request, repo, store, gitExecOptions, worktreeGitOptions } = args
-  const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo)
-  const anchorOverrideBase = anchorMemberPlan
-    ? qualifyRefWithRemote(
-        request.memberBaseBranches?.[anchorMemberPlan.anchor.memberId],
-        anchorMemberPlan.anchor.defaultRemote
-      )
-    : undefined
-  const anchorDefaultBase = anchorMemberPlan
-    ? qualifyRefWithRemote(
-        anchorMemberPlan.anchor.defaultBaseBranch,
-        anchorMemberPlan.anchor.defaultRemote
-      )
-    : undefined
+  const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo, request)
+  const { anchorOverrideBase, anchorDefaultBase } = taskFolderAnchorBases(
+    anchorMemberPlan?.anchor,
+    request.memberBaseBranches
+  )
   const resolvedTrackingBaseProbes = new Map<string, RemoteTrackingBase>()
   const baseBranch = await resolveWorktreeCreateBase({
     requestedBaseBranch: anchorOverrideBase ?? request.baseBranch,

@@ -7,7 +7,7 @@ import {
   type WorktreeRecycleRuleSource
 } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
 import { useActiveWorktree } from '@/store/workspaces/selection/use-selected-worktree'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { Button } from '../../../ui/button'
@@ -77,8 +77,8 @@ export function RepositoryRecycleControls({
   const hostId = host.id
   const environmentId = host.kind === 'runtime' ? host.environmentId : undefined
   const settingsReadOnly = Boolean(environmentId) || isWebClientLocation()
-  const hostRevision = useAppStore((state) =>
-    settingsReadOnly ? undefined : state.settings?.nativeWorktreeRecycleEnabled
+  const hostRevision = useAppStoreKey('settings', (settings) =>
+    settingsReadOnly ? undefined : settings?.nativeWorktreeRecycleEnabled
   )
   const actions = useMemo(
     () => projectWorktreeRecycleActions(repo.id, environmentId),

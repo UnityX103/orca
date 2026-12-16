@@ -60,6 +60,7 @@ export type HostedReviewInfo = {
 }
 
 export type HostedReviewForBranchArgs = {
+  taskFolderWorktreeId?: string
   force?: boolean
   /** Only a manual click invalidates pre-click work; force also serves automatic polling. */
   userRefresh?: boolean

@@ -18,7 +18,7 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { useTranslate } from '@/i18n/use-translate'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useAllWorktrees } from '@/store/slices/worktrees/listing/use-worktree-catalog'
 import { getWorkItemRepo } from '@/lib/work-items/work-item-repo-row'
 import type { CnbTaskRow } from '../../../../../../shared/cnb/cnb-tasks'
@@ -30,7 +30,7 @@ import { reuseCnbIssueWorkspace } from './reuse-cnb-issue-workspace'
 
 export function CnbReuseWorkspaceAction({ row }: { row: CnbTaskRow }): React.JSX.Element | null {
   const t = useTranslate()
-  const repo = useAppStore((state) => getWorkItemRepo(state.repos, row))
+  const repo = useAppStoreKey('repos', (repos) => getWorkItemRepo(repos, row))
   const worktrees = useAllWorktrees()
   const [open, setOpen] = useState(false)
   if (!repo || repo.kind === 'folder') {

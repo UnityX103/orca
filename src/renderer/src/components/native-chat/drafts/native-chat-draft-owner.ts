@@ -7,8 +7,12 @@ import {
   structuredChatWorkspacesBySessionId
 } from '../../../lib/agent-session/tab-identity/structured-chat-tab-index'
 import { resolveWorktreeOperationRoute } from '../../../lib/workspace/ownership/worktree-operation-route'
+import type { WorktreeRuntimeOwnerState } from '../../../lib/workspace/ownership/worktree-runtime-owner-state'
 import type { AppState } from '../../../store/types'
 import type { NativeChatComposerDraftOwner } from '@/components/native-chat/drafts/native-chat-composer-draft-storage'
+
+export type NativeChatDraftOwnerState = WorktreeRuntimeOwnerState &
+  Pick<AppState, 'tabsByWorktree' | 'unifiedTabsByWorktree'>
 
 function workspaceOfDraftScope(
   state: Pick<AppState, 'tabsByWorktree' | 'unifiedTabsByWorktree'>,
@@ -22,7 +26,7 @@ function workspaceOfDraftScope(
 
 /** Resolve the same workspace/host route for draft creation and removal so teardown finds the draft. */
 export function resolveNativeChatDraftOwner(
-  state: AppState,
+  state: NativeChatDraftOwnerState,
   scopeKey: string
 ): NativeChatComposerDraftOwner | undefined {
   const workspaceId = workspaceOfDraftScope(state, scopeKey)

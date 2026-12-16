@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import type { WorktreeRecycleHostStatus } from '../../../../../shared/worktree/recycle/worktree-recycle-types'
 import { Button } from '../../ui/button'
@@ -16,7 +16,10 @@ export function WorkspaceRecycleHostControl({
 }) {
   const t = useTranslate()
   const web = isWebClientLocation()
-  const preference = useAppStore((state) => state.settings?.nativeWorktreeRecycleEnabled)
+  const preference = useAppStoreKey(
+    'settings',
+    (settings) => settings?.nativeWorktreeRecycleEnabled
+  )
   const [enabled, setEnabled] = useState<boolean>()
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)

@@ -226,7 +226,7 @@ function workItemIdentity(item: WorkspaceIntentWorkItem): string {
 export function getLinkedWorkItemWorkspaceName(
   item: WorkspaceIntentWorkItem,
   options: WorkspaceSeedNameOptions = {}
-): WorkspaceIntentName | null {
+): WorkspaceIntentName {
   const identifier = item.linearIdentifier ?? item.jiraIdentifier
   let subject = getLinkedWorkItemTitleSubject(item) || item.title.trim()
   if (identifier) {
@@ -242,10 +242,8 @@ export function getLinkedWorkItemWorkspaceName(
       : undefined,
     options.jiraIssueKeyCasing
   )
-  if (!seedName) {
-    return null
-  }
-  return { displayName, seedName }
+  // Titles with no ASCII-sluggable text (CJK, Cyrillic, emoji) fall back to the item identity.
+  return { displayName, seedName: seedName || slugifyForWorkspaceName(workItemIdentity(item)) }
 }
 
 function defaultActionForWorkItem(item: WorkspaceIntentWorkItem): string | null {

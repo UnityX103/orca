@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { ImageFadeIn } from '../../components/motion/ImageFadeIn'
 import { spacing, typography, pressedStyle } from '../../theme/mobile-theme'
@@ -9,19 +9,28 @@ import { MobileImageViewerActions } from '../../session/native-chat/visual/Mobil
 import { allocateViewerImageId } from '../../session/native-chat/transcript/message-actions/mobile-native-chat-image-set'
 import { useMobileMarkdownImageGallery } from './MobileMarkdownImageGallery'
 import type { MobileFilePreviewRpcSender } from '../preview/mobile-file-preview-operations'
+import { useRetryOnReadyResource } from '../preview/use-mobile-file-preview-load'
 import { loadMarkdownPreviewImage } from './mobile-markdown-image-source'
 import { translate } from '../../i18n/mobile-i18n'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 
 type Props = {
   client: MobileFilePreviewRpcSender | null
+  connected?: boolean
   worktreeId: string
   documentPath: string
   href: string
   alt: string
 }
 
-export function MobileMarkdownPreviewImage({ client, worktreeId, documentPath, href, alt }: Props) {
+export function MobileMarkdownPreviewImage({
+  client,
+  connected = true,
+  worktreeId,
+  documentPath,
+  href,
+  alt
+}: Props) {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const gallery = useMobileMarkdownImageGallery()
@@ -46,9 +55,24 @@ export function MobileMarkdownPreviewImage({ client, worktreeId, documentPath, h
   const setThumbRef = useCallback((node: unknown) => {
     setThumbElement(typeof Element !== 'undefined' && node instanceof Element ? node : null)
   }, [])
+  const clientRef = useRef(client)
+  const connectedRef = useRef(connected)
   useEffect(() => {
+    clientRef.current = client
+    connectedRef.current = connected
+  })
+  // The document stays across a reconnect, so an image the drop cut off reads again by itself.
+  useRetryOnReadyResource(connected ? client : null, Boolean(load.uri), () => {
+    setLoad({})
+    setAttempt((value) => value + 1)
+  })
+  useEffect(() => {
+    // Skip workspace image RPCs while disconnected so they do not park and duplicate on reconnect.
+    if (!connectedRef.current && !/^https?:\/\//i.test(href)) {
+      return
+    }
     let cancelled = false
-    void loadMarkdownPreviewImage(client, worktreeId, documentPath, href).then(
+    void loadMarkdownPreviewImage(clientRef.current, worktreeId, documentPath, href).then(
       (uri) => {
         if (!cancelled) {
           setLoad({ uri })
@@ -77,7 +101,7 @@ export function MobileMarkdownPreviewImage({ client, worktreeId, documentPath, h
     return () => {
       cancelled = true
     }
-  }, [client, worktreeId, documentPath, href, attempt])
+  }, [worktreeId, documentPath, href, attempt])
 
   return (
     <View style={styles.frame}>

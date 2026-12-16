@@ -1,3 +1,4 @@
+import { withFrontMatterAsCode } from './mobile-markdown-front-matter'
 import { MobileMarkdownPreviewImage } from './MobileMarkdownPreviewImage'
 import { MobileMarkdownImageGalleryProvider } from './MobileMarkdownImageGallery'
 import type { MobileFilePreviewRpcSender } from '../preview/mobile-file-preview-operations'
@@ -22,6 +23,7 @@ type Props = {
   truncated: boolean
   byteLength: number
   client?: MobileFilePreviewRpcSender | null
+  connected: boolean
   worktreeId?: string
   initialLine?: number
   onOpenFile?: (pathText: string) => void
@@ -35,6 +37,7 @@ export function MobileFileMarkdownPreview({
   byteLength,
   initialLine,
   client,
+  connected,
   worktreeId,
   onOpenFile
 }: Props) {
@@ -51,7 +54,7 @@ export function MobileFileMarkdownPreview({
       >
         {truncated ? <MobileFilePreviewTruncatedNote byteLength={byteLength} /> : null}
         <MobileMarkdown
-          content={content}
+          content={withFrontMatterAsCode(content)}
           textScale={MOBILE_MARKDOWN_DOCUMENT_SCALE}
           onOpenFile={onOpenFile}
           renderImage={
@@ -67,6 +70,7 @@ export function MobileFileMarkdownPreview({
                     <MobileMarkdownPreviewImage
                       key={`${worktreeId}:${relativePath}:${href}`}
                       client={client ?? null}
+                      connected={connected}
                       worktreeId={worktreeId}
                       documentPath={relativePath}
                       href={href}

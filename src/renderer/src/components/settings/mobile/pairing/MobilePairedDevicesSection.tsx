@@ -47,8 +47,11 @@ export function MobilePairedDevicesSection({
               <div>
                 <div className="text-sm font-medium">{device.name}</div>
                 <div className="text-muted-foreground text-xs">
-                  {t('auto.components.settings.MobilePane.254a6d09e4', 'Paired')}
+                  {t('auto.components.settings.MobilePane.254a6d09e4', 'Paired')}{' '}
                   {new Date(device.pairedAt).toLocaleDateString(intlLocale)}
+                  {device.keyFingerprint ? (
+                    <span className="ml-2 font-mono text-[11px]">{device.keyFingerprint}</span>
+                  ) : null}
                 </div>
                 <DeviceAccessPolicyBadge policy={device.accessPolicy} />
                 {device.usesLegacyEncryption ? (
@@ -87,10 +90,9 @@ export function MobilePairedDevicesSection({
                   </Button>
                 ) : null}
                 <Button
-                  variant="ghost"
+                  variant="ghost-destructive"
                   size="sm"
                   onClick={() => onRevokeDevice(device.deviceId)}
-                  className="text-destructive hover:text-destructive"
                   aria-label={t(
                     'auto.components.mobile.MobileHero.34f878d04f',
                     'Revoke {{value0}}',

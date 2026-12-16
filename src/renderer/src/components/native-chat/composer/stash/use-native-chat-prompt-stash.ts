@@ -3,8 +3,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { useTranslate } from '@/i18n/use-translate'
-import { useAppStore } from '@/store/index'
-import { useShallow } from '@/store/shallow'
 import { onPromptStashChanged } from '@/lib/prompt-stash-changed-window-event'
 import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import { isBrowserAttachmentToken } from '@/lib/files/drop/browser-attachment-files'
@@ -17,7 +15,7 @@ import {
 } from './native-chat-stash-draft-transfer'
 import { restoreNativeChatStashEntryToComposer } from './native-chat-stash-restore'
 import { readNativeChatComposerDraft } from '../../drafts/native-chat-composer-draft-store'
-import { resolveNativeChatStashScope } from '../../drafts/native-chat-stash-owner'
+import { useNativeChatStashScope } from '../../drafts/native-chat-stash-owner'
 import {
   NO_STASH_ENTRIES,
   deleteNativeChatStashEntry,
@@ -68,15 +66,7 @@ export function useNativeChatPromptStash(args: {
   const [pulseKey, setPulseKey] = useState(0)
   // One stash/restore at a time: a held chord or double click must not archive twice.
   const busy = useRef(false)
-  const scope = useAppStore(
-    useShallow((state) =>
-      resolveNativeChatStashScope(
-        state,
-        draftScopeKey,
-        fallbackWorkspaceId ?? state.activeWorktreeId ?? undefined
-      )
-    )
-  )
+  const scope = useNativeChatStashScope(draftScopeKey, fallbackWorkspaceId)
   const subscribe = useCallback(
     (listener: () => void) => (scope ? subscribeToNativeChatStash(scope, listener) : () => {}),
     [scope]

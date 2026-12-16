@@ -302,6 +302,8 @@ export type DetailPayload =
       mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
     }
 
+export type GitHubDetailPayload = Extract<DetailPayload, { provider: 'github' }>
+
 export function detailPayloadBody(payload: DetailPayload): string {
   return payload.provider === 'linear' || payload.provider === 'jira'
     ? payload.description

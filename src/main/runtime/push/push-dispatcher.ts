@@ -296,26 +296,28 @@ export class PushDispatcher {
         return NOTHING_QUEUED
       }
       if (result.ok) {
-        for (const entry of result.results) {
-          if (entry.status === 'error' || entry.status === 'rate_limited') {
-            this.outcomes.record(entry.status)
+        for (const { status } of result.results) {
+          if (status === 'error' || status === 'rate_limited') {
+            this.outcomes.record(status)
           }
         }
         if (dropDeadPushRegistrations(this.registry, targets, result.results)) {
           this.options.onRegistrationsDropped?.()
         }
         return new Set(
-          result.results.flatMap((entry) =>
-            entry.status === 'queued' ? [entry.registrationId] : []
-          )
+          result.results.filter((e) => e.status === 'queued').map((e) => e.registrationId)
         )
       }
       this.outcomes.record(result.reason)
       // Retry transport misses once; an identical refused payload will be refused again.
       if (attempt === 0 && result.reason === 'unreachable') {
-        this.scheduleRetry(() => {
-          void this.deliver(targets, notification, attempt + 1)
-        }, PUSH_RETRY_DELAY_MS)
+        // Inside this delivery, so a mirroring host's coverage ask waits for the retry's outcome.
+        return await new Promise((resolve) =>
+          this.scheduleRetry(
+            () => resolve(this.deliver(targets, notification, attempt + 1)),
+            PUSH_RETRY_DELAY_MS
+          )
+        )
       }
     } catch (error) {
       console.warn('[push] Push send failed:', error)

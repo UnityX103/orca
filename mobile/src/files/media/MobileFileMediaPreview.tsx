@@ -6,6 +6,7 @@ import {
 } from '../../../../src/shared/file-preview/raster-image-preview-limits'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { MobileFilePreviewRpcSender } from '../preview/mobile-file-preview-operations'
+import { useRetryOnReadyResource } from '../preview/use-mobile-file-preview-load'
 import type { MobileTerminalArtifactPreviewSource } from '../terminal-artifacts/mobile-terminal-artifact-grant-refresh'
 import type { RpcFailure } from '../../transport/rpc/rpc-wire-types'
 import {
@@ -56,6 +57,7 @@ type State =
 type Props = {
   media: MobileFileMedia
   client: MobileFilePreviewRpcSender | null
+  connected?: boolean
   title: string
   swipe?: MobileMediaSwipe | null
   refreshTerminalArtifactSource?: (
@@ -63,6 +65,10 @@ type Props = {
     refusal: RpcFailure['error'],
     signal?: AbortSignal
   ) => Promise<MobileTerminalArtifactPreviewSource | null>
+}
+
+function isSettledMediaState(state: State): boolean {
+  return 'uri' in state || 'stream' in state
 }
 
 export function MobileFileMediaPreview(props: Props) {
@@ -79,7 +85,14 @@ export function MobileFileMediaPreview(props: Props) {
   return <MediaDownload key={key} {...props} />
 }
 
-function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSource }: Props) {
+function MediaDownload({
+  media,
+  client,
+  connected = client !== null,
+  title,
+  swipe,
+  refreshTerminalArtifactSource
+}: Props) {
   const styles = useThemedStyles(filePreviewStylesSheet)
   const colors = useMobileColors()
   const t = useMobileTranslation()
@@ -89,27 +102,35 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
   const mediaPath = mobileFileMediaPath(media)
   const mediaRef = useRef(media)
   const refreshRef = useRef(refreshTerminalArtifactSource)
-  useEffect(() => {
-    mediaRef.current = media
-    refreshRef.current = refreshTerminalArtifactSource
-  })
+  const clientRef = useRef(client)
+  const connectedRef = useRef(connected)
   const mediaKey = mobileFileMediaIdentityKey(media)
   const [state, setState] = useState<State>({ bytes: 0, total: 0 })
   const [attempt, setAttempt] = useState(0)
   const [fullDownloadKey, setFullDownloadKey] = useState<string | null>(null)
   const fallbackSeedRef = useRef<{
     key: string
-    client: MobileFilePreviewRpcSender
     source: MobileMediaRangeSource
     chunk0: Uint8Array
   } | null>(null)
   const forceFullDownload = fullDownloadKey === mediaKey
   useEffect(() => {
+    mediaRef.current = media
+    refreshRef.current = refreshTerminalArtifactSource
+    clientRef.current = client
+    connectedRef.current = connected
+  })
+  // Keep finished media across drops; retry automatically if the connection returns after an incomplete load.
+  useRetryOnReadyResource(connected ? client : null, isSettledMediaState(state), () =>
+    setAttempt((value) => value + 1)
+  )
+  useEffect(() => {
     const controller = new AbortController()
     let sink: MobileMediaSink | null = null
     let activeStream: MobileProgressiveMediaStream | null = null
     setState({ bytes: 0, total: 0 })
-    if (client) {
+    const activeClient = clientRef.current
+    if (activeClient && connectedRef.current) {
       void (async () => {
         try {
           const buildTarget = () => {
@@ -152,8 +173,11 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
             }
           }
           if (!forceFullDownload && !isImage && isProgressiveMp4Candidate(mimeType)) {
+            const liveClient: MobileFilePreviewRpcSender = {
+              sendRequest: (...args) => (clientRef.current ?? activeClient).sendRequest(...args)
+            }
             const rangeSource = await openMobileFileMediaRangeSource(
-              client,
+              liveClient,
               buildTarget(),
               controller.signal,
               refreshArtifact
@@ -196,7 +220,6 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
             if (stream) {
               fallbackSeedRef.current = {
                 key: mediaKey,
-                client,
                 source: rangeSource,
                 chunk0: chunk0!
               }
@@ -209,7 +232,7 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
           }
           const seed = fallbackSeedRef.current
           fallbackSeedRef.current = null
-          if (forceFullDownload && seed && seed.key === mediaKey && seed.client === client) {
+          if (forceFullDownload && seed && seed.key === mediaKey) {
             await completeFromRangeSource(seed.source, seed.chunk0)
             return
           }
@@ -217,7 +240,7 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
           const header: Uint8Array[] = []
           let headerBytes = 0
           const uri = await downloadMobileFileMedia(
-            client,
+            activeClient,
             buildTarget(),
             sink,
             controller.signal,
@@ -274,8 +297,8 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
       activeStream?.dispose()
       sink?.dispose()
     }
-  }, [client, forceFullDownload, mediaKey, mediaPath, mimeType, isImage, attempt])
-  if (!client) {
+  }, [forceFullDownload, mediaKey, mediaPath, mimeType, isImage, attempt])
+  if (!isSettledMediaState(state) && (!client || (!connected && !('error' in state)))) {
     return (
       <MobileMediaSwipeStage swipe={swipe}>
         <View style={styles.state}>
@@ -293,6 +316,10 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
         requestFullDownload: () => setFullDownloadKey(mediaKey)
       }
     : null
+  const shareTarget =
+    media.source === 'terminalArtifact'
+      ? null
+      : { worktreeId: media.worktreeId, relativePath: media.relativePath }
   if ('stream' in state) {
     return (
       <MobileMediaPlayback
@@ -302,12 +329,9 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
         title={title}
         swipe={swipe}
         annotationContext={annotationContext}
-        shareTarget={
-          media.source === 'terminalArtifact'
-            ? null
-            : { worktreeId: media.worktreeId, relativePath: media.relativePath }
-        }
+        shareTarget={shareTarget}
         onStreamFallback={() => setFullDownloadKey(mediaKey)}
+        onStreamError={(error) => setState({ error })}
         onRetry={() => setAttempt((n) => n + 1)}
       />
     )
@@ -337,31 +361,24 @@ function MediaDownload({ media, client, title, swipe, refreshTerminalArtifactSou
         title={title}
         swipe={swipe}
         annotationContext={annotationContext}
-        shareTarget={
-          media.source === 'terminalArtifact'
-            ? null
-            : { worktreeId: media.worktreeId, relativePath: media.relativePath }
-        }
+        shareTarget={shareTarget}
       />
     )
   }
-  if ('hostOutdated' in state) {
+  if ('hostOutdated' in state || 'error' in state) {
     return (
       <MobileMediaSwipeStage swipe={swipe}>
-        <HostUpdateNotice
-          variant="screen"
-          feature={t(
-            'files.fileMediaPreview.needsNewerOrca',
-            'Previewing media needs a newer version.'
-          )}
-        />
-      </MobileMediaSwipeStage>
-    )
-  }
-  if ('error' in state) {
-    return (
-      <MobileMediaSwipeStage swipe={swipe}>
-        <MobileLoadErrorState error={state.error} onRetry={() => setAttempt(attempt + 1)} />
+        {'hostOutdated' in state ? (
+          <HostUpdateNotice
+            variant="screen"
+            feature={t(
+              'files.fileMediaPreview.needsNewerOrca',
+              'Previewing media needs a newer version.'
+            )}
+          />
+        ) : (
+          <MobileLoadErrorState error={state.error} onRetry={() => setAttempt(attempt + 1)} />
+        )}
       </MobileMediaSwipeStage>
     )
   }

@@ -280,7 +280,7 @@ export function MobileNativeChatOverlayContent({
     >
       <MobileMarkdownLinksContext.Provider value={markdownLinks}>
         <MobileQueuedMessageComposerContext.Provider value={queuedComposerContext}>
-          <View style={styles.overlay}>
+          <View style={StyleSheet.absoluteFill}>
             <MobileNativeChatVisualContext.Provider value={visuals}>
               <MobileNativeChatRootItemSourceContext.Provider value={detailSource}>
                 <MobileNativeChatReplyRevealsContext.Provider value={replyReveals}>
@@ -344,6 +344,7 @@ export function MobileNativeChatOverlayContent({
                       onSend={images.sendNativeChat}
                       sendSurfaceId={sendSurfaceId}
                       sessionId={sessionId}
+                      pickedTargetSelection={controller.nativeChatPickedTargetSelection}
                       getSendCompletionGeneration={getSendCompletionGeneration}
                       getComposerEditGeneration={controller.getChatComposerEditGeneration}
                       pending={controller.chatPending}
@@ -408,7 +409,3 @@ export function MobileNativeChatOverlayContent({
     </MobileMarkdownSlackPeopleContext.Provider>
   )
 }
-
-const styles = StyleSheet.create({
-  overlay: StyleSheet.absoluteFill
-})

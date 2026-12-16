@@ -191,7 +191,8 @@ async function performRuntimeLocalWorktreeCreate<T>(
     pathClaim.release()
     candidate = await resolveCandidate()
   }
-  const multiMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo)
+  const materializationPlan = resolveProjectPrimaryMembersForWorktree(store, repo, request)
+  const multiMemberPlan = materializationPlan?.companions.length ? materializationPlan : null
   const taskFolderRootPath = multiMemberPlan ? candidate.worktreePath : undefined
   const eligibleRecycle =
     !multiMemberPlan &&
@@ -274,13 +275,16 @@ async function performRuntimeLocalWorktreeCreate<T>(
       },
       timing: args.timing
     })
+    const staleBaseWarning = [git.staleBaseWarning, materialized.staleBaseWarning]
+      .filter(Boolean)
+      .join(' ')
     return {
       ...materialized,
       worktreePath,
       reusedFromPool: Boolean(recycle),
       created: git.created,
       addResult: git.addResult,
-      ...(git.staleBaseWarning ? { staleBaseWarning: git.staleBaseWarning } : {}),
+      ...(staleBaseWarning ? { staleBaseWarning } : {}),
       ...(base.baseFallback ? { baseFallback: base.baseFallback } : {})
     }
   } finally {

@@ -3,7 +3,12 @@ import {
   type Tab
 } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import { useAppStore } from '@/store/index'
+import { useAppStoreFields } from '@/store/use-app-store-keys'
 import type { AppState } from '@/store/types'
+import {
+  workspaceOwnerKeys,
+  type WorktreeRuntimeOwnerState
+} from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { activateStructuredAgentSessionTab } from '@/lib/agent-session/structured-agent-session-tab-activation'
 import {
   activateBrowserTabOnOwner,
@@ -42,7 +47,21 @@ export function findWorkspaceTabById(
   return null
 }
 
-export function resolveWorkspaceTabDisplayName(state: AppState, tabId: string): string | null {
+type WorkspaceTabDisplayNameState = WorktreeRuntimeOwnerState &
+  Pick<
+    AppState,
+    | 'activeWorktreeId'
+    | 'unifiedTabsByWorktree'
+    | 'tabsByWorktree'
+    | 'browserTabsByWorktree'
+    | 'openFiles'
+    | 'settings'
+  >
+
+export function resolveWorkspaceTabDisplayName(
+  state: WorkspaceTabDisplayNameState,
+  tabId: string
+): string | null {
   const tab = findWorkspaceTabById(state, tabId)
   if (!tab) {
     return null
@@ -86,7 +105,16 @@ export function resolveWorkspaceTabDisplayName(state: AppState, tabId: string): 
 }
 
 export function useWorkspaceTabDisplayName(tabId: string, fallbackLabel: string): string {
-  const liveName = useAppStore((state) => resolveWorkspaceTabDisplayName(state, tabId))
+  const liveName = useAppStoreFields(
+    [
+      ...workspaceOwnerKeys,
+      'unifiedTabsByWorktree',
+      'tabsByWorktree',
+      'browserTabsByWorktree',
+      'openFiles'
+    ],
+    (state) => resolveWorkspaceTabDisplayName(state, tabId)
+  )
   return liveName || fallbackLabel || tabId
 }
 

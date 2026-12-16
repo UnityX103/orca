@@ -6,11 +6,7 @@ import { folderWorkspaceKey } from '../../../../../../shared/workspace/identity/
 import { ownBotHost } from '@/lib/bot-hosts'
 import { useTranslate } from '@/i18n/use-translate'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
-import { useAppStore } from '@/store'
-import {
-  selectFolderWorkspaces,
-  selectWorktreesByRepo
-} from '@/store/workspaces/catalog/workspace-record-fields'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { Button } from '../../../ui/button'
 import {
   Dialog,
@@ -67,9 +63,9 @@ export function DeviceAccessPolicyDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const repos = useAppStore((state) => state.repos)
-  const worktreesByRepo = useAppStore(selectWorktreesByRepo)
-  const folderWorkspaces = useAppStore(selectFolderWorkspaces)
+  const repos = useAppStoreKey('repos')
+  const worktreesByRepo = useAppStoreKey('worktreesByRepo')
+  const folderWorkspaces = useAppStoreKey('folderWorkspaces')
 
   useEffect(() => {
     if (!open) {

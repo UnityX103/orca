@@ -1,11 +1,10 @@
 import type { GitPushTarget } from '../../../../../../shared/worktree/types'
 import { isFolderRepo } from '../../../../../../shared/repository/repo-kind'
-import { REVIEW_HEAD_FETCH_TIMEOUT_MS } from '../../../../../../shared/worktree/hosted-review/review-head-tracking-ref'
 import { reviewStartPointFailure } from '../../../../../../shared/worktree/hosted-review/review-start-point-failure-copy'
 import { readCnbPullDetail } from '../../../../../cnb/tasks'
 import { resolvePrStartPointUnlessWslStopped } from '../../../../../github/pull-requests/start-points/pr-start-point-wsl-gate'
 import { gitExecFileAsync } from '../../../../../git/command-runner/git-exec-file'
-import { fetchCompareBaseRefWithLocalFallback } from '../../../../../git/remotes/compare-base-ref-fetch'
+import { fetchReviewHead } from '../../../../../git/remotes/compare-base-ref-fetch'
 import {
   getLocalProjectGitExecOptions,
   getLocalProjectWorktreeGitOptions
@@ -67,14 +66,14 @@ export async function resolveCnbPullStartPoint(
       }
       const remote = 'origin'
       const gitExec = (gitArgs: string[]) => gitExecFileAsync(gitArgs, localGitExecOptions)
-      const fetchTrackingRef = async (branch: string, ref: string): Promise<void> => {
-        await gitExecFileAsync(['fetch', remote, `+refs/heads/${branch}:${ref}`], {
-          ...localGitExecOptions,
-          timeout: REVIEW_HEAD_FETCH_TIMEOUT_MS
-        })
-      }
+      let compareBaseRef: string | undefined
       try {
-        await fetchTrackingRef(sourceBranch, `refs/remotes/${remote}/${sourceBranch}`)
+        compareBaseRef = await fetchReviewHead({
+          remote,
+          headRefspec: `+refs/heads/${sourceBranch}:refs/remotes/${remote}/${sourceBranch}`,
+          targetBranch,
+          gitOptions: localGitExecOptions
+        })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         return reviewStartPointFailure('fetchFailed', {
@@ -88,17 +87,9 @@ export async function resolveCnbPullStartPoint(
       } catch {
         return reviewStartPointFailure('remoteRefMissing', { ref: remoteRef })
       }
-      const compareBaseRef = targetBranch ? `refs/remotes/${remote}/${targetBranch}` : undefined
-      const compareBaseFetched = await fetchCompareBaseRefWithLocalFallback({
-        compareBaseRef,
-        fetchCompareBaseRef: (ref) => fetchTrackingRef(targetBranch, ref),
-        gitExec,
-        logLabel: '[runtime:resolveCnbPullStartPoint]',
-        logContext: { remote, targetBranch, prNumber: args.prNumber }
-      })
       return {
         baseBranch: remoteRef,
-        ...(compareBaseFetched ? { compareBaseRef } : {}),
+        ...(compareBaseRef ? { compareBaseRef } : {}),
         pushTarget: { remoteName: remote, branchName: sourceBranch }
       }
     }

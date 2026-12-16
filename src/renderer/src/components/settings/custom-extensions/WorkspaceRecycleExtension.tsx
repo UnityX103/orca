@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useActiveWorktree } from '@/store/workspaces/selection/use-selected-worktree'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useTranslate } from '@/i18n/use-translate'
@@ -33,7 +33,7 @@ export function WorkspaceRecycleExtension({
 }): React.JSX.Element {
   const t = useTranslate()
   const active = useActiveWorktree()
-  const environments = useAppStore((state) => state.runtimeEnvironments)
+  const environments = useAppStoreKey('runtimeEnvironments')
   const [picked, setPicked] = useState('')
   const [hostStatus, setHostStatus] = useState<WorktreeRecycleHostStatus | null>()
   const [drafts, setDrafts] = useState<Record<string, RecycleDraft>>({})

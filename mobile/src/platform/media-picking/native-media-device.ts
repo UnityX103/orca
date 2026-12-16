@@ -36,11 +36,16 @@ export function discardUnreturnedMediaFile(file: FsFile): void {
   }
 }
 
-// Stream-copy content: URIs on native IO threads so 200 MB files/videos never buffer whole in memory.
+// Stream-copy content: URIs on native IO threads so 200 MB files/videos never buffer whole in memory;
+// fall back to bytes() when expo-file-system 58.0.13 File.copy() yields an empty file for piped content: URIs (#53385).
 export async function copyPickedMediaIntoCache(uri: string): Promise<string> {
   const destination = stagedMediaFile('bin')
   try {
-    await new FsFile(uri).copy(destination, { overwrite: true })
+    const source = new FsFile(uri)
+    await source.copy(destination, { overwrite: true })
+    if (destination.size === 0) {
+      await destination.write(await source.bytes())
+    }
   } catch (error) {
     // Remove the failed destination because callers never receive its URI.
     discardUnreturnedMediaFile(destination)
@@ -80,11 +85,11 @@ export function nativeMediaDeviceDeps(
     launchFiles: ({ multiple }) =>
       DocumentPicker.getDocumentAsync({ type: '*/*', multiple, copyToCacheDirectory: true }),
     readClipboardImage: () => Clipboard.getImageAsync({ format: 'png' }),
-    stageBase64: (base64) => {
+    stageBase64: async (base64) => {
       const file = stagedMediaFile('png')
       file.create({ overwrite: true })
       try {
-        file.writeSync(base64, { encoding: 'base64' })
+        await file.write(base64, { encoding: 'base64' })
       } catch (error) {
         discardUnreturnedMediaFile(file)
         throw error

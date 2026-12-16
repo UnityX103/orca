@@ -31,14 +31,13 @@ import { createdSetupReviewPrompt } from '../../new-workspace/creation/created-w
 import { setupHooksCreateSource } from '../../../../src/shared/worktree/setup-hooks-create-source'
 import { shouldResolveHostedReviewStartPoint } from '../../new-workspace/creation/hosted-review-start-point'
 import { useCallback } from 'react'
-import type { ActionableTaskItem, HostedStartPoint } from '../mobile-tasks-project-workspace-types'
+import type { ActionableTaskItem } from '../mobile-tasks-project-workspace-types'
 import type { SetupDecision } from '../mobile-tasks-provider-detail-types'
 import type { RuntimeTaskSettings } from '../mobile-tasks-view-state-types'
-import type { WorkspaceCreateParams } from '../../new-workspace/creation/workspace-create-params'
 import {
-  worktreeMrBaseResolve,
-  worktreePrBaseResolve
-} from '../../new-workspace/creation/mobile-workspace-create-operations'
+  resolveComposerHostedItemBase,
+  type ComposerHostedBase
+} from '../../new-workspace/source-selection/composer-source-base-resolve'
 import { resolveCnbHostedStartPoint } from '../providers/cnb/mobile-cnb-pr-start-point'
 
 export function useMobileTasksWorkspaceCreateActions(model: WorkspaceSshStateModel) {
@@ -78,7 +77,7 @@ export function useMobileTasksWorkspaceCreateActions(model: WorkspaceSshStateMod
       baseBranchOverride?: string,
       branchNameOverride?: string,
       sparseCheckoutOverride?: { directories: string[]; presetId?: string },
-      approved?: { setup?: CreateSetupApproval; hostedStartPoint?: HostedStartPoint }
+      approved?: { setup?: CreateSetupApproval; hostedStartPoint?: ComposerHostedBase }
     ): Promise<void> => {
       if (!client || !tasksSupported || !taskStateHydrated) {
         return
@@ -148,87 +147,48 @@ export function useMobileTasksWorkspaceCreateActions(model: WorkspaceSshStateMod
         const trimmedWorkspaceName = workspaceNameOverride?.trim() ?? ''
         const nameIsAutoManaged =
           !trimmedWorkspaceName || trimmedWorkspaceName === workspaceLastAutoName
-        let params: WorkspaceCreateParams
         let hostedStartPoint = approved?.hostedStartPoint
-        if (item.provider === 'github' || item.provider === 'gitlab' || item.provider === 'cnb') {
-          if (
-            !hostedStartPoint &&
-            shouldResolveHostedReviewStartPoint({ type: item.source.type, baseBranchOverride })
-          ) {
-            if (item.provider === 'github') {
-              const reply = await worktreePrBaseResolve.request(
+        if (
+          !hostedStartPoint &&
+          (item.provider === 'github' || item.provider === 'gitlab' || item.provider === 'cnb') &&
+          shouldResolveHostedReviewStartPoint({ type: item.source.type, baseBranchOverride })
+        ) {
+          if (item.provider === 'cnb') {
+            hostedStartPoint = await resolveCnbHostedStartPoint(client, item.source)
+          } else {
+            const source = item.source
+            hostedStartPoint =
+              (await resolveComposerHostedItemBase({
                 client,
-                {
-                  repo: `id:${item.source.repoId}`,
-                  prNumber: item.source.number,
-                  ...(item.source.branchName ? { headRefName: item.source.branchName } : {}),
-                  ...(item.source.isCrossRepository !== undefined
-                    ? { isCrossRepository: item.source.isCrossRepository }
-                    : {})
-                },
-                { timeoutMs: 30_000 }
-              )
-              const result = worktreePrBaseResolve.interpret(reply)
-              if ('error' in result) {
-                throw new Error(result.error)
-              }
-              // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the resolved arm requires `baseBranch` and passes the rest of the start point through, because the create params spread the record and the host reads what it recognises.
-              hostedStartPoint = result as HostedStartPoint
-            } else if (item.provider === 'gitlab') {
-              const reply = await worktreeMrBaseResolve.request(
-                client,
-                {
-                  repo: `id:${item.source.repoId}`,
-                  mrIid: item.source.number,
-                  ...(item.source.branchName ? { sourceBranch: item.source.branchName } : {}),
-                  ...(item.source.isCrossRepository !== undefined
-                    ? { isCrossRepository: item.source.isCrossRepository }
-                    : {})
-                },
-                { timeoutMs: 30_000 }
-              )
-              const result = worktreeMrBaseResolve.interpret(reply)
-              if ('error' in result) {
-                throw new Error(result.error)
-              }
-              // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: as the PR arm above.
-              hostedStartPoint = result as HostedStartPoint
-            } else {
-              hostedStartPoint = await resolveCnbHostedStartPoint(client, item.source)
-            }
+                repoId: source.repoId,
+                provider: item.provider,
+                type: source.type,
+                number: source.number,
+                branchName: source.branchName,
+                baseRefName: source.baseRefName,
+                isCrossRepository: source.isCrossRepository
+              })) ?? undefined
           }
-          params = buildTaskWorkspaceCreateParams({
-            item,
-            targetRepoId: targetRepo.id,
-            setupDecision,
-            agent: selectedAgent,
-            workspaceName: workspaceNameOverride,
-            note: comment,
-            baseBranch: baseBranchOverride,
-            branchNameOverride,
-            sparseCheckout: sparseCheckoutOverride,
-            hostedStartPoint,
-            nameIsAutoManaged
-          })
-        } else {
-          params = buildTaskWorkspaceCreateParams({
-            item,
-            targetRepoId: targetRepo.id,
-            setupDecision,
-            agent: selectedAgent,
-            workspaceName: workspaceNameOverride,
-            note: comment,
-            baseBranch: baseBranchOverride,
-            // As desktop: Linear's suggested branch unless a picked base named the workspace.
-            branchNameOverride:
-              branchNameOverride ??
-              (item.provider === 'linear'
-                ? getUsableLinearBranchName(item.source.branchName)
-                : undefined),
-            sparseCheckout: sparseCheckoutOverride,
-            nameIsAutoManaged
-          })
         }
+        const params = buildTaskWorkspaceCreateParams({
+          item,
+          targetRepoId: targetRepo.id,
+          setupDecision,
+          agent: selectedAgent,
+          workspaceName: workspaceNameOverride,
+          note: comment,
+          baseBranch: baseBranchOverride || hostedStartPoint?.baseBranch,
+          compareBaseRef: hostedStartPoint?.compareBaseRef,
+          // As desktop: Linear's suggested branch unless a picked base named the workspace.
+          branchNameOverride:
+            branchNameOverride ??
+            (item.provider === 'linear'
+              ? getUsableLinearBranchName(item.source.branchName)
+              : hostedStartPoint?.branchNameOverride),
+          pushTarget: hostedStartPoint?.pushTarget,
+          sparseCheckout: sparseCheckoutOverride,
+          nameIsAutoManaged
+        })
         let approvedSetup = approved?.setup
         // The checkout may lack setup the created branch has, so check whenever setup isn't skipped.
         if (createMayRunSetup(setupDecision, setupResolution.runPolicy) && !approvedSetup) {
@@ -336,7 +296,7 @@ export function useMobileTasksWorkspaceCreateActions(model: WorkspaceSshStateMod
             trust: trustedOrcaHooks,
             mismatch
           }),
-          created: { worktreeId: created.worktreeId, open }
+          created: { worktreeId: created.worktreeId, executionHost: targetServer, open }
         })
       } catch (err) {
         triggerError()

@@ -11,20 +11,21 @@ import { timestampMs } from '../../ai-vault/parsing/session-record-time'
 import { claudeContentBlocks, toolResultOutput } from './transcript-record-blocks'
 import { CODEX_EVENT_TURN_ABORTED } from './transcript-turn-markers'
 import { codexWebCitationContent } from '../../codex/structured/items/codex-web-citations'
+import { codexRolloutItem } from '../../codex/history/rollouts/codex-rollout-item-projection'
+import { codexImageItemBody } from '../../codex/structured/items/codex-image-item-translation'
 
 /** Paginated completed items own visible messages; response tools retain their legacy format. */
 export function isCodexVisibleHistoryRecord(
   record: Record<string, unknown> | null,
   paginated: boolean
 ): boolean {
-  const payload = asRecord(record?.payload)
+  const type = paginated ? asRecord(record?.payload)?.type : undefined
   return (
     !paginated ||
     !(
       (record?.type === 'response_item' &&
-        (payload?.type === 'message' || payload?.type === 'reasoning')) ||
-      (record?.type === 'event_msg' &&
-        (payload?.type === 'user_message' || payload?.type === 'agent_message'))
+        (type === 'message' || type === 'reasoning' || type === 'image_generation_call')) ||
+      (record?.type === 'event_msg' && (type === 'user_message' || type === 'agent_message'))
     )
   )
 }
@@ -47,6 +48,10 @@ export function decodeCodexTranscriptLine(
   const baseId = extractString(payload.id) ?? fallbackId
 
   if (record.type === 'response_item') {
+    // Paginated rollouts (records carry an ordinal) show the completed item instead.
+    if (payload.type === 'image_generation_call' && typeof record.ordinal === 'number') {
+      return null
+    }
     return codexResponseItem(payload, baseId, timestamp)
   }
   if (record.type === 'event_msg') {
@@ -118,6 +123,9 @@ function codexResponseItem(
       timestamp,
       source: 'transcript'
     }
+  }
+  if (payload.type === 'image_generation_call') {
+    return codexGeneratedImage({ ...payload, type: 'ImageGeneration' }, id, timestamp)
   }
   if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') {
     return {
@@ -206,6 +214,9 @@ function codexCompletedTurnItem(
   if (item.type === 'ContextCompaction') {
     return codexCompactionMarker(id, timestamp)
   }
+  if (item.type === 'ImageGeneration' || item.kind === 'image_gen.generation') {
+    return codexGeneratedImage(item, id, timestamp)
+  }
   const blocks = codexTurnItemBlocks(item.content)
   if (blocks.length === 0) {
     return null
@@ -217,6 +228,14 @@ function codexCompletedTurnItem(
     return { id, role: 'assistant', blocks, timestamp, source: 'transcript' }
   }
   return null
+}
+
+function codexGeneratedImage(raw: Record<string, unknown>, id: string, timestamp: number | null) {
+  const item = typeof raw.status === 'string' ? codexRolloutItem(raw) : null
+  const blocks = item?.type === 'imageGeneration' ? codexImageItemBody(item).blocks : null
+  return blocks
+    ? ({ id, role: 'assistant', blocks, timestamp, source: 'transcript' } as const)
+    : null
 }
 
 function codexCompactionMarker(id: string, timestamp: number | null): NativeChatMessage {
@@ -241,26 +260,18 @@ function codexTurnItemBlocks(content: unknown): NativeChatBlock[] {
     if (!item) {
       continue
     }
-    if (
-      item.type === 'text' ||
-      item.type === 'Text' ||
-      item.type === 'input_text' ||
-      item.type === 'output_text'
-    ) {
+    const kind = item.type
+    if (kind === 'text' || kind === 'Text' || kind === 'input_text' || kind === 'output_text') {
       const text = extractString(item.text)
       if (text) {
         blocks.push({ type: 'text', text })
       }
-      continue
-    }
-    if (item.type === 'image' || item.type === 'Image' || item.type === 'input_image') {
+    } else if (kind === 'image' || kind === 'Image' || kind === 'input_image') {
       const url = extractString(item.image_url) ?? extractString(item.url)
       if (url) {
         blocks.push({ type: 'image-ref', url })
       }
-      continue
-    }
-    if (item.type === 'local_image' || item.type === 'LocalImage') {
+    } else if (kind === 'local_image' || kind === 'LocalImage') {
       const path = extractString(item.path)
       if (path) {
         blocks.push({ type: 'image-ref', path })
@@ -272,10 +283,9 @@ function codexTurnItemBlocks(content: unknown): NativeChatBlock[] {
 
 /** Preserve raw argument shape for all consumers; callers needing structure decode it themselves. */
 function codexCallInput(payload: Record<string, unknown>): unknown {
-  if (payload.arguments !== undefined) {
-    return payload.arguments
-  }
-  return payload.input ?? payload.action ?? null
+  return payload.arguments !== undefined
+    ? payload.arguments
+    : (payload.input ?? payload.action ?? null)
 }
 
 function codexToolResult(output: unknown, callId: string | null): NativeChatBlock {
@@ -293,13 +303,9 @@ function codexSummaryText(summary: unknown): string | null {
   if (!Array.isArray(summary)) {
     return null
   }
-  const parts: string[] = []
-  for (const item of summary) {
-    const text = extractString(asRecord(item)?.text) ?? extractString(item)
-    if (text) {
-      parts.push(text)
-    }
-  }
+  const parts = summary
+    .map((item) => extractString(asRecord(item)?.text) ?? extractString(item))
+    .filter((text): text is string => Boolean(text))
   return parts.length ? parts.join('\n') : null
 }
 

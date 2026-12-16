@@ -32,6 +32,7 @@ import {
 type Props = {
   preview: MobileFilePreviewResult
   client?: MobileFilePreviewRpcSender | null
+  connected: boolean
   worktreeId?: string
   relativePath: string
   title: string
@@ -102,6 +103,7 @@ export function MobileFilePreviewBody({
       <MobileFileMediaPreview
         media={preview.media}
         client={activeClient}
+        connected={options.connected}
         title={options.title}
         swipe={options.swipe}
         refreshTerminalArtifactSource={
@@ -145,6 +147,7 @@ export function MobileFilePreviewBody({
         mode={options.previewMode}
         relativePath={options.relativePath}
         client={options.client}
+        connected={options.connected}
         worktreeId={options.worktreeId}
         content={preview.content}
         truncated={preview.truncated}

@@ -1,4 +1,5 @@
 import { useAppStore } from '@/store/index'
+import { dropWorkspacesOutsideWindow } from './sidebar-window-drop'
 import { getWorktreeReorderDropPoint } from './worktree-lineage-drag-drop'
 import { dropWriteRows, uniqueDraggedKeys } from './dragged-worktree-copies'
 import {
@@ -52,7 +53,11 @@ function commitStatusOrPinDrop(
 export function commitWorktreePointerDrop(args: PointerDropCommitArgs): void {
   const { event, drag, ctx } = args
   clearNativeChatDropTargetHighlight()
-  if (!ctx.refreshWorktreeDragSession()) {
+  if (
+    dropWorkspacesOutsideWindow(event, drag.pickedCopies) ||
+    drag.windowOnly ||
+    !ctx.refreshWorktreeDragSession()
+  ) {
     ctx.clearWorktreeDrag()
     return
   }

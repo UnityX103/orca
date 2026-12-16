@@ -42,7 +42,8 @@ export type FileExplorerOperationRoute = {
 
 export type FileExplorerOperationGuard = {
   route: FileExplorerOperationRoute
-  assertCurrent: () => FileExplorerOperationRoute
+  /** `provenRuntimeId`: the runtime an import's probe proved, which a woken host answers as. */
+  assertCurrent: (provenRuntimeId?: string) => FileExplorerOperationRoute
 }
 
 export type FileExplorerOwnerState = Pick<
@@ -231,8 +232,8 @@ export function captureFileExplorerOperationGuard(
   }
   return {
     route: guardedRoute,
-    assertCurrent: () => {
-      generationGuard.assertCurrent()
+    assertCurrent: (provenRuntimeId) => {
+      generationGuard.assertCurrent(provenRuntimeId)
       if (
         readInstance() !== expectedInstanceId ||
         getExpectedSshConnectionGeneration(useAppStore.getState(), operationRoute) !==

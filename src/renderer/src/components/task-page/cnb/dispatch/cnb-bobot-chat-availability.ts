@@ -1,6 +1,6 @@
 // Whether this build may dispatch a CNB record to a native BoBot chat: the runtime record's API,
 // the target workspace's host, and a chat-capable BoBot there. Real limits are shown, not assumed.
-import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
+import { useRuntimeStatusByEnvironmentId } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { hostCapabilitiesFrom } from '@/lib/agent-session/launch/routing/agent-launch-route-input'
 import {
   LOCAL_EXECUTION_HOST_ID,
@@ -52,10 +52,8 @@ export function useCnbDispatchChatAvailability(args: {
 }): BoBotChatAvailability {
   const hostId = args.hostId ?? LOCAL_EXECUTION_HOST_ID
   const reads = args.apiSupported && Boolean(args.worktreeId)
-  const capabilities = useAppStoreWithHostStatuses(
-    (_state, statuses) => (reads ? hostCapabilitiesFrom(statuses, hostId) : null),
-    (a, b) => a === b || (a !== null && b !== null && a.join(',') === b.join(','))
-  )
+  const statuses = useRuntimeStatusByEnvironmentId()
+  const capabilities = reads ? hostCapabilitiesFrom(statuses, hostId) : null
   return bobotChatAvailabilityFor({
     apiSupported: args.apiSupported,
     hasWorkspace: Boolean(args.worktreeId),
