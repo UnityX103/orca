@@ -1196,6 +1196,7 @@ async function signMacComputerUseHelper(helperAppPath, packager) {
     isMacRelease && process.env.CSC_LINK && packager?.codeSigningInfo?.value
       ? await packager.codeSigningInfo.value
       : null
+  const keychainFile = codeSigningInfo?.keychainFile || process.env.CSC_KEYCHAIN || null
   const identity =
     sorcaLocalMacSigningIdentity ||
     (process.env.ORCA_COMPUTER_MACOS_SIGN_IDENTITY ??
@@ -1207,7 +1208,9 @@ async function signMacComputerUseHelper(helperAppPath, packager) {
   }
   // Why: TCC grants attach to this nested app's code identity. Sign it before
   // the outer Orca.app is sealed so production builds preserve that identity.
-  execFileSync('codesign', codesignArgs(identity, helperAppPath), { stdio: 'inherit' })
+  execFileSync('codesign', codesignArgs(identity, helperAppPath, keychainFile), {
+    stdio: 'inherit'
+  })
   execFileSync('codesign', ['--verify', '--deep', '--strict', helperAppPath], {
     stdio: 'inherit'
   })
@@ -1258,6 +1261,7 @@ async function signMacStandaloneHelper(helperPath, helperName, packager, entitle
     isMacRelease && process.env.CSC_LINK && packager?.codeSigningInfo?.value
       ? await packager.codeSigningInfo.value
       : null
+  const keychainFile = codeSigningInfo?.keychainFile || process.env.CSC_KEYCHAIN || null
   const identity =
     sorcaLocalMacSigningIdentity ||
     (process.env.CSC_NAME ??
@@ -1268,6 +1272,9 @@ async function signMacStandaloneHelper(helperPath, helperName, packager, entitle
   }
   // Why: nested executables must be signed before the outer app bundle is sealed.
   const args = ['--force', '--sign', identity]
+  if (keychainFile && identity !== '-') {
+    args.push('--keychain', keychainFile)
+  }
   if (isMacRelease) {
     args.push('--options', 'runtime', '--timestamp')
   }
@@ -1279,8 +1286,11 @@ async function signMacStandaloneHelper(helperPath, helperName, packager, entitle
   execFileSync('codesign', ['--verify', '--strict', helperPath], { stdio: 'inherit' })
 }
 
-function codesignArgs(identity, targetPath) {
+function codesignArgs(identity, targetPath, keychainFile) {
   const args = ['--force', '--deep', '--sign', identity]
+  if (keychainFile && identity !== '-') {
+    args.push('--keychain', keychainFile)
+  }
   if (isMacRelease) {
     args.push(
       '--options',
@@ -1295,6 +1305,9 @@ function codesignArgs(identity, targetPath) {
 }
 
 function findInstalledMacSigningIdentity(keychainFile) {
+  if (process.env.CSC_IDENTITY_AUTO_DISCOVERY === 'false' && !keychainFile) {
+    return null
+  }
   try {
     const output = execFileSync(
       'security',

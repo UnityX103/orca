@@ -30,9 +30,12 @@ export default async function sign(options) {
   const started = performance.now()
   // electron-builder can resolve "-" to a certificate name containing a hyphen.
   const localIdentity = process.env.SORCA_MAC_LOCAL_SIGNING_IDENTITY
+  const adHocOnly = !localIdentity && process.env.CSC_IDENTITY_AUTO_DISCOVERY === 'false'
   const signingOptions = localIdentity
     ? { ...options, identity: localIdentity, preAutoEntitlements: false }
-    : options
+    : adHocOnly
+      ? { ...options, identity: '-', keychain: undefined, preAutoEntitlements: false }
+      : options
   await signMacApp(signingOptions, { sign: signApplication, retry })
   console.log(
     `[mac-sign] batched signing completed in ${Math.round(performance.now() - started)}ms`

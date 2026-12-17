@@ -1,3 +1,4 @@
+const { resolve } = require('node:path')
 const base = require('./electron-builder.config.cjs')
 const { macInstaller, windowsInstaller } = require('./orca-distribution.cjs')
 const qa = process.env.SORCA_WINDOWS_QA === '1'
@@ -21,7 +22,10 @@ module.exports = {
   ],
   mac: {
     ...base.mac,
-    identity: '-'
+    identity: '-',
+    timestamp: 'none',
+    sign:
+      base.mac.sign ?? resolve(__dirname, './scripts/desktop-distribution/macos/sign-mac-app.mjs')
   },
   win: {
     ...base.win,

@@ -110,6 +110,7 @@ jobs:
       ORCA_LOCAL_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
       ORCA_BUILD_COMMIT: ${{ needs.prepare.outputs.sha }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      ORCA_COMPUTER_MACOS_SIGN_IDENTITY: '-'
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@v6
