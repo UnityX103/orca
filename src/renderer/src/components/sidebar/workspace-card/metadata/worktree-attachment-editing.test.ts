@@ -13,8 +13,17 @@ describe('parseWorkspaceAttachmentInput', () => {
         'https://bitbucket.org/ws/repo/pull-requests/12/diff',
         'https://bitbucket.example.com/projects/PROJ/repos/repo/pull-requests/12/overview',
         'https://codeberg.org/o/r/pulls/12/files',
-        'https://gitlab.com/pulls/12/-/merge_requests/3'
+        'https://gitlab.com/pulls/12/-/merge_requests/3',
+        'https://cnb.cool/nanzhaigame-xpy/mida2025/-/issues/129',
+        'https://cnb.cool/nanzhaigame-xpy/mida2025/-/pulls/57'
       ].map(readReference)
-    ).toEqual(['bitbucket pr 12', 'bitbucket pr 12', 'gitea pr 12', 'gitlab mr 3'])
+    ).toEqual([
+      'bitbucket pr 12',
+      'bitbucket pr 12',
+      'gitea pr 12',
+      'gitlab mr 3',
+      'cnb issue 129',
+      'cnb pr 57'
+    ])
   })
 })

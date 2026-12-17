@@ -172,6 +172,8 @@ export function useSourceIdentityActions(input: SourceIdentityActionsInput) {
     setLinkedTaskSourceContext(null)
     setLinkedIssue('')
     setLinkedPR(null)
+    setLinkedGitLabIssue(null)
+    setLinkedGitLabMR(null)
     setForkPushWarning(null)
     if (name === lastAutoNameRef.current) {
       lastAutoNameRef.current = ''
@@ -190,6 +192,8 @@ export function useSourceIdentityActions(input: SourceIdentityActionsInput) {
     setBranchNameOverride,
     setBranchNameOverridePreservesNameEdits,
     setForkPushWarning,
+    setLinkedGitLabIssue,
+    setLinkedGitLabMR,
     setLinkedIssue,
     setLinkedPR,
     setLinkedTaskSourceContext,

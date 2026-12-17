@@ -1,3 +1,7 @@
+export function isCnbHost(hostname: string): boolean {
+  return hostname.toLowerCase() === 'cnb.cool'
+}
+
 export function decodeCnbRepositoryPath(path: string): string | null {
   try {
     const parts = path.split('/').map(decodeURIComponent)
@@ -11,6 +15,25 @@ export function decodeCnbRepositoryPath(path: string): string | null {
   } catch {
     return null
   }
+}
+
+export function parseCnbWorkItemRoute(
+  pathname: string
+): { repository: string; type: 'issue' | 'pr'; number: number; route: string } | null {
+  const match = /^\/(.+)\/-\/(issues|pulls)\/(\d+)(?:\/.*)?$/.exec(pathname)
+  if (!match) {
+    return null
+  }
+  const repository = decodeCnbRepositoryPath(match[1])
+  const number = Number(match[3])
+  return repository && Number.isSafeInteger(number) && number > 0
+    ? {
+        repository,
+        type: match[2] === 'issues' ? 'issue' : 'pr',
+        number,
+        route: `/${match[1]}/-/${match[2]}`
+      }
+    : null
 }
 
 export function parseCnbWorkItemUrl(

@@ -84,4 +84,31 @@ describe('GitLab work item reference URLs', () => {
       expect(parseGitLabIssueOrMRLink(url)).toBeNull()
     }
   })
+
+  it('keeps cnb.cool /-/issues and /-/pulls URLs classified as CNB instead of GitLab', () => {
+    const cnbIssue = 'https://cnb.cool/nanzhaigame-xpy/mida2025/-/issues/129'
+    const cnbPull = 'https://cnb.cool/nanzhaigame-xpy/mida2025/-/pulls/57'
+
+    expect(parseGitLabIssueOrMRLink(cnbIssue)).toBeNull()
+    expect(parseGitLabIssueOrMRNumber(cnbIssue)).toBeNull()
+    expect(parseGitLabIssueOrMRLink(cnbPull)).toBeNull()
+
+    expect(parseWorkspaceReferenceUrl(cnbIssue)).toEqual({
+      provider: 'cnb',
+      type: 'issue',
+      number: 129,
+      url: cnbIssue
+    })
+    expect(parseWorkspaceReferenceUrl(`${cnbPull}/files`)).toEqual({
+      provider: 'cnb',
+      type: 'pr',
+      number: 57,
+      url: cnbPull
+    })
+    expect(getWorkspaceReferenceIdentity(parseWorkspaceReferenceUrl(cnbIssue))).toBe(
+      getWorkspaceReferenceIdentity(
+        parseWorkspaceReferenceUrl('https://cnb.cool/NanZhaiGame-XPY/MIDA2025/-/issues/129')
+      )
+    )
+  })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getWorkspaceSourceProvider } from './workspace-source'
+import { getWorkspaceSourceProvider, isGitLabIssueUrl } from './workspace-source'
 
 describe('getWorkspaceSourceProvider', () => {
   it.each([
@@ -10,5 +10,14 @@ describe('getWorkspaceSourceProvider', () => {
     expect(getWorkspaceSourceProvider({ type: 'issue', number: 0, title: 'Fix login', url })).toBe(
       'jira'
     )
+  })
+
+  it('does not classify cnb.cool /-/issues URLs as GitLab issues', () => {
+    const url = 'https://cnb.cool/nanzhaigame-xpy/mida2025/-/issues/129'
+    expect(isGitLabIssueUrl(url)).toBe(false)
+    expect(
+      getWorkspaceSourceProvider({ type: 'issue', number: 129, title: 'CNB issue', url })
+    ).toBe('cnb')
+    expect(isGitLabIssueUrl('https://gitlab.example.com/group/project/-/issues/129')).toBe(true)
   })
 })

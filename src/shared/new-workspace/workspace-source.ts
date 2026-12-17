@@ -1,4 +1,4 @@
-import { parseCnbWorkItemUrl } from '../cnb/cnb-work-item-url'
+import { isCnbHost, parseCnbWorkItemUrl } from '../cnb/cnb-work-item-url'
 import { parseJiraIssueUrl } from '../jira/jira-issue-url'
 import { getLinearOrganizationUrlKeyFromIssueUrl } from '../linear/links'
 import { branchRefLabel } from '../git/refs/branch-ref-label'
@@ -70,7 +70,11 @@ const GITLAB_ISSUE_PATH_RE = /\/-\/(?:issues|work_items)\//i
 
 export function isGitLabIssueUrl(url: string): boolean {
   try {
-    return GITLAB_ISSUE_PATH_RE.test(new URL(url).pathname)
+    const parsed = new URL(url)
+    if (isCnbHost(parsed.hostname)) {
+      return false
+    }
+    return GITLAB_ISSUE_PATH_RE.test(parsed.pathname)
   } catch {
     return GITLAB_ISSUE_PATH_RE.test(url)
   }
