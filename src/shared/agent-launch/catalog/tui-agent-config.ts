@@ -55,8 +55,6 @@ const TUI_AGENT_CONFIG_SOURCE: Record<TuiAgent, TuiAgentConfigSource> = {
     ctrlEnterEncoding: 'csi-u',
     ctrlDeleteEncoding: 'esc-d'
   },
-  // prettier-ignore
-  bobot: { detectCmd: 'bobot', promptInjectionMode: 'argv', argvPromptSeparator: '--', preflightTrust: 'bobot' },
   // Why: their commander parsers read a dash-leading prompt (`- [ ] fix …`) as an unknown option.
   // prettier-ignore
   codebuddy: { detectCmd: 'codebuddy', detectCmdAliases: ['cbc'], promptInjectionMode: 'argv', argvPromptSeparator: '--' },

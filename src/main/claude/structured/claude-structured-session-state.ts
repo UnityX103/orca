@@ -29,7 +29,6 @@ import type { AgentSessionProviderHandleLink } from '../../../shared/agent-sessi
 import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
 import type { ClaudeNamingInputs } from '../conversation-naming/claude-naming-invocation'
 import type { ClaudeInitializeFacts } from './startup/claude-structured-session-startup'
-import type { DirectoryAccountAgentDefinition } from '../../native-chat/agent-session-wire/providers/structured-agent-definition'
 
 import type { ClaudeStructuredSessionEvent } from './lifecycle/claude-structured-session-event'
 import type { ClaudePromptSuggestionPause } from './claude-prompt-suggestion-pause'
@@ -52,7 +51,6 @@ export type ClaudeAutoUnsettled =
   | { kind: 'fast-mode'; fastMode: string | undefined }
 
 export type ClaudeStructuredSessionAdapterDeps = {
-  definition?: DirectoryAccountAgentDefinition
   namingInputs?: (record: AgentSessionRecord) => Promise<ClaudeNamingInputs>
   namingRecord?: (sessionId: string) => AgentSessionRecord | null | undefined
   atRestCommands?: ClaudeAtRestCommandCatalog

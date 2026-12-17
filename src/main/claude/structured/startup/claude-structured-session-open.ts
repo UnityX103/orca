@@ -73,7 +73,6 @@ async function openStartingClaudeSession(
         providerSessionId: session.providerSessionId,
         resumesTranscript,
         account,
-        useClaudeAuthCheck: deps.definition === undefined,
         launchSendsCustomAuthHeader,
         requestTimeoutMs: deps.requestTimeoutMs,
         emit: (event) => emit(session, event)

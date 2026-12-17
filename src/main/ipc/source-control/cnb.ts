@@ -27,7 +27,6 @@ import { getStoredRepoExecutionHostId } from '../../workspaces/execution-host/re
 import { guardWslUncPathAccess } from '../../wsl/filesystem/wsl-unc-access-gate'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { registerCnbReviewHandlers } from './cnb-review'
-import { registerCnbTaskDispatchHandlers } from './cnb-task-dispatch'
 import { registerCnbInlineReadHandlers } from './cnb-inline-reads'
 import {
   issueWriteRequest as issueWriteSchema,
@@ -139,7 +138,6 @@ async function resolveRepoSlug(store: Store, repoId: string): Promise<string | n
 }
 
 export function registerCnbHandlers(store: Store, runtime: OrcaRuntimeService): void {
-  registerCnbTaskDispatchHandlers(runtime, store, (repoId) => resolveRepoSlug(store, repoId))
   registerCnbReviewHandlers(store, runtime)
   registerCnbInlineReadHandlers(store, (repoId) => resolveRepoSlug(store, repoId))
   ipcMain.handle('cnb:connect', (_event, token: unknown) => connectCnb(token))

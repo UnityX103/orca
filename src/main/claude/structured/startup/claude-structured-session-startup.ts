@@ -78,22 +78,19 @@ export async function readClaudeStartupFacts(input: {
   providerSessionId: string
   resumesTranscript: boolean
   account?: AgentSessionAccountKind
-  useClaudeAuthCheck?: boolean
   launchSendsCustomAuthHeader: boolean
   requestTimeoutMs: number | undefined
   emit: (event: ClaudeStructuredSessionEvent) => void
 }): Promise<ClaudeInitializeFacts> {
   let settingsAuthSnapshot: ClaudeExternalAuthSettingsSnapshot | null | undefined
   const control = input.connection.initializationResult().then(async (result) => {
-    if (input.useClaudeAuthCheck !== false) {
-      settingsAuthSnapshot = await verifyClaudeStartupAuth({
-        result,
-        account: input.account,
-        launchSendsCustomAuthHeader: input.launchSendsCustomAuthHeader,
-        readSettings: () =>
-          readClaudeStructuredSessionSettings(input.connection, input.requestTimeoutMs)
-      })
-    }
+    settingsAuthSnapshot = await verifyClaudeStartupAuth({
+      result,
+      account: input.account,
+      launchSendsCustomAuthHeader: input.launchSendsCustomAuthHeader,
+      readSettings: () =>
+        readClaudeStructuredSessionSettings(input.connection, input.requestTimeoutMs)
+    })
     return result
   })
   const initialization = await Promise.race([

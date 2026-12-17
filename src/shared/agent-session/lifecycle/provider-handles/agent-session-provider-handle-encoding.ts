@@ -47,11 +47,10 @@ export function agentSessionProviderHandleBelongsTo(
 /** Claude's resume cursor is its leaf: the transcript entry a resume continues from. */
 export function claudeProviderHandle(
   sessionId: string,
-  leafUuid: string | null,
-  namespace: AgentSessionProviderHandleNamespace = CLAUDE_STRUCTURED_HANDLE_NAMESPACE
+  leafUuid: string | null
 ): AgentSessionProviderHandle {
   return {
-    ...namespace,
+    ...CLAUDE_STRUCTURED_HANDLE_NAMESPACE,
     nativeId: sessionId,
     ...(leafUuid === null ? {} : { resumeCursor: leafUuid })
   }

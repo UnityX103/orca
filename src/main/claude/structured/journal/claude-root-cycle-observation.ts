@@ -3,12 +3,15 @@ import type { ClaudeContextFacts } from '../../context-usage/claude-context-fact
 import type { ClaudeStructuredSessionEvent } from '../lifecycle/claude-structured-session-event'
 import { journalClaudeFullAccessRefusal } from '../permissions/claude-full-access-refusal-notice'
 import type { ClaudeOpenTurn } from '../turns/claude-open-turn'
-import { isRootClaudeFrame, observeClaudeRootTurnFrame } from '../turns/claude-turn-opening'
+import { isRootClaudeFrame } from '../turns/claude-turn-opening'
 import type { ClaudeJournalTranslatorDeps } from './claude-journal-translator-contract'
 
 type ClaudeRootCycleObservationDeps = {
   context: Pick<ClaudeContextFacts, 'observe'>
-  turn: ClaudeOpenTurn
+  turn: Pick<
+    ClaudeOpenTurn,
+    'observeProviderCycleStart' | 'observeProviderCycleWork' | 'inputChoiceWorkObserved'
+  >
   deps: ClaudeJournalTranslatorDeps
   turnScope: () => AgentJournalTurnScope
 }
@@ -23,7 +26,19 @@ export function observeClaudeRootCycleFrame(
   if (!isRootClaudeFrame(event.message)) {
     return
   }
-  observeClaudeRootTurnFrame(turn, event)
+  if (event.message.type === 'system' && event.message.subtype === 'init') {
+    turn.observeProviderCycleStart()
+  } else if (
+    event.startsTurn === true ||
+    event.message.type === 'assistant' ||
+    event.message.type === 'stream_event'
+  ) {
+    turn.observeProviderCycleWork()
+    turn.inputChoiceWorkObserved ||=
+      event.message.type !== 'assistant' ||
+      event.message.is_api_error_message !== true ||
+      event.startedSend != null
+  }
   // Checked on every root frame: an approved plan settles the fallback without a new init.
   journalClaudeFullAccessRefusal(deps, turnScope)
 }
