@@ -39,7 +39,7 @@ import { rebindReusedStructuredWorker } from '../../structured-workers/orchestra
 import { placedWorkerParty } from '../follow-up/worker-follow-up-placement'
 
 export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unknown> {
-  const { runtime, db, coordinator, callerSession, orchestrationMutation, personWorktree } = args
+  const { runtime, db, coordinator, callerSession, orchestrationMutation, followUp } = args
   const recordStart = prepareWorkerStartCard(runtime, callerSession)
   // `--terminal` names a party: a chat by its `/clear` root address, as its Dispatch does.
   const terminal = args.params.terminal && resolveDispatchAssigneeParty(args.params.terminal, db)
@@ -52,8 +52,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
     resolveWorkerWorktreeCreationTarget({ runtime, requestedWorktree, callerWorktreeId, ...params })
   const coordinatorWorktreeId = await refuseUnmatchedWorkerSelector(
     { flag: '--from', value: params.from },
-    async () =>
-      personWorktree?.id ?? resolveDispatchCallerWorktreeId(runtime, params.from, callerSession)
+    () => resolveDispatchCallerWorktreeId(runtime, params.from, callerSession)
   )
   const existingWorktree =
     requestedWorktree === 'current' ? `id:${coordinatorWorktreeId}` : requestedWorktree
@@ -62,7 +61,7 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
     params,
     createsWorktree,
     existingWorktree,
-    reopensTerminal: args.followUp?.reopensTerminal,
+    reopensTerminal: followUp?.reopensTerminal,
     targetLabel,
     runtime,
     resolveTarget: async () =>
@@ -74,19 +73,19 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
   const creationTarget = createsWorktree
     ? await creationTargetFor(coordinatorWorktreeId)
     : undefined
-  const resolvedWorktree = await refuseUnmatchedWorkerSelector(
-    targetLabel,
-    async () =>
-      personWorktree ?? resolveExistingWorkerWorkspace(runtime, creationTarget, existingWorktree)
+  const resolvedWorktree = await refuseUnmatchedWorkerSelector(targetLabel, () =>
+    resolveExistingWorkerWorkspace(runtime, creationTarget, existingWorktree)
   )
-  await assertExplicitWorkerUsable({
-    runtime,
-    db,
-    terminal,
-    from: params.from,
-    coordinator,
-    resolvedWorktreeId: resolvedWorktree?.id
-  })
+  if (terminal) {
+    await assertExplicitWorkerUsable({
+      runtime,
+      db,
+      terminal,
+      from: params.from,
+      coordinator,
+      resolvedWorktreeId: resolvedWorktree?.id
+    })
+  }
   const preflight = await preflightWorkerLaunchMode({
     ...args,
     params,
@@ -94,13 +93,11 @@ export async function startLocalWorker(args: LocalWorkerStartArgs): Promise<unkn
     resolvedWorktree,
     creationTarget,
     chat,
-    requireChat: Boolean(personWorktree),
-    reopensTerminal: args.followUp?.reopensTerminal,
+    reopensTerminal: followUp?.reopensTerminal,
     resolvedLaunch
   })
   let { mode } = preflight
   const { launch, warning: retryLaunchWarning } = preflight
-  const followUp = args.followUp
   if (followUp?.retainedChat) {
     await runtime.ensureStructuredAgentSessionHost()
   }

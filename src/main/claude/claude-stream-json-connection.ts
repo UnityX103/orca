@@ -1,4 +1,3 @@
-import { withoutRejectedClaudeApiKey } from './configuration/claude-rejected-api-key'
 import { withOrcaClaudeChatEntrypoint } from '../../shared/agent-launch/startup/claude-chat-entrypoint'
 import { loadClaudeAgentSdk } from './claude-agent-sdk-loader'
 import { claudeStartupAnswerObservation } from './child-process/claude-startup-answer-observation'
@@ -6,7 +5,9 @@ import type { ProviderProcessSpawner } from '../provider-process/provider-proces
 import type * as ClaudeAgentSdk from '@anthropic-ai/claude-agent-sdk'
 import type { CanUseTool, OnUserDialog, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { spawnProcess } from '@orca/process-host'
-import { buildClaudeStreamJsonEnvironment } from './child-process/claude-child-process-environment'
+import { buildClaudeChildProcessEnv } from './child-process/claude-child-process-environment'
+import { withoutInheritedClaudeConfigDir } from './structured/launch/claude-config-dir-pin'
+import { withoutRejectedClaudeApiKey } from './configuration/claude-rejected-api-key'
 import {
   createClaudeControlSurface,
   type ClaudeControlSurface
@@ -37,7 +38,6 @@ export type ClaudeStreamJsonLaunch = {
   /** Orca's resolved user CLI; the SDK falls back to a bundled binary that is not installed. */
   pathToClaudeCodeExecutable: string
   prefixArgs?: readonly string[]
-  agent?: string
   options: ClaudeStructuredSdkOptions
   cwd: string
   env?: Record<string, string>
@@ -107,16 +107,19 @@ export async function openClaudeStreamJsonConnection(
   const { query } = await loadClaudeAgentSdk()
   const startup = claudeStartupAnswerObservation(handlers.onStdout)
   const spawner = createClaudeCodeProcessSpawn(spawnImpl, process.platform, launch, startup.feed)
-  const env = buildClaudeStreamJsonEnvironment(launch)
-  const childEnv = launch.agent ? env : await withoutRejectedClaudeApiKey(env)
-  await launch.beforeSpawn?.(launch.cwd, childEnv)
+  // Always supply scrubbed env to prevent ambient auth leaks; only launch.env may pin CLAUDE_CONFIG_DIR.
+  const inheritedEnv = withoutInheritedClaudeConfigDir(process.env)
+  const env = await withoutRejectedClaudeApiKey(
+    buildClaudeChildProcessEnv(launch.env, { inheritedEnv, envToDelete: launch.envToDelete })
+  )
+  await launch.beforeSpawn?.(launch.cwd, env)
   const inbox = createClaudeUserMessageQueue()
   const session = (queryImpl ?? query)({
     prompt: inbox.messages,
     options: {
       ...launch.options,
       cwd: launch.cwd,
-      env: withOrcaClaudeChatEntrypoint(childEnv, process.platform),
+      env: withOrcaClaudeChatEntrypoint(env, process.platform),
       pathToClaudeCodeExecutable: launch.pathToClaudeCodeExecutable,
       spawnClaudeCodeProcess: spawner.spawn,
       ...spawner.agentEndedCanUseTool(handlers.canUseTool),

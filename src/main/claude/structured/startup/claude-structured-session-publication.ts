@@ -119,9 +119,7 @@ export function createClaudeSessionPublication(input: {
 }): { acquisition: AgentSessionAcquisition; session: ClaudeSession } {
   const acquisitionGeneration = mintClaudeAcquisitionGeneration(input.deps)
   const linkId = input.deps.mintLinkId?.()
-  const definition = input.deps.definition ?? CLAUDE_STRUCTURED_AGENT
   const link = claudeProviderHandleLink({
-    namespace: { agent: definition.agent, transport: definition.handleTransport },
     sessionId: input.launch.providerSessionId,
     leafUuid: input.leafUuid,
     resumed: input.launch.continuesChain,
@@ -158,7 +156,10 @@ export function createClaudeSessionPublication(input: {
         : {
             kind: 'fresh',
             route: input.launch.accountRecipe?.route ?? 'unknown',
-            accountHome: agentSessionAccountHome(definition, input.launch.claudeConfigDir),
+            accountHome: agentSessionAccountHome(
+              CLAUDE_STRUCTURED_AGENT,
+              input.launch.claudeConfigDir
+            ),
             ...(input.launch.accountRecipe
               ? {
                   accountAcquisition: {

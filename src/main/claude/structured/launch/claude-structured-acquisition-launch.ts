@@ -102,10 +102,7 @@ export async function resolveClaudeAcquisitionLaunch(args: {
           ...input.identity,
           providerHandle: claudeProviderHandle(
             resumeSession.providerSessionId,
-            resumeSession.turnEndLeafUuid,
-            deps.definition
-              ? { agent: deps.definition.agent, transport: deps.definition.handleTransport }
-              : undefined
+            resumeSession.turnEndLeafUuid
           )
         }
       : input.identity

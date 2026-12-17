@@ -66,7 +66,6 @@ const CLAUDE_SWITCHES = [
 ]
 const EXTRA_CARRIERS: Partial<Record<TuiAgent, readonly string[]>> = {
   claude: CLAUDE_PERMISSION_OPTIONS,
-  bobot: CLAUDE_PERMISSION_OPTIONS,
   'claude-agent-teams': CLAUDE_PERMISSION_OPTIONS,
   codex: ['-a', '--ask-for-approval', '-s', '--sandbox', '--yolo', '--not-so-yolo', '--full-auto'],
   grok: ['--permission-mode', '--always-approve', '--yolo', '--dangerously-skip-permissions'],
@@ -100,12 +99,11 @@ const EXTRA_VALUES: Partial<Record<TuiAgent, readonly string[]>> = {
 }
 const EXTRA_SWITCHES: Partial<Record<TuiAgent, readonly string[]>> = {
   claude: CLAUDE_SWITCHES,
-  bobot: CLAUDE_SWITCHES,
   'claude-agent-teams': CLAUDE_SWITCHES,
   grok: GROK_LAUNCH_SWITCHES
 }
 const MODEL_VALUES = ['--model', '--effort']
-const CLAUDE_PERMISSION_GRAMMAR: readonly TuiAgent[] = ['claude', 'claude-agent-teams', 'bobot']
+const CLAUDE_PERMISSION_GRAMMAR: readonly TuiAgent[] = ['claude', 'claude-agent-teams']
 export const CLAUDE_VARIADIC = [
   '--tools',
   '--allowedTools',

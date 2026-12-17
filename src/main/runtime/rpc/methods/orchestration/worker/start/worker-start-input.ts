@@ -32,7 +32,6 @@ export type LocalWorkerStartArgs = {
   coordinator: OrchestrationCallerIdentity | null
   callerSession?: OrchestrationEntryCaller
   callerScope?: RpcCallerScope
-  personWorktree?: { id: string; repoId: string; instanceId?: string }
   existingTask?: TaskRow
   orchestrationMutation?: WorkerStartMutation
   /** Settings-driven; the executing host still gets to refuse below. */

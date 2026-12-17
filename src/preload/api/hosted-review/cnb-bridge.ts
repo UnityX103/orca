@@ -3,11 +3,6 @@ import type { CnbConnectResult, CnbCredentialStatus } from '../../../shared/cnb/
 import type { CnbReviewDetails } from '../../../shared/cnb/cnb-review-details'
 import type { CnbHostedReviewMutationInput } from '../../../shared/rpc-contract/source-control/hosted-review-params'
 import type {
-  CnbTaskDispatch,
-  CnbTaskDispatchRequest,
-  CnbTaskDispatchTarget
-} from '../../../shared/cnb/cnb-task-dispatch'
-import type {
   CnbAttachmentResult,
   CnbDetailResult,
   CnbIssueDetail,
@@ -58,10 +53,6 @@ export const cnbApi = {
   }): Promise<CnbDetailResult<CnbPullDetail>> => ipcRenderer.invoke('cnb:pull-detail', request),
   pullChecks: (request: { repoId: string; number: number }): Promise<CnbPullChecksResult> =>
     ipcRenderer.invoke('cnb:pull-checks', request),
-  getTaskDispatch: (target: CnbTaskDispatchTarget): Promise<CnbTaskDispatch | null> =>
-    ipcRenderer.invoke('cnb:task-dispatch-get', target),
-  startTaskDispatch: (request: CnbTaskDispatchRequest): Promise<CnbTaskDispatch> =>
-    ipcRenderer.invoke('cnb:task-dispatch-start', request),
   viewer: (): Promise<{ username: string; nickname: string | null } | null> =>
     ipcRenderer.invoke('cnb:viewer'),
   members: (request: { repoId: string }): Promise<CnbMemberListResult> =>

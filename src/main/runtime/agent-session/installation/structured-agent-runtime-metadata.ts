@@ -1,5 +1,3 @@
-import { BOBOT_STRUCTURED_RUNTIME_METADATA } from '../../../bobot/bobot-structured-runtime'
-import { bobotModelCatalogDiscovery } from '../../../bobot/bobot-model-catalog'
 import { agentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { applyStructuredChatWorkspaceTrust } from '../../../agent-launch/trust/agent-workspace-trust-spawn'
 import { ACP_LAUNCH_SPECS } from '../../../acp/launch/acp-launch-registry'
@@ -43,7 +41,7 @@ import type {
 } from './structured-agent-runtime-registration-types'
 
 export type StructuredAgentRuntimeCatalogEntry =
-  | { kind: 'pi' | 'codex' | 'claude' | 'bobot'; metadata: StructuredAgentRuntimeMetadata }
+  | { kind: 'pi' | 'codex' | 'claude'; metadata: StructuredAgentRuntimeMetadata }
   | { kind: 'acp'; metadata: StructuredAgentRuntimeMetadata; spec: AcpLaunchSpec }
 
 // Why the host's data folder: a start runs Orca's installed release before PATH.
@@ -68,7 +66,7 @@ function acpChatProgram(spec: AcpLaunchSpec): StructuredAgentChatProgram {
   }
 }
 
-function cliChatProgram(agent: 'claude' | 'codex' | 'bobot'): StructuredAgentChatProgram {
+function cliChatProgram(agent: 'claude' | 'codex'): StructuredAgentChatProgram {
   return {
     resolve: async (env, commandSettings) => {
       const homePath = env.HOME ?? env.USERPROFILE
@@ -77,11 +75,9 @@ function cliChatProgram(agent: 'claude' | 'codex' | 'bobot'): StructuredAgentCha
       return { ...(await resolveStructuredAgentCommandAsync(agent, commandSettings, options)), env }
     },
     // Hosts without the user's own install can install Orca's copy.
-    ...(agent === 'bobot' ? {} : { installable: () => managedAgentCli(agent).available() })
+    installable: () => managedAgentCli(agent).available()
   }
 }
-
-export const BOBOT_CHAT_PROGRAM = cliChatProgram('bobot')
 
 function acpMetadata(spec: AcpLaunchSpec): StructuredAgentRuntimeMetadata {
   const { minimumVersions, sharedToolProcess } = spec
@@ -218,14 +214,6 @@ export const STRUCTURED_AGENT_RUNTIME_CATALOG: readonly StructuredAgentRuntimeCa
             getClaudeConfigDirectory: services.getClaudeConfigDirectory
           })
         )
-    }
-  },
-  {
-    kind: 'bobot',
-    metadata: {
-      ...BOBOT_STRUCTURED_RUNTIME_METADATA,
-      chatProgram: BOBOT_CHAT_PROGRAM,
-      modelCatalog: (context) => bobotModelCatalogDiscovery(context, BOBOT_CHAT_PROGRAM.resolve)
     }
   },
   ...ACP_LAUNCH_SPECS.map((spec): StructuredAgentRuntimeCatalogEntry => ({

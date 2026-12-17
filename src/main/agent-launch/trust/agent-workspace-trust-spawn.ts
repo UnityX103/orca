@@ -121,7 +121,7 @@ export function applyAgentWorkspaceTrustToSpawn(
 /** Chats start their agent without a trust prompt: read-only Codex chats need folder trust to load
  *  .codex config, and Claude Chat drops a folder's .claude/settings.json allow rules without it. */
 export async function applyStructuredChatWorkspaceTrust(
-  preset: 'claude' | 'codex' | 'bobot',
+  preset: 'claude' | 'codex',
   args: {
     workspacePath: string
     launchEnv: Record<string, string | undefined>
