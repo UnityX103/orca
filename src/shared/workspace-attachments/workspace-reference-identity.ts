@@ -1,3 +1,4 @@
+import { isCnbHost, parseCnbWorkItemRoute } from '../cnb/cnb-work-item-url'
 import { parseJiraIssueUrl, JIRA_ISSUE_KEY_PATTERN } from '../jira/jira-issue-url'
 import { parseLinearIssueInput, parseLinearIssueUrlIntent } from '../linear/links'
 import { getTaskSourceCacheScope } from '../work-items/task-source-context'
@@ -17,12 +18,13 @@ const PUBLIC_REFERENCE_HOSTS = new Set([
   'gitlab.com',
   'codeberg.org',
   'bitbucket.org',
-  'dev.azure.com'
+  'dev.azure.com',
+  'cnb.cool'
 ])
 
 function referenceHostProvider(host: string): WorkspaceAttachment['provider'] | undefined {
-  if (host === 'linear.app') {
-    return 'linear'
+  if (host === 'linear.app' || isCnbHost(host)) {
+    return host === 'linear.app' ? 'linear' : 'cnb'
   }
   return PUBLIC_REFERENCE_HOSTS.has(host)
     ? (getPublicForgeProviderForHost(host) ?? undefined)
@@ -32,7 +34,8 @@ function referenceHostProvider(host: string): WorkspaceAttachment['provider'] | 
 const CASE_INSENSITIVE_PATH_PROVIDERS: ReadonlySet<WorkspaceAttachment['provider']> = new Set([
   'github',
   'gitlab',
-  'gitea'
+  'gitea',
+  'cnb'
 ])
 
 function referenceUrl(input: string): URL {
@@ -118,6 +121,15 @@ function parseReferenceRoute(
       jiraIdentifier: jira.issueKey,
       url: url.href
     }
+  }
+  if (isCnbHost(url.hostname)) {
+    const cnb = parseCnbWorkItemRoute(url.pathname)
+    if (cnb) {
+      return numberedReference(url, 'cnb', cnb.type, cnb.route, String(cnb.number))
+    }
+    throw new Error(
+      'Unsupported reference URL. Use a PR, MR or issue URL with an identifiable provider route.'
+    )
   }
   // /-/work_items/N is GitLab's newer route for issues.
   const gitlab = /^(\/.+)\/-\/(merge_requests|issues|work_items)\/(\d+)(?:\/.*)?$/.exec(

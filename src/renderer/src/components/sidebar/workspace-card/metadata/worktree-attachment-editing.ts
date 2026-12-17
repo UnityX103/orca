@@ -17,7 +17,7 @@ import { parseGitHubIssueOrPRLink } from '../../../../../../shared/github/reposi
 import { parseGitLabIssueOrMRLink } from '../../../../../../shared/new-workspace/gitlab-links'
 import { parseLinearIssueInput } from '../../../../../../shared/linear/links'
 import { parseJiraIssueUrl } from '../../../../../../shared/jira/jira-issue-url'
-import { parseCnbWorkItemUrl } from '../../../../../../shared/cnb/cnb-work-item-url'
+import { isCnbHost, parseCnbWorkItemUrl } from '../../../../../../shared/cnb/cnb-work-item-url'
 import { isWorkItemLinkQueryTooLarge } from '../../../../../../shared/new-workspace/work-item-link-query-bounds'
 
 export const ATTACHMENT_INPUT_KINDS = [
@@ -195,7 +195,7 @@ function parseOtherReviewUrl(value: string): WorkspaceAttachment | null {
   } catch {
     return null
   }
-  if (url.username || url.password) {
+  if (url.username || url.password || isCnbHost(url.hostname)) {
     return null
   }
   // Why: links copied from a review's Diff, Files or Commits tab carry that tab after the number.

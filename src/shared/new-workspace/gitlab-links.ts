@@ -1,3 +1,4 @@
+import { isCnbHost } from '../cnb/cnb-work-item-url'
 import { isPositiveSafeInteger } from '../validation/positive-safe-integer'
 import { isWorkItemLinkQueryTooLarge } from './work-item-link-query-bounds'
 
@@ -43,6 +44,10 @@ export function parseGitLabIssueOrMRNumber(input: string): number | null {
   } catch {
     return null
   }
+  // CNB shares /-/issues/ paths on cnb.cool and must not be treated as GitLab.
+  if (isCnbHost(url.hostname)) {
+    return null
+  }
 
   const match = GL_ITEM_PATH_RE.exec(toGitLabIssueRoutePath(url.pathname))
   if (!match) {
@@ -70,6 +75,10 @@ export function parseGitLabIssueOrMRLink(input: string): {
   try {
     url = new URL(trimmed)
   } catch {
+    return null
+  }
+  // CNB shares /-/issues/ paths on cnb.cool and must not be treated as GitLab.
+  if (isCnbHost(url.hostname)) {
     return null
   }
 

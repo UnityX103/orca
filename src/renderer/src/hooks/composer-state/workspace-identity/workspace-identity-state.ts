@@ -19,10 +19,7 @@ type WorkspaceIdentityStateInput = Pick<
 
 import { useState, useMemo, useCallback, type SetStateAction } from 'react'
 import type { CreateWorktreeArgs } from '../../../../../shared/worktree/create-types'
-import {
-  getWorkspaceSourceProvider,
-  isGitLabIssueUrl
-} from '../../../../../shared/new-workspace/workspace-source'
+import { getWorkspaceSourceProvider } from '../../../../../shared/new-workspace/workspace-source'
 import {
   type SmartNameMode,
   isBlockingJiraUrlIntent
@@ -47,6 +44,56 @@ export function resolveDraftBaseBranchNamesWorkspace(args: {
   return args.persistDraft ? (args.draftValue ?? true) : true
 }
 
+/** Derive legacy provider-specific slots only when the initial item belongs to that provider. */
+export function resolveInitialLinkedWorkItemSlots(args: {
+  initialLinkedWorkItem: WorkspaceIdentityStateInput['initialLinkedWorkItem']
+  linkedWorkItemSeedIdentity: WorkspaceIdentityStateInput['linkedWorkItemSeedIdentity']
+  newWorkspaceDraft: WorkspaceIdentityStateInput['newWorkspaceDraft']
+  persistDraft: boolean
+}): {
+  linkedIssue: string
+  linkedPR: number | null
+  linkedGitLabIssue: number | null
+  linkedGitLabMR: number | null
+} {
+  const { initialLinkedWorkItem, linkedWorkItemSeedIdentity, newWorkspaceDraft, persistDraft } =
+    args
+  const initialProvider = initialLinkedWorkItem
+    ? getWorkspaceSourceProvider(initialLinkedWorkItem)
+    : null
+  const linkedIssue =
+    linkedWorkItemSeedIdentity?.type === 'issue'
+      ? String(linkedWorkItemSeedIdentity.number)
+      : persistDraft && newWorkspaceDraft?.linkedIssue
+        ? newWorkspaceDraft.linkedIssue
+        : initialLinkedWorkItem?.type === 'issue' && initialProvider === 'github'
+          ? String(initialLinkedWorkItem.number)
+          : ''
+  const linkedPR =
+    linkedWorkItemSeedIdentity?.type === 'pr'
+      ? linkedWorkItemSeedIdentity.number
+      : linkedWorkItemSeedIdentity?.type === 'issue'
+        ? null
+        : persistDraft && newWorkspaceDraft?.linkedPR !== undefined
+          ? newWorkspaceDraft.linkedPR
+          : initialLinkedWorkItem?.type === 'pr' && initialProvider === 'github'
+            ? initialLinkedWorkItem.number
+            : null
+  const linkedGitLabIssue =
+    persistDraft && newWorkspaceDraft?.linkedGitLabIssue !== undefined
+      ? newWorkspaceDraft.linkedGitLabIssue
+      : initialLinkedWorkItem?.type === 'issue' && initialProvider === 'gitlab'
+        ? initialLinkedWorkItem.number
+        : null
+  const linkedGitLabMR =
+    persistDraft && newWorkspaceDraft?.linkedGitLabMR !== undefined
+      ? newWorkspaceDraft.linkedGitLabMR
+      : initialLinkedWorkItem?.type === 'mr' && initialProvider === 'gitlab'
+        ? initialLinkedWorkItem.number
+        : null
+  return { linkedIssue, linkedPR, linkedGitLabIssue, linkedGitLabMR }
+}
+
 export function useWorkspaceIdentityState(input: WorkspaceIdentityStateInput) {
   const {
     agentLaunchWorkspace,
@@ -64,50 +111,24 @@ export function useWorkspaceIdentityState(input: WorkspaceIdentityStateInput) {
     settings
   } = input
 
-  const [linkedIssue, setLinkedIssue] = useState<string>(() => {
-    if (linkedWorkItemSeedIdentity?.type === 'issue') {
-      return String(linkedWorkItemSeedIdentity.number)
-    }
-    if (persistDraft && newWorkspaceDraft?.linkedIssue) {
-      return newWorkspaceDraft.linkedIssue
-    }
-    if (
-      initialLinkedWorkItem?.type === 'issue' &&
-      getWorkspaceSourceProvider(initialLinkedWorkItem) === 'github'
-    ) {
-      return String(initialLinkedWorkItem.number)
-    }
-    return ''
+  const initialSlots = resolveInitialLinkedWorkItemSlots({
+    initialLinkedWorkItem,
+    linkedWorkItemSeedIdentity,
+    newWorkspaceDraft,
+    persistDraft
   })
 
-  const [linkedPR, setLinkedPR] = useState<number | null>(() => {
-    if (linkedWorkItemSeedIdentity?.type === 'pr') {
-      return linkedWorkItemSeedIdentity.number
-    }
-    if (linkedWorkItemSeedIdentity?.type === 'issue') {
-      return null
-    }
-    if (persistDraft && newWorkspaceDraft?.linkedPR !== undefined) {
-      return newWorkspaceDraft.linkedPR
-    }
-    return initialLinkedWorkItem?.type === 'pr' ? initialLinkedWorkItem.number : null
-  })
+  const [linkedIssue, setLinkedIssue] = useState<string>(() => initialSlots.linkedIssue)
 
-  const [linkedGitLabIssue, setLinkedGitLabIssue] = useState<number | null>(() => {
-    if (persistDraft && newWorkspaceDraft?.linkedGitLabIssue !== undefined) {
-      return newWorkspaceDraft.linkedGitLabIssue
-    }
-    return initialLinkedWorkItem?.type === 'issue' && isGitLabIssueUrl(initialLinkedWorkItem.url)
-      ? initialLinkedWorkItem.number
-      : null
-  })
+  const [linkedPR, setLinkedPR] = useState<number | null>(() => initialSlots.linkedPR)
 
-  const [linkedGitLabMR, setLinkedGitLabMR] = useState<number | null>(() => {
-    if (persistDraft && newWorkspaceDraft?.linkedGitLabMR !== undefined) {
-      return newWorkspaceDraft.linkedGitLabMR
-    }
-    return initialLinkedWorkItem?.type === 'mr' ? initialLinkedWorkItem.number : null
-  })
+  const [linkedGitLabIssue, setLinkedGitLabIssue] = useState<number | null>(
+    () => initialSlots.linkedGitLabIssue
+  )
+
+  const [linkedGitLabMR, setLinkedGitLabMR] = useState<number | null>(
+    () => initialSlots.linkedGitLabMR
+  )
 
   const [baseBranch, setBaseBranch] = useState<string | undefined>(
     persistDraft ? newWorkspaceDraft?.baseBranch : initialBaseBranch
