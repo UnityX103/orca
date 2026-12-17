@@ -115,6 +115,7 @@ type CreateWorktreeArgsWithSystemProvenance = CreateWorktreeArgs & {
 import {
   getWorktreeNameGitPlatform,
   sanitizeWorktreeName,
+  sanitizeEnglishWorktreeBranchSegments,
   sanitizeWorktreeBranchName,
   computeWorktreePath,
   computeWorkspaceRootAsync,
@@ -130,7 +131,17 @@ import { resolveCreateBranchName } from '../../git/worktrees/creation/resolve-cr
 import { mergeWorktree } from './metadata/worktree-metadata-merge'
 import { resolveCreatedWorktree } from './creation/created-worktree-reconciliation'
 import { notifyLineageRepos } from '../../workspaces/catalog/worktree-lineage-change-notification'
-import { composeWorktreeId, getRepoIdFromWorktreeId } from '../../../shared/worktree/id'
+import {
+  composeWorktreeId,
+  getRepoIdFromWorktreeId,
+  splitWorktreeId
+} from '../../../shared/worktree/id'
+import { containsNonAscii } from '../../../shared/worktree/naming/english-branch-name'
+import { suggestionPathBasename } from '../../../shared/worktree/naming/worktree-name-suggestion'
+import {
+  resolveEnglishNewWorktreeNames,
+  resolveEnglishReuseFolderName
+} from '../../workspaces/creation/english-worktree-create-name'
 import {
   getConnectionExecutionHostId,
   getRepoExecutionHostId,
@@ -172,7 +183,7 @@ import {
   registerWorktreeRootsForRepo
 } from './removal/registered-worktree-roots-cache'
 import {
-  createWorktreeCopiedPaths,
+  createWorktreeCopiedPathsWithMetrics,
   createWorktreeLinkedPaths,
   createWorktreeSharedPaths
 } from './linked-paths/worktree-symlinks'
@@ -218,6 +229,7 @@ import {
 import {
   holdInFlightWorktreeCreate,
   openWorktreeCreatePathClaim,
+  resolveCreatePathAlias,
   type WorktreeCreatePathClaim
 } from '../../workspaces/creation/worktree-create-in-flight'
 import {
@@ -226,6 +238,10 @@ import {
   isReservedWorktreeCreatePath
 } from '../../workspaces/recycle/worktree-recycle-host'
 import type { RecycledCheckoutClaim } from '../../workspaces/recycle/worktree-recycle-claim'
+import {
+  EMPTY_WORKTREE_INCLUDE_COPY_METRICS,
+  type WorktreeIncludeCopyMetrics
+} from '../../workspaces/recycle/worktree-recycle-metrics'
 import { isWslMoveWorktreeBlocked } from '../../persistence/moving-wsl-projects/orchestration/wsl-move-background-backoff'
 import {
   hostWorktreeTarget,
@@ -1105,8 +1121,8 @@ async function performLocalWorktreeCreate(
 
   const requestedName = args.name
   const gitPlatform = getWorktreeNameGitPlatform(repo.path, localWorktreeGitOptions)
-  const sanitizedName = sanitizeWorktreeName(args.name, gitPlatform)
-  const branchSafeName = sanitizeWorktreeBranchName(args.name, gitPlatform)
+  const rawSanitizedName = sanitizeWorktreeName(args.name, gitPlatform)
+  const rawBranchSafeName = sanitizeWorktreeBranchName(args.name, gitPlatform)
   const displayNameRequest = resolveWorktreeCreateDisplayNameRequest(
     args.displayName,
     args.displayNameKind,
@@ -1300,7 +1316,7 @@ async function performLocalWorktreeCreate(
   )
 
   let effectiveRequestedName = requestedName
-  let effectiveSanitizedName = sanitizedName
+  let effectiveSanitizedName = rawSanitizedName
   let branchName = ''
   let worktreePath = ''
 
@@ -1312,41 +1328,33 @@ async function performLocalWorktreeCreate(
   let lastBranchConflictKind: 'local' | 'remote' | null = null
   let lastExistingPR: Awaited<ReturnType<typeof getPRForBranch>> | null = null
   let lastExistingReviewNumber: number | null = null
-  const shouldRetireGeneratedName =
-    args.nameWasGenerated === true && isGeneratedWorktreeCreateName(sanitizedName)
   const exactName = args.branchIntent === 'create-exact'
-  if (args.nameWasGenerated !== true || args.branchNameOverride) {
-    assertNoPendingWorktreeRemovalConflict(repo.path, {
-      worktreePath:
-        args.nameWasGenerated === true
-          ? undefined
-          : ensurePathWithinWorkspace(
-              computeWorktreePath(sanitizedName, repo.path, worktreePathSettings, workspaceRoot),
-              workspaceRoot
-            ),
-      branch:
-        args.branchNameOverride ||
-        (await resolveCreateBranchName(
-          repo.path,
-          undefined,
-          branchSafeName,
-          settings,
-          username,
-          localWorktreeGitOptions,
-          !exactName
-        ))
-    })
-  }
+  const selectedReviewBranch = getSelectedReviewBranch(args)
+  const needsRetiredRegistry =
+    (args.nameWasGenerated === true && isGeneratedWorktreeCreateName(rawSanitizedName)) ||
+    containsNonAscii(args.name) ||
+    Boolean(args.branchNameOverride && containsNonAscii(args.branchNameOverride))
+  const retiredNameRegistry = needsRetiredRegistry
+    ? await getRetiredNameRegistryForRepo(store, repo, store.getRepos(), settings)
+    : null
+  const usedBasenames = needsRetiredRegistry
+    ? Object.keys(store.getAllWorktreeMeta?.() ?? {})
+        .map((id) => splitWorktreeId(id))
+        .filter((parsed): parsed is NonNullable<typeof parsed> => parsed !== null)
+        .map((parsed) => suggestionPathBasename(parsed.worktreePath))
+    : []
+
+  // Step 1: Check explicit, legacy-remote, PR/MR, and implicit existing-branch reuse with the raw branch first.
   if (
     args.branchIntent === 'open-existing' &&
     args.branchNameOverride &&
     !args.pushTarget &&
-    getSelectedReviewBranch(args) === null
+    selectedReviewBranch === null
   ) {
     branchName = await resolveCreateBranchName(
       repo.path,
       args.branchNameOverride,
-      branchSafeName,
+      rawBranchSafeName,
       settings,
       username,
       localWorktreeGitOptions
@@ -1370,7 +1378,7 @@ async function performLocalWorktreeCreate(
     }
   }
   if (args.branchIntent === 'open-existing-v2') {
-    if (!args.branchNameOverride || args.pushTarget || getSelectedReviewBranch(args)) {
+    if (!args.branchNameOverride || args.pushTarget || selectedReviewBranch) {
       throw new Error(
         'Reuse branch requires an explicit branch selection without a review push target.'
       )
@@ -1378,7 +1386,7 @@ async function performLocalWorktreeCreate(
     branchName = await resolveCreateBranchName(
       repo.path,
       args.branchNameOverride,
-      branchSafeName,
+      rawBranchSafeName,
       settings,
       username,
       localWorktreeGitOptions
@@ -1410,25 +1418,156 @@ async function performLocalWorktreeCreate(
     }
     selectedReuseBranchName = branchName
   }
-  const pathIsAvailable = (): boolean => {
+  const allowImplicitReuseBase = args.branchIntent !== 'create-new' && !exactName
+  const adoptingExistingReviewBranch = Boolean(
+    allowImplicitReuseBase &&
+    selectedReviewBranch &&
+    args.branchNameOverride &&
+    (args.pushTarget?.branchName === args.branchNameOverride ||
+      remoteTrackingBase?.branch === args.branchNameOverride)
+  )
+  const initialNamingBaseBranch = remoteTrackingBase ? remoteTrackingBase.ref : baseBranch
+  if (
+    !selectedReuseBranchName &&
+    !adoptingExistingReviewBranch &&
+    allowImplicitReuseBase &&
+    (containsNonAscii(args.name) ||
+      Boolean(args.branchNameOverride && containsNonAscii(args.branchNameOverride)))
+  ) {
+    try {
+      const originalBranchCandidate = await resolveCreateBranchName(
+        repo.path,
+        args.branchNameOverride,
+        rawBranchSafeName,
+        settings,
+        username,
+        localWorktreeGitOptions,
+        true
+      )
+      if (
+        await canCheckoutExistingLocalBranch(
+          repo.path,
+          originalBranchCandidate,
+          initialNamingBaseBranch,
+          localWorktreeGitOptions
+        )
+      ) {
+        branchName = originalBranchCandidate
+        checkoutExistingBranch = true
+        selectedExistingLocalBranchName = originalBranchCandidate
+        selectedReuseBranchName = originalBranchCandidate
+      }
+    } catch {
+      // Unusable raw ref falls through to English new-branch normalization.
+    }
+  }
+
+  // Step 2: Convert new-branch candidates to English ASCII before suffixing & conflict checks.
+  let sanitizedName: string
+  let branchSafeName: string
+  let effectiveBranchNameOverride: string | undefined
+  let retryBranchNameOverride: string | undefined
+  let shouldRetireGeneratedName: boolean
+  let disableImplicitReuse = false
+  let disableImplicitReuseOnRetry = false
+  if (selectedReuseBranchName || adoptingExistingReviewBranch) {
+    const reuseFolder = resolveEnglishReuseFolderName({
+      requestedName: args.name,
+      gitPlatform,
+      retiredNameRegistry,
+      usedNames: usedBasenames
+    })
+    sanitizedName = reuseFolder.sanitizedName
+    branchSafeName = reuseFolder.sanitizedName
+    effectiveBranchNameOverride = args.branchNameOverride
+    retryBranchNameOverride = args.branchNameOverride
+      ? containsNonAscii(args.branchNameOverride)
+        ? sanitizeEnglishWorktreeBranchSegments(args.branchNameOverride, gitPlatform) || undefined
+        : args.branchNameOverride
+      : undefined
+    shouldRetireGeneratedName =
+      reuseFolder.effectiveNameWasGenerated ||
+      (args.nameWasGenerated === true && isGeneratedWorktreeCreateName(sanitizedName))
+    disableImplicitReuseOnRetry = Boolean(
+      args.branchNameOverride && containsNonAscii(args.branchNameOverride)
+    )
+  } else {
+    const english = resolveEnglishNewWorktreeNames({
+      requestedName: args.name,
+      branchNameOverride: args.branchNameOverride,
+      exactName,
+      nameWasGenerated: args.nameWasGenerated === true,
+      gitPlatform,
+      retiredNameRegistry,
+      usedNames: usedBasenames
+    })
+    sanitizedName = english.sanitizedName
+    branchSafeName = english.branchSafeName
+    effectiveBranchNameOverride = english.branchNameOverride
+    retryBranchNameOverride = english.branchNameOverride
+    shouldRetireGeneratedName = english.effectiveNameWasGenerated
+    disableImplicitReuse = english.disableImplicitReuse
+    disableImplicitReuseOnRetry = english.disableImplicitReuse
+  }
+  effectiveSanitizedName = sanitizedName
+
+  if (
+    (!shouldRetireGeneratedName && args.nameWasGenerated !== true) ||
+    effectiveBranchNameOverride
+  ) {
+    assertNoPendingWorktreeRemovalConflict(repo.path, {
+      worktreePath:
+        shouldRetireGeneratedName || args.nameWasGenerated === true
+          ? undefined
+          : ensurePathWithinWorkspace(
+              computeWorktreePath(sanitizedName, repo.path, worktreePathSettings, workspaceRoot),
+              workspaceRoot
+            ),
+      branch:
+        selectedReuseBranchName ||
+        effectiveBranchNameOverride ||
+        (await resolveCreateBranchName(
+          repo.path,
+          undefined,
+          branchSafeName,
+          settings,
+          username,
+          localWorktreeGitOptions,
+          !exactName
+        ))
+    })
+  }
+  const pathIsAvailable = async (): Promise<boolean> => {
     worktreePath = ensurePathWithinWorkspace(
       computeWorktreePath(effectiveSanitizedName, repo.path, worktreePathSettings, workspaceRoot),
       workspaceRoot
     )
+    const aliasPath = await resolveCreatePathAlias(worktreePath)
     // Pending removals and archived workspaces still own paths Git may already have deleted.
-    return (
-      !existsSync(worktreePath) &&
-      !isReservedWorktreeCreatePath(store, repo, worktreePath) &&
-      pathClaim.claim(worktreePath)
-    )
+    const isBlocked = (): boolean =>
+      existsSync(worktreePath) ||
+      (aliasPath !== worktreePath && existsSync(aliasPath)) ||
+      isReservedWorktreeCreatePath(store, repo, worktreePath, aliasPath)
+    if (isBlocked()) {
+      return false
+    }
+    if (!pathClaim.claim(aliasPath)) {
+      return false
+    }
+    if (isBlocked()) {
+      pathClaim.release()
+      return false
+    }
+    return true
   }
   const resolveCandidateName = async (): Promise<void> => {
     await timing.time('resolve_name', async () => {
-      const retiredNameRegistry = shouldRetireGeneratedName
-        ? await getRetiredNameRegistryForRepo(store, repo, store.getRepos(), settings)
+      const activeRetiredNameRegistry = shouldRetireGeneratedName
+        ? (retiredNameRegistry ??
+          (await getRetiredNameRegistryForRepo(store, repo, store.getRepos(), settings)))
         : null
-      const isRetiredName = retiredNameRegistry
-        ? createRetiredNameLookup(retiredNameRegistry)
+      const isRetiredName = activeRetiredNameRegistry
+        ? createRetiredNameLookup(activeRetiredNameRegistry)
         : null
       // Existing review branches need matching branch/path suffixes rather than blocking creation.
       for (
@@ -1443,7 +1582,7 @@ async function performLocalWorktreeCreate(
           ? getGeneratedWorktreeCreateCandidate(
               sanitizedName,
               suffix,
-              retiredNameRegistry?.exhaustedTiers
+              activeRetiredNameRegistry?.exhaustedTiers
             )
           : getWorktreeCreateCandidate(sanitizedName, suffix)
         effectiveRequestedName = shouldRetireGeneratedName
@@ -1456,7 +1595,7 @@ async function performLocalWorktreeCreate(
         }
         attempts += 1
         if (selectedReuseBranchName) {
-          if (pathIsAvailable()) {
+          if (await pathIsAvailable()) {
             resolved = true
             break
           }
@@ -1468,7 +1607,10 @@ async function performLocalWorktreeCreate(
           repo.path,
           selectedExistingLocalBranchName
             ? selectedExistingLocalBranchName
-            : getBranchNameOverrideCandidate(args.branchNameOverride, suffix),
+            : getBranchNameOverrideCandidate(
+                suffix === 1 ? effectiveBranchNameOverride : retryBranchNameOverride,
+                suffix
+              ),
           shouldRetireGeneratedName
             ? effectiveSanitizedName
             : getWorktreeCreateCandidate(branchSafeName, suffix),
@@ -1487,11 +1629,15 @@ async function performLocalWorktreeCreate(
           )
           return checkoutExistingBranch
         }
+        const effectiveDisableImplicitReuse =
+          !selectedExistingLocalBranchName &&
+          (disableImplicitReuse || (suffix > 1 && disableImplicitReuseOnRetry))
         // Explicit branch selections retain the adoption-first path.
-        const preferExistingBranch = Boolean(
-          args.branchNameOverride || selectedExistingLocalBranchName
-        )
-        const allowImplicitReuse = args.branchIntent !== 'create-new' && !exactName
+        const preferExistingBranch =
+          !effectiveDisableImplicitReuse &&
+          Boolean(effectiveBranchNameOverride || selectedExistingLocalBranchName)
+        const allowImplicitReuse =
+          !effectiveDisableImplicitReuse && args.branchIntent !== 'create-new' && !exactName
         checkoutExistingBranch =
           allowImplicitReuse && preferExistingBranch && (await tryExistingBranch(branchName))
         if (exactName) {
@@ -1589,7 +1735,7 @@ async function performLocalWorktreeCreate(
           }
         }
 
-        if (!pathIsAvailable()) {
+        if (!(await pathIsAvailable())) {
           continue
         }
 
@@ -2137,19 +2283,22 @@ async function performLocalWorktreeCreate(
 
   // Repo .worktreeinclude promises private copies; skip paths already linked by user settings.
   let includeCopyWarning: string | undefined
+  let includeCopyMetrics: WorktreeIncludeCopyMetrics = { ...EMPTY_WORKTREE_INCLUDE_COPY_METRICS }
   if (includePaths.length > 0) {
     await timing.time('copy_worktreeinclude', async () => {
-      const skippedIncludePaths = await createWorktreeCopiedPaths(
+      const copied = await createWorktreeCopiedPathsWithMetrics(
         repo.path,
         created.path,
         includePaths
       )
-      includeCopyWarning = formatWorktreeIncludeCopyWarning(skippedIncludePaths)
+      includeCopyMetrics = copied.metrics
+      includeCopyWarning = formatWorktreeIncludeCopyWarning(copied.skipped)
       if (includeCopyWarning) {
         console.warn(`[worktree-include] ${includeCopyWarning}`)
       }
     })
   }
+  recycle.claim?.recordReuseLog(includeCopyMetrics)
 
   // Created branch hooks are authoritative; benign divergence from primary must not disable setup (#1280).
   let setup: CreateWorktreeResult['setup']

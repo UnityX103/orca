@@ -19,6 +19,7 @@ import {
   appendProvisioningLog,
   appendProvisioningWarnings
 } from '@/lib/workspace/creation/pending-creation-provisioning-log'
+import { resolveProvisionedRootBranch } from './ephemeral-vm-branch-name'
 
 export async function prepareRequestForCreate(
   creationId: string,
@@ -62,6 +63,21 @@ async function prepareEphemeralVmRecipeRequest(
     })
     return null
   }
+  let provisionedBranch: string | undefined
+  let provisionedBranchGenerated = false
+  if (recipe.checkoutMode === 'provisioned-root') {
+    const resolved = await resolveProvisionedRootBranch({
+      request,
+      sourceRepoId: recipe.sourceRepoId,
+      worktreesByRepo: store.worktreesByRepo ?? {}
+    })
+    if (!resolved.ok) {
+      store.updatePendingWorktreeCreation(creationId, { status: 'error', error: resolved.error })
+      return null
+    }
+    provisionedBranch = resolved.branch
+    provisionedBranchGenerated = resolved.generated
+  }
   store.updatePendingWorktreeCreation(creationId, {
     phase: 'provisioning-vm',
     provisioningLog: ''
@@ -81,7 +97,8 @@ async function prepareEphemeralVmRecipeRequest(
       workspaceName: request.name,
       ...(recipe.checkoutMode === 'provisioned-root'
         ? {
-            branch: request.branchNameOverride ?? request.name,
+            branch: provisionedBranch,
+            ...(provisionedBranchGenerated ? { branchWasGenerated: true } : {}),
             ...(request.baseBranch ? { ref: request.baseBranch } : {})
           }
         : {}),
@@ -123,6 +140,18 @@ async function prepareEphemeralVmRecipeRequest(
   const preparedRequest: WorktreeCreationRequest = {
     ...request,
     repoId: preparedTarget.setup.repo.id,
+    ...(preparedTarget.checkoutMode === 'provisioned-root' && provisionedBranch
+      ? {
+          branchNameOverride: provisionedBranch,
+          ...(provisionedBranch !== (request.branchNameOverride ?? request.name)
+            ? {
+                displayName: request.displayName ?? request.name,
+                displayNameKind: request.displayNameKind ?? 'user',
+                ...(provisionedBranchGenerated ? { nameWasGenerated: true } : {})
+              }
+            : {})
+        }
+      : {}),
     ...(preparedTarget.checkoutMode === 'provisioned-root'
       ? { baseBranch: request.baseBranch, compareBaseRef: request.compareBaseRef }
       : getEphemeralVmPortableBaseSelection(request)),

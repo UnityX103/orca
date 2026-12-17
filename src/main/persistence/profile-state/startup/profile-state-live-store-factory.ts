@@ -86,16 +86,21 @@ export async function createLiveProfileStateStore(
     })
     // Disabling new recycling must still let interrupted transactions settle.
     if (supportsNativeWorktreeRecycle()) {
-      const [{ recoverRecycleTransactions }, { recycleInstanceReader }] = await Promise.all([
+      const [
+        { recoverRecycleTransactions },
+        { normalizeHostIdleRecycleSlots, recycleInstanceReader }
+      ] = await Promise.all([
         import('../../../workspaces/recycle/worktree-recycle-recovery'),
         import('../../../workspaces/recycle/worktree-recycle-host')
       ])
       await recoverRecycleTransactions(
         store.getProfileStorageDirectory(),
         recycleInstanceReader(store)
-      ).catch((error: unknown) =>
-        console.warn('[worktree-recycle] Could not recover the pool journal', error)
       )
+        .then(() => normalizeHostIdleRecycleSlots(store))
+        .catch((error: unknown) =>
+          console.warn('[worktree-recycle] Could not recover the pool journal', error)
+        )
     }
     return { ...prepared, store }
   } catch (error) {

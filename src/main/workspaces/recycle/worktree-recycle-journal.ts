@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import { runKeyedSerializedOperation } from '../../../shared/concurrency/keyed-serialized-operations'
 import { getErrorCode } from '../../git/worktrees/worktree-operation-options'
@@ -14,6 +14,7 @@ const transactionPhase = lazyZodSchema(() =>
     'parking',
     'cleaning',
     'retiring',
+    'migrating',
     'idle',
     'reserved',
     'claiming',
@@ -47,6 +48,16 @@ const checkoutEntryShape = lazyZodSchema(() =>
     keep: z.array(z.string()),
     declared: z.boolean().optional(),
     phase: transactionPhase,
+    slotMoveTargetPath: z.string().optional(),
+    metrics: z
+      .object({
+        parkedTotalBytes: z.number().nonnegative().optional(),
+        keptBytes: z.number().nonnegative().optional(),
+        cleanedBytes: z.number().nonnegative().optional(),
+        trackedBytes: z.number().nonnegative().optional(),
+        complete: z.boolean().optional()
+      })
+      .optional(),
     nextInstanceId: z.string().optional(),
     nextBranch: z.string().optional(),
     nextBaseCommit: z.string().optional(),
@@ -133,11 +144,50 @@ export async function writeRecycleEntry(
   entry: RecycleEntry,
   remove = false
 ): Promise<void> {
-  const entries = readRecycleEntries(directory).filter((row) => row.id !== entry.id)
-  const journal: RecycleJournal = { version: 1, entries: remove ? entries : [...entries, entry] }
+  await updateRecycleEntries(directory, (existing) => {
+    const entries = existing.filter((row) => row.id !== entry.id)
+    return remove ? entries : [...entries, entry]
+  })
+}
+
+export async function updateRecycleEntries(
+  directory: string,
+  mutate: (entries: readonly RecycleEntry[]) => RecycleEntry[]
+): Promise<void> {
+  const entries = mutate(readRecycleEntries(directory))
+  const journal: RecycleJournal = { version: 1, entries }
   const file = journalFile(directory)
   await writeFileDurable(durableWriteTempPath(file), file, JSON.stringify(journal), 0o600)
   journals.set(directory, journal)
+}
+
+export function getRecycleEntryById(directory: string, id: string): RecycleEntry | undefined {
+  return readRecycleEntries(directory).find((row) => row.id === id)
+}
+
+export function recycleEntryTrackedPaths(row: RecycleEntry): string[] {
+  const paths = [row.checkout.path, row.checkout.physicalPath]
+  if (
+    row.slotMoveTargetPath &&
+    (row.phase === 'migrating' || (row.phase === 'pending' && row.interruptedPhase === 'migrating'))
+  ) {
+    paths.push(row.slotMoveTargetPath)
+    const physicalTargetPath = join(
+      dirname(row.checkout.physicalPath),
+      basename(row.slotMoveTargetPath)
+    )
+    if (physicalTargetPath !== row.slotMoveTargetPath) {
+      paths.push(physicalTargetPath)
+    }
+  }
+  return paths
+}
+
+export function recycleEntryMatchesPath(row: RecycleEntry, path: string): boolean {
+  const pathKey = canonicalWorktreePath(path).normalize('NFC')
+  return recycleEntryTrackedPaths(row).some(
+    (candidate) => canonicalWorktreePath(candidate).normalize('NFC') === pathKey
+  )
 }
 
 export function getRecycleEntry(
@@ -145,10 +195,15 @@ export function getRecycleEntry(
   repoId: string,
   path: string
 ): RecycleEntry | undefined {
-  const pathKey = canonicalWorktreePath(path).normalize('NFC')
-  return readRecycleEntries(directory).find(
-    (row) =>
-      row.scope.repoId === repoId &&
-      canonicalWorktreePath(row.checkout.path).normalize('NFC') === pathKey
-  )
+  let evictedMatch: RecycleEntry | undefined
+  for (const row of readRecycleEntries(directory)) {
+    if (row.scope.repoId !== repoId || !recycleEntryMatchesPath(row, path)) {
+      continue
+    }
+    if (row.phase !== 'evicted') {
+      return row
+    }
+    evictedMatch ??= row
+  }
+  return evictedMatch
 }

@@ -1,11 +1,9 @@
 import type { Repo } from '../../../shared/repository/repo-types'
-import type { Worktree } from '../../../shared/worktree/types'
 import type { CreateWorktreeArgs } from '../../../shared/worktree/create-types'
 import {
   getRepoExecutionHostId,
   getRepoRoutingConnectionId,
-  LOCAL_EXECUTION_HOST_ID,
-  type ExecutionHostId
+  LOCAL_EXECUTION_HOST_ID
 } from '../../../shared/execution-host/execution-host'
 import { isFolderRepo } from '../../../shared/repository/repo-kind'
 import { isWslUncPath } from '../../../shared/file-access/wsl-paths'
@@ -18,7 +16,13 @@ import type { WorktreeCreatePathClaim } from '../creation/worktree-create-in-fli
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
 import { composeWorktreeId, splitWorktreeId } from '../../../shared/worktree/id'
 import { readWorktreeMetaForHost } from '../../persistence/host-qualified-worktree-meta'
-import { getRecycleEntry, withRecycleJournal, writeRecycleEntry } from './worktree-recycle-journal'
+import {
+  getRecycleEntry,
+  readRecycleEntries,
+  recycleEntryMatchesPath,
+  withRecycleJournal,
+  writeRecycleEntry
+} from './worktree-recycle-journal'
 import type { RecycleInstanceReader } from './worktree-recycle-recovery'
 import { isWorktreePathReserved } from '../creation/reserved-worktree-path'
 import { selectIdleRecycleEntries } from './worktree-recycle-pool'
@@ -29,6 +33,21 @@ import {
   nativeWorktreeRecycleHostStatus,
   type RecycleHostSettings
 } from './worktree-recycle-host-setting'
+
+import {
+  hasLocalWorktreeMetaAtPath,
+  hasLocalWorktreeMetaAtPathAsync
+} from './worktree-recycle-instance'
+
+export { normalizeHostIdleRecycleSlots } from './worktree-recycle-slot-normalize'
+export {
+  assertRecycleInstance,
+  assertRecycleRequestInstance,
+  hasLocalWorktreeMetaAtPath,
+  hasLocalWorktreeMetaAtPathAsync,
+  recycleRequestInstance,
+  requiresRecycledWorkspaceInstance
+} from './worktree-recycle-instance'
 
 export function nativeRecycleHostGate(
   repo: Repo,
@@ -138,32 +157,51 @@ export async function reserveHostRecycledCheckout(args: {
     canClaim: (path, physicalPath) =>
       args.acceptsPath?.(path) !== false &&
       !isWorktreePathReserved(store, repo, path) &&
+      !isWorktreePathReserved(store, repo, physicalPath) &&
+      !hasLocalWorktreeMetaAtPath(store, path, physicalPath) &&
       args.pathClaim.claim(physicalPath),
     releasePath: args.pathClaim.release,
-    assertUnused: assertHostRecyclePathUnused
+    assertUnused: assertHostRecyclePathUnused,
+    isReservedPath: (path, aliasPath) =>
+      isWorktreePathReserved(store, repo, path) ||
+      Boolean(aliasPath && isWorktreePathReserved(store, repo, aliasPath)),
+    hasActiveMetaAtPath: (path, aliasPath) =>
+      hasLocalWorktreeMetaAtPathAsync(store, path, aliasPath)
   })
 }
 
 export function isReservedWorktreeCreatePath(
   store: Pick<RuntimeStore, 'getProfileStorageDirectory' | 'getAllWorktreeMeta'> | undefined,
   repo: Pick<Repo, 'id' | 'path' | 'connectionId' | 'executionHostId'>,
-  path: string
+  path: string,
+  aliasPath?: string
 ): boolean {
+  const candidates = aliasPath && aliasPath !== path ? [path, aliasPath] : [path]
   const directory = store?.getProfileStorageDirectory?.()
-  const entry =
-    directory && getRepoExecutionHostId(repo) === LOCAL_EXECUTION_HOST_ID
-      ? getRecycleEntry(directory, repo.id, path)
-      : undefined
-  return isWorktreePathReserved(store, repo, path) || Boolean(entry && entry.phase !== 'evicted')
+  const localHost = getRepoExecutionHostId(repo) === LOCAL_EXECUTION_HOST_ID
+  const blockedByRecycle =
+    Boolean(directory && localHost) &&
+    readRecycleEntries(directory!).some(
+      (row) =>
+        row.phase !== 'evicted' &&
+        candidates.some((candidate) => recycleEntryMatchesPath(row, candidate))
+    )
+  return (
+    candidates.some((candidate) => isWorktreePathReserved(store, repo, candidate)) ||
+    blockedByRecycle
+  )
 }
 
 export function recycleInstanceReader(store: RuntimeStore): RecycleInstanceReader {
-  return ({ scope, checkout }) =>
+  const reader: RecycleInstanceReader = ({ scope, checkout }, overridePath) =>
     readWorktreeMetaForHost(
       store,
-      composeWorktreeId(scope.repoId, checkout.path),
+      composeWorktreeId(scope.repoId, overridePath ?? checkout.path),
       LOCAL_EXECUTION_HOST_ID
     )
+  reader.hasAnyLocalMeta = (path, aliasPath) =>
+    hasLocalWorktreeMetaAtPathAsync(store, path, aliasPath)
+  return reader
 }
 
 export async function retireActiveRecyclePath(
@@ -219,87 +257,4 @@ export async function refreshRestoredRecycleProof(
     await writeRecycleEntry(directory, { ...entry, checkout })
     return { directoryIdentity: checkout.identity, marker: checkout.marker }
   })
-}
-
-export function assertRecycleInstance(
-  store: Pick<RuntimeStore, 'getProfileStorageDirectory'> & {
-    getWorktreeMetaForHost?: (
-      id: string,
-      hostId: ExecutionHostId
-    ) => Pick<WorktreeMeta, 'instanceId'> | undefined
-  },
-  worktreeId: string,
-  hostId: string | undefined,
-  expectedInstanceId: string | undefined
-): void {
-  if (hostId && hostId !== LOCAL_EXECUTION_HOST_ID) {
-    return
-  }
-  const directory = store.getProfileStorageDirectory?.()
-  const target = splitWorktreeId(worktreeId)
-  if (!target) {
-    return
-  }
-  const entry = directory
-    ? getRecycleEntry(directory, target.repoId, target.worktreePath)
-    : undefined
-  const current = store.getWorktreeMetaForHost?.(worktreeId, LOCAL_EXECUTION_HOST_ID)?.instanceId
-  if (!entry) {
-    if (current && expectedInstanceId && current !== expectedInstanceId) {
-      throw new Error('workspace_instance_changed')
-    }
-    return
-  }
-  if (
-    !expectedInstanceId ||
-    current !== expectedInstanceId ||
-    (entry.phase !== 'evicted' && (entry.phase !== 'active' || entry.nextInstanceId !== current))
-  ) {
-    throw new Error('workspace_instance_changed')
-  }
-}
-
-export function requiresRecycledWorkspaceInstance(
-  store: Pick<RuntimeStore, 'getProfileStorageDirectory'>,
-  worktreeId: string,
-  hostId: string | undefined
-): boolean {
-  const target = splitWorktreeId(worktreeId)
-  const directory = store.getProfileStorageDirectory?.()
-  return Boolean(
-    (!hostId || hostId === LOCAL_EXECUTION_HOST_ID) &&
-    directory &&
-    target &&
-    getRecycleEntry(directory, target.repoId, target.worktreePath)
-  )
-}
-
-export function recycleRequestInstance(
-  selector: string,
-  worktree: Pick<Worktree, 'identity'>,
-  expectedInstanceId: string | undefined
-): string | undefined {
-  return (
-    expectedInstanceId ??
-    (worktree.identity && selector === `identity:${worktree.identity.key}`
-      ? worktree.identity.instanceId
-      : undefined)
-  )
-}
-
-export function assertRecycleRequestInstance(
-  store: Parameters<typeof assertRecycleInstance>[0] | null,
-  repo: Repo,
-  worktree: Pick<Worktree, 'id' | 'identity' | 'hostId'>,
-  selector: string,
-  options: { checkRecycleInstance?: boolean; expectedInstanceId?: string }
-): void {
-  if (options.checkRecycleInstance && store) {
-    assertRecycleInstance(
-      store,
-      worktree.id,
-      worktree.hostId ?? getRepoExecutionHostId(repo),
-      recycleRequestInstance(selector, worktree, options.expectedInstanceId)
-    )
-  }
 }

@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createWorktreeCopiedPaths,
+  createWorktreeCopiedPathsWithMetrics,
   createWorktreeSharedPaths,
   removeWorktreeSymlinks
 } from './worktree-symlinks'
@@ -148,5 +149,60 @@ describe('removeWorktreeSymlinks', () => {
     writeFileSync(join(root, 'outside-file'), 'DO_NOT_DELETE')
     await removeWorktreeSymlinks(worktree, ['../outside-file'])
     expect(existsSync(join(root, 'outside-file'))).toBe(true)
+  })
+})
+
+describe('createWorktreeCopiedPathsWithMetrics', () => {
+  let root: string
+  let primary: string
+  let worktree: string
+  let warn: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'orca-copy-metrics-'))
+    primary = join(root, 'primary')
+    worktree = join(root, 'worktree')
+    mkdirSync(primary, { recursive: true })
+    mkdirSync(worktree, { recursive: true })
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    warn.mockRestore()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('distinguishes cloned, fallback-copied (single-charged), and budget-skipped entries', async () => {
+    writeFileSync(join(primary, 'cloned.txt'), '12345')
+    writeFileSync(join(primary, 'fallback.txt'), '12345678')
+    writeFileSync(join(primary, 'too-big.txt'), 'x'.repeat(200))
+
+    const { skipped, metrics } = await createWorktreeCopiedPathsWithMetrics(
+      primary,
+      worktree,
+      ['cloned.txt', 'fallback.txt', 'too-big.txt'],
+      {
+        platform: 'darwin',
+        copyBudget: { maxBytes: 50, maxEntries: 50 },
+        cloneWorktreePath: async (src, dst) => {
+          if (src.endsWith('fallback.txt') || src.endsWith('too-big.txt')) {
+            throw new Error('simulated clone failure')
+          }
+          writeFileSync(dst, readFileSync(src))
+        }
+      }
+    )
+
+    expect(skipped).toEqual([{ path: 'too-big.txt', reason: 'bytes' }])
+    expect(metrics).toEqual({
+      clonedBytes: 5,
+      clonedCount: 1,
+      copiedBytes: 8,
+      copiedCount: 1,
+      fallbackCopiedBytes: 8,
+      fallbackCopiedCount: 1,
+      skippedCount: 1,
+      failedCount: 0
+    })
   })
 })

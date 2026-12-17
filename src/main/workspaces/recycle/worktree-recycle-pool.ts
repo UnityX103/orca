@@ -1,15 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
+import { basename } from 'node:path'
 import type { Repo } from '../../../shared/repository/repo-types'
 import {
-  WORKTREE_RECYCLE_LOCK_PREFIX,
   worktreeRecycleSettings,
   type WorktreePoolStatus
 } from '../../../shared/worktree/recycle/worktree-recycle-types'
 import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
 import { readWorktreeList } from '../../git/worktrees/catalog/worktree-list-reader'
 import { bumpWorktreeScanGeneration } from '../../git/worktrees/catalog/worktree-scan-cache'
-import { getWorktreeSharedLinkPathsAsync } from '../../git/worktrees/content-paths/worktree-shared-directories'
 import {
   acquireRecycleLock,
   pinRecycleCheckout,
@@ -23,109 +22,40 @@ import {
 } from './worktree-recycle-git'
 import { buildRecyclePlan, applyRecyclePlan } from './worktree-recycle-manifest'
 import {
-  entryScopeKey,
   getRecycleEntry,
-  readRecycleEntries,
+  getRecycleEntryById,
   withRecycleJournal,
   writeRecycleEntry,
   type RecycleEntry
 } from './worktree-recycle-journal'
+import {
+  appendWorktreeRecycleLog,
+  buildParkRecycleLogRecord,
+  createRecycleMetricsBudget,
+  measureRelativePathsLogicalBytes
+} from './worktree-recycle-metrics'
+import {
+  persistOptionalParkedRecycleMetrics,
+  quarantineRecycleEntry,
+  recycleAuditScope,
+  recycleLockReason,
+  recyclePoolStatus,
+  verifyIdleRecycleEntry
+} from './worktree-recycle-pool-state'
 import { runRecycleRule } from './worktree-recycle-rule'
+import {
+  moveRecycleCheckoutToStandardSlotLocked,
+  normalizeIdleRecycleSlotNamesLocked
+} from './worktree-recycle-slot'
 
-export function recycleLockReason(entry: RecycleEntry): string {
-  return `${WORKTREE_RECYCLE_LOCK_PREFIX}${entry.id}:${entry.generation}`
-}
-
-export function selectIdleRecycleEntries(directory: string, scope: RecycleScope): RecycleEntry[] {
-  return readRecycleEntries(directory).filter(
-    (entry) => entry.phase === 'idle' && entryScopeKey(entry.scope) === entryScopeKey(scope)
-  )
-}
-
-export function recyclePoolStatus(
-  directory: string | undefined,
-  repo: Pick<Repo, 'id' | 'worktreeRecycle'> & { path?: string }
-): WorktreePoolStatus {
-  const settings = worktreeRecycleSettings(repo.worktreeRecycle)
-  const rows = (directory ? readRecycleEntries(directory) : []).filter(
-    (row) =>
-      row.scope.repoId === repo.id &&
-      (repo.path === undefined || areWorktreePathsEqual(row.scope.repoPath, repo.path)) &&
-      row.phase !== 'active' &&
-      row.phase !== 'evicted'
-  )
-  const idle = rows
-    .filter((row) => row.phase === 'idle')
-    .toSorted(
-      (left, right) =>
-        (settings.cleanupOrder === 'newest' ? -1 : 1) *
-        (left.checkout.createdAt - right.checkout.createdAt || left.id.localeCompare(right.id))
-    )
-  const excess =
-    settings.enabled && settings.idleLimit > 0 ? Math.max(0, idle.length - settings.idleLimit) : 0
-  return {
-    enabled: settings.enabled && settings.idleLimit > 0,
-    limit: settings.idleLimit,
-    excess,
-    directories: [...idle, ...rows.filter((row) => row.phase !== 'idle')].map((row) => ({
-      id: row.id,
-      generation: row.generation,
-      path: row.checkout.path,
-      root: row.scope.root,
-      createdAt: row.checkout.createdAt,
-      branch: row.branch,
-      baseCommit: row.baseCommit,
-      state: row.phase === 'idle' ? 'idle' : 'pending',
-      ...(row.phase === 'idle'
-        ? {}
-        : {
-            diagnostic: row.diagnostic ?? `Incomplete Git recycle transaction (${row.phase}).`
-          })
-    })),
-    suggested: idle.slice(0, excess).map(({ id, generation }) => ({ id, generation }))
-  }
-}
-
-export async function verifyIdleRecycleEntry(entry: RecycleEntry): Promise<void> {
-  const { scope, checkout } = entry
-  await verifyRecycleCheckout(scope, checkout)
-  const worktrees = await readWorktreeList(scope.repoPath)
-  const registered = worktrees.find((worktree) =>
-    areWorktreePathsEqual(worktree.path, checkout.path)
-  )
-  if (
-    !registered ||
-    registered.branch ||
-    registered.head !== entry.baseCommit ||
-    registered.lockReason !== recycleLockReason(entry) ||
-    !(await recycleLockMatches(checkout, recycleLockReason(entry)))
-  ) {
-    throw new Error(`The parked checkout or Git lock changed: ${checkout.path}`)
-  }
-}
-
-export async function quarantineRecycleEntry(
-  directory: string,
-  entry: RecycleEntry,
-  error: unknown
-): Promise<void> {
-  const detail = error instanceof Error ? error.message : String(error)
-  const diagnostic = `${entry.phase}: ${detail}`.slice(0, 1600)
-  await writeRecycleEntry(directory, {
-    ...entry,
-    phase: 'pending',
-    interruptedPhase: entry.interruptedPhase ?? entry.phase,
-    diagnostic
-  })
-}
-
-export async function recycleAuditScope(repo: Repo, physicalPath: string) {
-  return {
-    repoPath: repo.path,
-    worktreePath: physicalPath,
-    managedLinks: await getWorktreeSharedLinkPathsAsync(repo)
-  }
-}
+export {
+  quarantineRecycleEntry,
+  recycleAuditScope,
+  recycleLockReason,
+  recyclePoolStatus,
+  selectIdleRecycleEntries,
+  verifyIdleRecycleEntry
+} from './worktree-recycle-pool-state'
 
 export function parkWorkspaceForRecycle(args: {
   directory: string
@@ -139,10 +69,16 @@ export function parkWorkspaceForRecycle(args: {
   approvedRuleHash?: string
   expectedRuleHash?: string
   authorize: () => Promise<void>
+  assertUnused?: (path: string) => Promise<void>
+  isReservedPath?: (path: string, aliasPath?: string) => boolean
+  hasActiveMetaAtPath?: (path: string, aliasPath?: string) => boolean | Promise<boolean>
+  metricsBudgetOptions?: { timeoutMs?: number; maxEntries?: number }
+  logFilePath?: string
   quiesce: () => Promise<{ finish: (retired: boolean) => Promise<void> }>
   retire: () => Promise<void>
 }): Promise<{ clean: string[]; pool: WorktreePoolStatus }> {
   return withRecycleJournal(args.directory, async () => {
+    const startedAt = Date.now()
     const { directory, scope, repo } = args
     const settings = worktreeRecycleSettings(repo.worktreeRecycle)
     if (!settings.enabled || settings.idleLimit === 0) {
@@ -262,27 +198,98 @@ export function parkWorkspaceForRecycle(args: {
       ) {
         throw new Error('Local recycle targets changed during checkout.')
       }
+      const metricsBudget = createRecycleMetricsBudget(args.metricsBudgetOptions)
+      const cleanPathsToMeasure = clean.clean
+        .filter((item) => !item.linked)
+        .map((item) => item.path)
+      const cleanedMeasure = await measureRelativePathsLogicalBytes(
+        checkout.physicalPath,
+        cleanPathsToMeasure,
+        metricsBudget
+      )
+      // Re-verify detached HEAD, directory identity, lock and live occupancy after potentially slow sizing.
+      await verifyIdleRecycleEntry(entry)
+      await args.assertUnused?.(checkout.path)
       entry = { ...entry, keep: manifest.keep, declared: manifest.declared }
       await save('cleaning')
-      await applyRecyclePlan(checkout.physicalPath, clean, verify)
+      await applyRecyclePlan(checkout.physicalPath, clean, async () => {
+        await verifyIdleRecycleEntry(entry)
+        await args.assertUnused?.(checkout.path)
+      })
       await save('retiring')
       await args.retire()
       retired = true
       await verifyIdleRecycleEntry(entry)
-      entry = { ...entry, checking: undefined }
-      await save('idle')
-      const paths = clean.clean.map((path) => path.path)
-      console.info('[worktree-recycle] parked', {
-        path: checkout.path,
-        generation: entry.generation,
-        baseCommit,
-        clean: paths
+      const slotMove = await moveRecycleCheckoutToStandardSlotLocked({
+        directory,
+        entry,
+        guards: {
+          assertUnused: args.assertUnused,
+          isReservedPath: args.isReservedPath,
+          hasActiveMetaAtPath: args.hasActiveMetaAtPath,
+          onEntryPersisted: (persisted) => {
+            entry = persisted
+          }
+        }
       })
+      entry = slotMove.entry
+      const finalCheckout = entry.checkout
+      if (entry.phase !== 'idle') {
+        entry = { ...entry, checking: undefined, slotMoveTargetPath: undefined }
+        await save('idle')
+      }
+      // Post-move metrics are optional telemetry; isolate failures so a healthy idle slot is never quarantined.
+      const parkStats = await persistOptionalParkedRecycleMetrics({
+        directory,
+        entry,
+        nonLinkedKeepPaths: clean.keep.filter((item) => !item.linked).map((item) => item.path),
+        cleanedMeasure,
+        budget: metricsBudget
+      })
+      await normalizeIdleRecycleSlotNamesLocked({
+        directory,
+        scope,
+        excludeId: entry.id,
+        guardsForEntry: () => ({
+          assertUnused: args.assertUnused,
+          isReservedPath: args.isReservedPath,
+          hasActiveMetaAtPath: args.hasActiveMetaAtPath
+        })
+      })
+      const paths = clean.clean.map((path) => path.path)
+      appendWorktreeRecycleLog(
+        buildParkRecycleLogRecord({
+          repoId: scope.repoId,
+          fromPath: checkout.path,
+          toPath: finalCheckout.path,
+          renamed: slotMove.moved,
+          slotName: basename(finalCheckout.path),
+          oldBranch: git.branch,
+          oldCommit: git.head,
+          baseCommit,
+          generation: entry.generation,
+          cleanedCount: paths.length,
+          keptCount: clean.keep.length,
+          cleanedBytes: parkStats.cleanedBytes,
+          keptBytes: parkStats.keptBytes,
+          trackedBytes: parkStats.trackedBytes,
+          parkedTotalBytes: parkStats.parkedTotalBytes,
+          metricsComplete: parkStats.metricsComplete,
+          metricsReason: parkStats.metricsReason,
+          durationMs: Math.max(0, Date.now() - startedAt)
+        }),
+        { logFilePath: args.logFilePath }
+      )
       return { clean: paths, pool: recyclePoolStatus(directory, repo) }
     } catch (error) {
-      await (entry.phase === 'checking'
-        ? writeRecycleEntry(directory, previous ?? entry, previous === undefined)
-        : quarantineRecycleEntry(directory, entry, error))
+      if (entry.phase === 'checking') {
+        await writeRecycleEntry(directory, previous ?? entry, previous === undefined)
+      } else {
+        const latest = getRecycleEntryById(directory, entry.id) ?? entry
+        if (latest.phase !== 'pending') {
+          await quarantineRecycleEntry(directory, latest, error)
+        }
+      }
       throw error
     } finally {
       await gate?.finish(retired)

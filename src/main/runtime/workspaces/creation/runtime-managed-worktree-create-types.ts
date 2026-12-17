@@ -150,6 +150,7 @@ export type RuntimeLocalWorktreeCreateCandidate = {
   requestedDisplayName?: string
   displayNameKind: CreateWorktreeArgs['displayNameKind']
   effectiveSanitizedName: string
+  effectiveNameWasGenerated: boolean
   branchName: string
   checkoutExistingBranch: boolean
   worktreePath: string

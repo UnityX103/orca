@@ -26,6 +26,7 @@ export type PrepareEphemeralVmWorkspaceTargetArgs = {
   projectId: string
   workspaceName: string
   branch?: string
+  branchWasGenerated?: boolean
   ref?: string
   provisionId?: string
   setupExistingFolder: (
@@ -59,6 +60,7 @@ export async function prepareEphemeralVmWorkspaceTarget(
     projectId: args.projectId,
     workspaceName: args.workspaceName,
     ...(args.branch ? { branch: args.branch } : {}),
+    ...(args.branchWasGenerated ? { branchWasGenerated: true } : {}),
     ...(args.ref ? { ref: args.ref } : {}),
     ...(args.provisionId ? { provisionId: args.provisionId } : {})
   })

@@ -1,13 +1,25 @@
 import type { Worktree } from '../../../shared/worktree/types'
+import type { WorktreeMeta } from '../../../shared/worktree/meta-types'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../shared/execution-host/execution-host'
-import { composeWorktreeId, worktreeIdentityKey } from '../../../shared/worktree/id'
+import {
+  composeWorktreeId,
+  splitWorktreeId,
+  worktreeIdentityKey
+} from '../../../shared/worktree/id'
+import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
+import {
+  readAllWorktreeMetaForHost,
+  type HostQualifiedWorktreeMetaStore
+} from '../../persistence/host-qualified-worktree-meta'
 import type { RuntimeStore } from '../../runtime/construction/runtime-store-contract'
+import { resolveCreatePathAlias } from '../creation/worktree-create-in-flight'
 import { assertRecycleInstance, recycleRequestInstance } from './worktree-recycle-host'
-import { readRecycleEntries } from './worktree-recycle-journal'
+import { readRecycleEntries, recycleEntryTrackedPaths } from './worktree-recycle-journal'
 import { pathInsideRecycleWorkspace } from './worktree-recycle-path-comparison'
 
 const inFlightWorkspaceActions = new Map<string, number>()
 const inFlightLocalFilePaths = new Map<string, number>()
+const MAX_META_ALIAS_PASSES = 3
 
 async function holdActions<T>(
   actions: Map<string, number>,
@@ -60,8 +72,56 @@ export function assertNoRecycleScopedWorkspaceAction(worktreeId: string, path?: 
   }
 }
 
+type FenceMetaStore = Parameters<typeof assertRecycleInstance>[0] &
+  Partial<Pick<HostQualifiedWorktreeMetaStore, 'getAllWorktreeMeta' | 'getAllWorktreeMetaForHost'>>
+
+function readLocalHostMetaSnapshot(store: FenceMetaStore): Record<string, WorktreeMeta> | null {
+  if (store.getAllWorktreeMetaForHost) {
+    return store.getAllWorktreeMetaForHost(LOCAL_EXECUTION_HOST_ID)
+  }
+  if (store.getAllWorktreeMeta) {
+    return readAllWorktreeMetaForHost(
+      { getAllWorktreeMeta: store.getAllWorktreeMeta },
+      LOCAL_EXECUTION_HOST_ID
+    )
+  }
+  return null
+}
+
+async function warmLocalMetaAliasCache(
+  store: FenceMetaStore,
+  aliasByPath: Map<string, string>
+): Promise<Record<string, WorktreeMeta> | null> {
+  for (let pass = 0; pass < MAX_META_ALIAS_PASSES; pass += 1) {
+    const snapshot = readLocalHostMetaSnapshot(store)
+    if (!snapshot) {
+      return null
+    }
+    const missingPaths: string[] = []
+    for (const [worktreeId, meta] of Object.entries(snapshot)) {
+      if (meta.archivedCheckout || (meta.hostId && meta.hostId !== LOCAL_EXECUTION_HOST_ID)) {
+        continue
+      }
+      const parsed = splitWorktreeId(worktreeId)
+      if (parsed && !aliasByPath.has(parsed.worktreePath)) {
+        missingPaths.push(parsed.worktreePath)
+      }
+    }
+    if (missingPaths.length === 0) {
+      return snapshot
+    }
+    await Promise.all(
+      missingPaths.map(async (worktreePath) => {
+        aliasByPath.set(worktreePath, await resolveCreatePathAlias(worktreePath))
+      })
+    )
+  }
+  // If metadata keeps mutating across alias resolution passes, fail closed after final sync check.
+  return readLocalHostMetaSnapshot(store)
+}
+
 export async function withLocalRecycleFileAction<T>(
-  store: Parameters<typeof assertRecycleInstance>[0],
+  store: FenceMetaStore,
   paths: readonly string[],
   expectedInstanceId: string | undefined,
   action: () => Promise<T>
@@ -70,20 +130,90 @@ export async function withLocalRecycleFileAction<T>(
   if (!directory) {
     return action()
   }
-  for (const entry of readRecycleEntries(directory)) {
-    const { checkout, scope } = entry
-    if (
-      [checkout.path, checkout.physicalPath].some((root) =>
-        paths.some((path) => pathInsideRecycleWorkspace(root, path))
+  const resolvedTargets = await Promise.all(
+    paths.map(async (raw) => {
+      const alias = await resolveCreatePathAlias(raw)
+      return { raw, candidates: alias === raw ? [raw] : [raw, alias] }
+    })
+  )
+  const metaAliasByPath = new Map<string, string>()
+  await warmLocalMetaAliasCache(store, metaAliasByPath)
+
+  // Re-read journal and local-host metadata synchronously after all awaits so no stale instanceId can pass.
+  const entries = readRecycleEntries(directory)
+  const latestLocalMeta = readLocalHostMetaSnapshot(store)
+  const holdKeys = new Set<string>()
+  for (const { candidates } of resolvedTargets) {
+    for (const candidate of candidates) {
+      holdKeys.add(candidate)
+    }
+    const matched = entries.filter((entry) =>
+      recycleEntryTrackedPaths(entry).some((root) =>
+        candidates.some((candidate) => pathInsideRecycleWorkspace(root, candidate))
       )
-    ) {
+    )
+    if (matched.length === 0) {
+      continue
+    }
+    const liveMatches = matched.filter((entry) => entry.phase !== 'evicted')
+    if (liveMatches.length > 1) {
+      throw new Error('workspace_instance_changed')
+    }
+    if (liveMatches.length === 1) {
+      const owner = liveMatches[0]
       assertRecycleInstance(
         store,
-        composeWorktreeId(scope.repoId, checkout.path),
+        composeWorktreeId(owner.scope.repoId, owner.checkout.path),
         LOCAL_EXECUTION_HOST_ID,
         expectedInstanceId
       )
+      continue
     }
+    if (latestLocalMeta) {
+      const evictedRoots = matched.flatMap((entry) => recycleEntryTrackedPaths(entry))
+      const sameRootOwners: WorktreeMeta[] = []
+      for (const [worktreeId, meta] of Object.entries(latestLocalMeta)) {
+        if (meta.archivedCheckout || (meta.hostId && meta.hostId !== LOCAL_EXECUTION_HOST_ID)) {
+          continue
+        }
+        const parsed = splitWorktreeId(worktreeId)
+        if (!parsed) {
+          continue
+        }
+        const alias = metaAliasByPath.get(parsed.worktreePath)
+        if (alias === undefined) {
+          // A new local workspace appeared after warming aliases; fail closed rather than trust partial state.
+          throw new Error('workspace_instance_changed')
+        }
+        const ownerRoots =
+          alias === parsed.worktreePath ? [parsed.worktreePath] : [parsed.worktreePath, alias]
+        if (
+          ownerRoots.some((ownerRoot) =>
+            evictedRoots.some((evictedRoot) => areWorktreePathsEqual(ownerRoot, evictedRoot))
+          )
+        ) {
+          sameRootOwners.push(meta)
+        }
+      }
+      if (
+        sameRootOwners.length === 1 &&
+        Boolean(expectedInstanceId) &&
+        sameRootOwners[0].instanceId === expectedInstanceId
+      ) {
+        continue
+      }
+      throw new Error('workspace_instance_changed')
+    }
+    if (matched.length > 1) {
+      throw new Error('workspace_instance_changed')
+    }
+    const onlyEvicted = matched[0]
+    assertRecycleInstance(
+      store,
+      composeWorktreeId(onlyEvicted.scope.repoId, onlyEvicted.checkout.path),
+      LOCAL_EXECUTION_HOST_ID,
+      expectedInstanceId
+    )
   }
-  return holdActions(inFlightLocalFilePaths, paths, action)
+  return holdActions(inFlightLocalFilePaths, [...holdKeys], action)
 }

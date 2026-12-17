@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, unlink, writeFile } from 'node:fs/promises'
 
 import { tmpdir } from 'node:os'
 
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Repo } from '../../../../shared/repository/repo-types'
@@ -18,7 +18,12 @@ import { openWorktreeCreatePathClaim } from '../../../workspaces/creation/worktr
 import { exactNameLateCollision } from '../../../workspaces/creation/worktree-create-exact-name'
 import { pendingWorktreeRemovals } from '../../../workspaces/removal/worktree-removal-table'
 import { runtimePathExists } from '../catalog/runtime-worktree-filesystem'
-import { WorktreeCreateCollisionError } from '../../../../shared/new-workspace/worktree-create-collision'
+import {
+  WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE,
+  WorktreeCreateCollisionError,
+  WorktreeCreateEnglishBranchRequiredError
+} from '../../../../shared/new-workspace/worktree-create-collision'
+import { isGeneratedWorktreeCreateName } from '../../../../shared/new-workspace/worktree-create-retry-policy'
 import { WorktreeCreate } from '../../../../shared/rpc-contract/workspaces/worktree-create-params'
 import { buildManagedWorktreeCreateArgs } from '../../rpc/methods/workspaces/worktree-create-args'
 import { RuntimeRemoteFetchController } from '../../repositories/runtime-remote-fetch-controller'
@@ -478,19 +483,169 @@ describe('derived slash branches with real Git', () => {
     )
   })
 
-  it('normalizes reserved ref segments without changing the directory name', async () => {
+  it('normalizes reserved ref segments and strips non-ASCII into English branches and directories', async () => {
     const f = await fixture()
     const picked = await f.create({
       name: '/feature.lock//.中文 fix../item.lock.lock/',
       branchNameOverride: undefined,
       branchIntent: 'create-new'
     })
-    expect(picked.worktreePath).toBe(
-      join(f.workspaceRoot, 'feature.lock-.中文-fix.-item.lock.lock')
-    )
+    expect(picked.worktreePath).toBe(join(f.workspaceRoot, 'feature.lock-.-fix.-item.lock.lock'))
     expect(await git(picked.worktreePath, 'symbolic-ref', 'HEAD')).toBe(
-      'refs/heads/feature-lock/中文-fix/item.lock-lock'
+      'refs/heads/feature-lock/fix/item.lock-lock'
     )
+  })
+
+  it('enforces English ASCII for new branches, preserves Chinese display names, and still opens existing Chinese branches', async () => {
+    const f = await fixture('origin', { branchPrefix: 'custom', branchPrefixCustom: '团队team' })
+    // Existing unrelated ASCII branch `team/issue` must NOT be implicitly opened for `issue重复绑定`.
+    await git(f.repoPath, 'branch', 'team/issue')
+    const mixed = await f.candidate({
+      name: 'issue重复绑定',
+      branchNameOverride: undefined,
+      branchIntent: undefined
+    })
+    expect(mixed.checkoutExistingBranch).toBe(false)
+    expect(mixed.branchName).toBe('team/issue-2')
+    expect(mixed.requestedDisplayName).toBe('issue重复绑定')
+    expect(mixed.effectiveNameWasGenerated).toBe(false)
+
+    // Pure Chinese falls back to an English marine creature name and preserves Chinese display name.
+    const pureChinese = await f.candidate({
+      name: '复用工作区名字同步',
+      branchNameOverride: undefined,
+      branchIntent: 'create-new'
+    })
+    expect(pureChinese.branchName).toMatch(/^team\/[a-z0-9-]+$/)
+    expect(isGeneratedWorktreeCreateName(pureChinese.effectiveSanitizedName)).toBe(true)
+    expect(pureChinese.effectiveNameWasGenerated).toBe(true)
+    expect(pureChinese.requestedDisplayName).toBe('复用工作区名字同步')
+
+    // create-exact rejects Chinese and accented non-ASCII (`café`), and keeps exact ASCII (`fix+api`) verbatim.
+    await expect(
+      f.candidate({
+        name: '复用工作区名字同步',
+        branchNameOverride: undefined,
+        branchIntent: 'create-exact'
+      })
+    ).rejects.toMatchObject({
+      name: WorktreeCreateEnglishBranchRequiredError.name,
+      code: WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE
+    })
+    await expect(
+      f.candidate({
+        name: 'café',
+        branchNameOverride: undefined,
+        branchIntent: 'create-exact'
+      })
+    ).rejects.toMatchObject({
+      name: WorktreeCreateEnglishBranchRequiredError.name,
+      code: WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE
+    })
+    const exactPlus = await f.candidate({
+      name: 'fix+api',
+      branchNameOverride: 'fix+api',
+      branchIntent: 'create-exact'
+    })
+    expect(exactPlus.branchName).toBe('fix+api')
+
+    // Non-exact accented name (`café`) does not implicitly open an unrelated existing `team/cafe` branch.
+    await git(f.repoPath, 'branch', 'team/cafe')
+    const accentedNew = await f.candidate({
+      name: 'café',
+      branchNameOverride: undefined,
+      branchIntent: undefined
+    })
+    expect(accentedNew.checkoutExistingBranch).toBe(false)
+    expect(accentedNew.branchName).toBe('team/cafe-2')
+
+    // Merely attaching linkedPR without a matching proven existing PR branch still enforces English ASCII.
+    const linkedPrNew = await f.candidate({
+      name: '中文新任务',
+      branchNameOverride: '中文新分支',
+      branchIntent: undefined,
+      linkedPR: 99
+    })
+    expect(linkedPrNew.branchName).toMatch(/^team\/[a-z0-9-]+$/)
+    expect(linkedPrNew.requestedDisplayName).toBe('中文新任务')
+
+    // create-exact still rejects Chinese even when linkedPR + matching pushTarget are passed.
+    await expect(
+      f.candidate({
+        name: '中文PR',
+        branchNameOverride: '中文PR',
+        branchIntent: 'create-exact',
+        linkedPR: 99,
+        pushTarget: { remoteName: 'origin', branchName: '中文PR' }
+      })
+    ).rejects.toMatchObject({
+      name: WorktreeCreateEnglishBranchRequiredError.name,
+      code: WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE
+    })
+
+    // Non-exact pure Chinese title with ASCII `fix+api` override preserves `fix+api` verbatim and marks generated creature folder for retirement.
+    const chineseWithAsciiOverride = await f.candidate({
+      name: '纯中文标题',
+      branchNameOverride: 'fix+api',
+      branchIntent: 'create-new'
+    })
+    expect(chineseWithAsciiOverride.branchName).toBe('fix+api')
+    expect(isGeneratedWorktreeCreateName(chineseWithAsciiOverride.effectiveSanitizedName)).toBe(
+      true
+    )
+    expect(chineseWithAsciiOverride.effectiveNameWasGenerated).toBe(true)
+    expect(chineseWithAsciiOverride.requestedDisplayName).toBe('纯中文标题')
+
+    // Pure Chinese custom prefix is omitted cleanly.
+    const fChinesePrefix = await fixture('origin', {
+      branchPrefix: 'custom',
+      branchPrefixCustom: '中文前缀'
+    })
+    const noPrefix = await fChinesePrefix.candidate({
+      name: 'fix-login',
+      branchNameOverride: undefined,
+      branchIntent: 'create-new'
+    })
+    expect(noPrefix.branchName).toBe('fix-login')
+
+    // Opening an existing Chinese branch via open-existing-v2 keeps the existing branch verbatim.
+    await git(f.repoPath, 'branch', '旧中文分支')
+    const existingChinese = await f.candidate({
+      name: '旧中文分支',
+      branchNameOverride: '旧中文分支',
+      branchIntent: 'open-existing-v2'
+    })
+    expect(existingChinese.checkoutExistingBranch).toBe(true)
+    expect(existingChinese.branchName).toBe('旧中文分支')
+
+    // Existing Chinese PR branch available locally but workspace directory collides: keeps original branch and only suffixes directory.
+    const fPr = await fixture('origin', { branchPrefix: 'none' })
+    await git(fPr.repoPath, 'branch', '中文-feat')
+    await mkdir(join(fPr.workspaceRoot, 'feat'), { recursive: true })
+    const prPathCollision = await fPr.candidate({
+      name: '中文-feat',
+      branchNameOverride: '中文-feat',
+      branchIntent: undefined,
+      linkedPR: 77,
+      pushTarget: { remoteName: 'origin', branchName: '中文-feat' }
+    })
+    expect(prPathCollision.checkoutExistingBranch).toBe(true)
+    expect(prPathCollision.branchName).toBe('中文-feat')
+    expect(basename(prPathCollision.worktreePath)).toBe('feat-2')
+
+    // Chinese PR branch busy (checked out elsewhere) + idle `feat-2` already exists at same base: skips `feat-2` and creates `feat-3`.
+    await git(fPr.repoPath, 'worktree', 'add', join(fPr.workspaceRoot, 'busy-pr'), '中文-feat')
+    await git(fPr.repoPath, 'branch', 'feat-2')
+    const prBranchCollision = await fPr.candidate({
+      name: '中文-feat',
+      branchNameOverride: '中文-feat',
+      branchIntent: undefined,
+      linkedPR: 77,
+      pushTarget: { remoteName: 'origin', branchName: '中文-feat' }
+    })
+    expect(prBranchCollision.checkoutExistingBranch).toBe(false)
+    expect(prBranchCollision.branchName).toBe('feat-3')
+    expect(basename(prBranchCollision.worktreePath)).toBe('feat-3')
   })
 })
 

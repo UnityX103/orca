@@ -4,7 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Repo } from '../../../../shared/repository/repo-types'
-import { sanitizeWorktreeBranchName } from '../../../ipc/worktrees/paths/worktree-name-sanitization'
 import { resolvePlainFolderTaskRootPath } from './plain-folder-task-folder-plan'
 
 const originalPlatform = process.platform
@@ -77,45 +76,66 @@ describe('resolvePlainFolderTaskRootPath', () => {
     })
   })
 
-  it('gives a repeated name the same -N suffix on its folder and its branch', async () => {
+  it('gives a repeated English name the same -N suffix on its folder and its branch', async () => {
     const workspaceDir = await createWorkspaceDir()
-    await expect(resolveTaskNames('搜索', workspaceDir)).resolves.toEqual({
-      folder: '搜索',
-      branchName: '搜索'
+    await expect(resolveTaskNames('search-index', workspaceDir)).resolves.toEqual({
+      folder: 'search-index',
+      branchName: 'search-index'
     })
-    await expect(resolveTaskNames('搜索', workspaceDir)).resolves.toEqual({
-      folder: '搜索-2',
-      branchName: '搜索-2'
+    await expect(resolveTaskNames('search-index', workspaceDir)).resolves.toEqual({
+      folder: 'search-index-2',
+      branchName: 'search-index-2'
     })
   })
 
-  it('keeps non-Latin letters in a Git-valid branch and folder, like a single-repo branch', async () => {
-    await expect(resolveTaskNames('feature/123_搜索优化')).resolves.toEqual({
-      folder: 'feature-123_搜索优化',
-      branchName: 'feature/123_搜索优化'
+  it('enforces English ASCII branches and falls back to marine creature names for pure non-ASCII input', async () => {
+    const workspaceDir = await createWorkspaceDir()
+    await expect(resolveTaskNames('feature/123_搜索优化', workspaceDir)).resolves.toEqual({
+      folder: 'feature-123_',
+      branchName: 'feature/123_'
     })
-    for (const name of ['feature/124_새 기능', 'fix/日本語のテスト', 'Задача/и\u0306']) {
-      const { folder, branchName } = await resolveTaskNames(name)
-      expect(branchName).toBe(sanitizeWorktreeBranchName(name))
-      expect(folder).toBe(branchName.replaceAll('/', '-').toLowerCase())
+    for (const name of ['搜索', '日本語のテスト', 'Задача']) {
+      const { folder, branchName } = await resolveTaskNames(name, workspaceDir)
+      expect(branchName).toMatch(/^[a-z0-9-]+$/)
+      expect(folder).toBe(branchName)
       expect(() =>
         execFileSync('git', ['check-ref-format', '--branch', branchName], { stdio: 'ignore' })
       ).not.toThrow()
     }
-    await expect(resolveTaskNames('!!! / ???')).resolves.toEqual({
+    await expect(resolveTaskNames('!!! / ???', workspaceDir)).resolves.toEqual({
       folder: 'workspace-abc123',
       branchName: 'workspace-abc123'
     })
   })
 
-  it('keeps long CJK folder and branch names within the 255-byte file name limit', async () => {
-    for (const name of ['搜'.repeat(100), `${'搜'.repeat(60)}/${'索'.repeat(59)}`]) {
+  it('respects folder-repo retired names when falling back to a creature name', async () => {
+    const workspaceDir = await createWorkspaceDir()
+    const first = await resolvePlainFolderTaskRootPath({
+      repo: {
+        id: 'folder-repo',
+        path: '/tmp/folder-repo',
+        displayName: 'folder',
+        badgeColor: '#fff',
+        addedAt: 0,
+        kind: 'folder'
+      },
+      settings: { workspaceDir, nestWorkspaces: false },
+      requestedName: '纯中文任务',
+      fallbackId: 'abc123',
+      retiredNameRegistry: { names: ['dolphin', 'orca'], exhaustedTiers: 0 }
+    })
+    expect(first.branchName).toMatch(/^[a-z0-9-]+$/)
+    expect(['dolphin', 'orca']).not.toContain(first.branchName)
+    expect(first.generatedCreatureName).toBe(first.branchName)
+  })
+
+  it('keeps long ASCII folder and branch names within the 255-byte file name limit', async () => {
+    for (const name of ['a'.repeat(300), `${'a'.repeat(260)}/${'b'.repeat(260)}`]) {
       const { folder, branchName } = await resolveTaskNames(name)
       expect(Buffer.byteLength(folder)).toBeLessThanOrEqual(240)
       for (const segment of branchName.split('/')) {
         expect(Buffer.byteLength(segment)).toBeLessThanOrEqual(240)
       }
-      expect(folder.startsWith('搜')).toBe(true)
       expect(() =>
         execFileSync('git', ['check-ref-format', '--branch', branchName], { stdio: 'ignore' })
       ).not.toThrow()

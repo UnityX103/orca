@@ -13,10 +13,20 @@ import {
 import {
   finishWorktreeBranchSegment,
   finishWorktreeNameSegment,
-  sanitizeWorktreeBranchSegments
+  sanitizeEnglishWorktreeBranchSegments
 } from '../../../ipc/worktrees/paths/worktree-name-sanitization'
-import { foldLatinAccents } from '../../../../shared/text/latin-accent-folding'
+import { containsNonAscii } from '../../../../shared/worktree/naming/english-branch-name'
+import {
+  EMPTY_RETIRED_NAME_REGISTRY,
+  mergeRetiredNameRegistries,
+  type RetiredNameRegistry
+} from '../../../../shared/worktree/naming/retired-name-registry'
 import { clampUtf8TextPrefix } from '../../../../shared/text/utf8-byte-limits'
+import { pickFallbackEnglishCreatureName } from '../../../workspaces/creation/english-worktree-create-name'
+import {
+  getRetiredNameRegistryForRepo,
+  retireGeneratedWorktreeName
+} from '../../../workspaces/removal/retirement/worktree-name-retirement'
 import { resolveProjectPrimaryMembersForWorktree } from './project-worktree-companion-members'
 import { materializePlainFolderTaskFolder } from './plain-folder-task-folder'
 import { cleanupCompanionMembersForWorktree } from './project-worktree-companion-cleanup'
@@ -40,19 +50,32 @@ export async function resolvePlainFolderTaskRootPath(args: {
   settings: WorktreePathSettingsInput
   requestedName?: string
   fallbackId: string
-}): Promise<{ taskRootPath: string; branchName: string }> {
+  retiredNameRegistry?: RetiredNameRegistry | null
+}): Promise<{ taskRootPath: string; branchName: string; generatedCreatureName?: string }> {
   const pathSettings = getWorktreePathSettings(args.repo, args.settings)
   const workspaceRoot = computeWorkspaceRoot(args.repo.path, pathSettings)
   const shortId = args.fallbackId.replaceAll(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'task'
   const fallbackName = `workspace-${shortId}`
-  const baseBranchName =
-    sanitizeWorktreeBranchSegments(foldLatinAccents(args.requestedName ?? ''), process.platform)
-      .split('/')
-      .map((segment) =>
-        finishWorktreeBranchSegment(clampTaskNameSegment(segment), process.platform)
-      )
-      .filter(Boolean)
-      .join('/') || fallbackName
+  const requested = args.requestedName ?? ''
+  const asciiBranchName = sanitizeEnglishWorktreeBranchSegments(requested, process.platform)
+    .split('/')
+    .map((segment) => finishWorktreeBranchSegment(clampTaskNameSegment(segment), process.platform))
+    .filter(Boolean)
+    .join('/')
+  await fs.mkdir(workspaceRoot, { recursive: true })
+  let generatedCreatureName: string | undefined
+  let baseBranchName = asciiBranchName
+  if (!baseBranchName && containsNonAscii(requested)) {
+    const existingEntries = await fs.readdir(workspaceRoot).catch(() => [])
+    generatedCreatureName = pickFallbackEnglishCreatureName(
+      existingEntries,
+      args.retiredNameRegistry ?? null
+    )
+    baseBranchName = generatedCreatureName
+  }
+  if (!baseBranchName) {
+    baseBranchName = fallbackName
+  }
   // Why: deriving the folder from the branch means two names that share a branch also share a folder,
   // so the EEXIST suffix below keeps the branch unique in every Git member too.
   const baseSegment =
@@ -61,7 +84,6 @@ export async function resolvePlainFolderTaskRootPath(args: {
       process.platform
     ) || fallbackName
 
-  await fs.mkdir(workspaceRoot, { recursive: true })
   let candidate = path.join(workspaceRoot, baseSegment)
   let branchName = baseBranchName
   let suffix = 2
@@ -69,7 +91,11 @@ export async function resolvePlainFolderTaskRootPath(args: {
     try {
       // Exclusive mkdir atomically claims the directory so concurrent creates cannot share a root.
       await fs.mkdir(candidate)
-      return { taskRootPath: candidate, branchName }
+      return {
+        taskRootPath: candidate,
+        branchName,
+        ...(generatedCreatureName ? { generatedCreatureName: path.basename(candidate) } : {})
+      }
     } catch (error) {
       if (
         error &&
@@ -90,7 +116,9 @@ export async function resolvePlainFolderTaskRootPath(args: {
 
 /** Materializes a plain-folder multi-repo TaskFolder when the folder repo belongs to a local multi-repo Project; returns null otherwise. */
 export async function maybeMaterializePlainFolderTaskFolder(args: {
-  store: Parameters<typeof resolveProjectPrimaryMembersForWorktree>[0]
+  store: Parameters<typeof resolveProjectPrimaryMembersForWorktree>[0] &
+    Partial<Parameters<typeof getRetiredNameRegistryForRepo>[0]> &
+    Partial<Parameters<typeof retireGeneratedWorktreeName>[0]>
   repo: Repo
   settings: WorktreePathSettingsInput
   requestedName?: string
@@ -111,20 +139,65 @@ export async function maybeMaterializePlainFolderTaskFolder(args: {
   if (!plan) {
     return null
   }
-  const { taskRootPath, branchName } = await resolvePlainFolderTaskRootPath({
+  const canWriteRetired = Boolean(args.store.addRetiredWorktreeName)
+  let retiredNameRegistry: RetiredNameRegistry | null = null
+  if (containsNonAscii(args.requestedName ?? '')) {
+    // getRetiredNameRegistryForRepo returns empty for folder repos; read the folder repo's own retired table plus any Git members' registries.
+    let combined =
+      args.store.getRetiredWorktreeNameRegistry?.(args.repo.id) ?? EMPTY_RETIRED_NAME_REGISTRY
+    if (
+      args.store.getRetiredWorktreeNameRegistry &&
+      args.store.mergeRetiredWorktreeNames &&
+      args.store.getRepos
+    ) {
+      const repos = args.store.getRepos()
+      const memberRepoIds = new Set(
+        [plan.anchor, ...plan.companions]
+          .map((member) => member.repoId)
+          .filter((id): id is string => Boolean(id && id !== args.repo.id))
+      )
+      for (const memberRepoId of memberRepoIds) {
+        const memberRepo = repos.find((candidate) => candidate.id === memberRepoId)
+        if (!memberRepo) {
+          continue
+        }
+        const memberRegistry = await getRetiredNameRegistryForRepo(
+          args.store as Parameters<typeof getRetiredNameRegistryForRepo>[0],
+          memberRepo,
+          repos,
+          args.settings
+        )
+        combined = mergeRetiredNameRegistries(combined, memberRegistry)
+      }
+    }
+    retiredNameRegistry = combined
+  }
+  const { taskRootPath, branchName, generatedCreatureName } = await resolvePlainFolderTaskRootPath({
     repo: args.repo,
     settings: args.settings,
     requestedName: args.requestedName,
-    fallbackId: args.fallbackId
+    fallbackId: args.fallbackId,
+    retiredNameRegistry
   })
-  return materializePlainFolderTaskFolder({
-    plan,
-    taskRootPath,
-    branchName,
-    baseBranch: args.baseBranch,
-    refreshRemoteBase: args.settings.refreshLocalBaseRefOnWorktreeCreate,
-    memberBaseBranches: args.memberBaseBranches
-  })
+  try {
+    return await materializePlainFolderTaskFolder({
+      plan,
+      taskRootPath,
+      branchName,
+      baseBranch: args.baseBranch,
+      refreshRemoteBase: args.settings.refreshLocalBaseRefOnWorktreeCreate,
+      memberBaseBranches: args.memberBaseBranches
+    })
+  } finally {
+    if (generatedCreatureName && canWriteRetired) {
+      await retireGeneratedWorktreeName(
+        args.store as Parameters<typeof retireGeneratedWorktreeName>[0],
+        args.repo,
+        args.settings,
+        generatedCreatureName
+      ).catch(() => undefined)
+    }
+  }
 }
 
 export function taskFolderMetaFields(

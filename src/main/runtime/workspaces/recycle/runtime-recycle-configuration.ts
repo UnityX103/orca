@@ -11,7 +11,8 @@ import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import { getLocalProjectWorktreeGitOptions } from '../../../workspaces/execution-host/project-runtime-git-options'
 import {
   describeRecycleAvailability,
-  nativeRecycleHostGate
+  nativeRecycleHostGate,
+  normalizeHostIdleRecycleSlots
 } from '../../../workspaces/recycle/worktree-recycle-host'
 import { nativeWorktreeRecycleHostStatus } from '../../../workspaces/recycle/worktree-recycle-host-setting'
 import {
@@ -100,6 +101,11 @@ export async function getWorktreeRecyclePool(
     ) === 'enabled'
   )
   // Reading Settings must not recover pending transactions on disk.
+  if (available && directory) {
+    await normalizeHostIdleRecycleSlots(store, repoId).catch((error: unknown) => {
+      console.warn('[worktree-recycle] Could not normalize legacy recycle slots', error)
+    })
+  }
   const pool = recyclePoolStatus(repo ? directory : undefined, repo ?? { id: repoId })
   const preview = recycleEvictionPreview(pool)
   if (available && directory && estimate?.length) {

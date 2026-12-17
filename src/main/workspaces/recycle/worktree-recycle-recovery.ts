@@ -1,13 +1,16 @@
+import { realpath } from 'node:fs/promises'
 import type { WorktreeMeta } from '../../../shared/worktree/meta-types'
 import type { WorktreePoolSelection } from '../../../shared/worktree/recycle/worktree-recycle-types'
 import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
 import { readWorktreeList } from '../../git/worktrees/catalog/worktree-list-reader'
 import { bumpWorktreeScanGeneration } from '../../git/worktrees/catalog/worktree-scan-cache'
+import { resolveCreatePathAlias } from '../creation/worktree-create-in-flight'
 import { isWorktreePathMissing } from '../removal/worktree-removal-safety'
 import {
   recycleLockAbsent,
   recycleLockMatches,
   releaseRecycleLock,
+  repinMovedRecycleCheckout,
   verifyRecycleCheckout
 } from './worktree-recycle-git'
 import {
@@ -21,10 +24,14 @@ import {
   recycleLockReason,
   verifyIdleRecycleEntry
 } from './worktree-recycle-pool'
+import { commitMovedRecycleEntryLocked, isValidSlotMoveTargetPath } from './worktree-recycle-slot'
 
-export type RecycleInstanceReader = (
-  entry: RecycleEntry
-) => Pick<WorktreeMeta, 'instanceId' | 'recycleCheckoutProof' | 'archivedCheckout'> | undefined
+export type RecycleInstanceReader = ((
+  entry: RecycleEntry,
+  overridePath?: string
+) => Pick<WorktreeMeta, 'instanceId' | 'recycleCheckoutProof' | 'archivedCheckout'> | undefined) & {
+  hasAnyLocalMeta?: (path: string, aliasPath?: string) => Promise<boolean> | boolean
+}
 
 const recovering = new Map<string, Promise<void>>()
 
@@ -82,11 +89,19 @@ export function reconcilePendingRecycleEntry(args: {
       ) {
         await args.assertUnused(entry.checkout.path)
       }
+      if (
+        entry.interruptedPhase === 'migrating' &&
+        entry.slotMoveTargetPath &&
+        !(await isWorktreePathMissing(entry.slotMoveTargetPath))
+      ) {
+        await args.assertUnused(entry.slotMoveTargetPath)
+      }
       await reconcileInterruptedEntry(
         args.directory,
         { ...entry, phase: entry.interruptedPhase },
         args.readInstance,
-        true
+        true,
+        args.assertUnused
       )
     } catch (error) {
       await quarantineRecycleEntry(args.directory, entry, error)
@@ -99,7 +114,8 @@ async function reconcileInterruptedEntry(
   directory: string,
   entry: RecycleEntry,
   readInstance: RecycleInstanceReader | undefined,
-  allowOperatorRecovery = false
+  allowOperatorRecovery = false,
+  assertUnused?: (path: string) => Promise<void>
 ): Promise<void> {
   const { checkout, scope } = entry
   const recovered = { ...entry, diagnostic: undefined, interruptedPhase: undefined }
@@ -165,6 +181,52 @@ async function reconcileInterruptedEntry(
   } else if (entry.phase === 'retiring' && readInstance && !meta) {
     await verifyIdleRecycleEntry(entry)
     await writeRecycleEntry(directory, { ...recovered, checking: undefined, phase: 'idle' })
+  } else if (entry.phase === 'migrating') {
+    const targetPath = entry.slotMoveTargetPath
+    const physicalRoot = await realpath(scope.root).catch(() => undefined)
+    if (!targetPath || !isValidSlotMoveTargetPath(scope, checkout.path, targetPath, physicalRoot)) {
+      throw new Error('Cannot safely resume migrating without a unique standard slot target.')
+    }
+    if (!readInstance) {
+      throw new Error('Cannot safely resume migrating without workspace metadata verification.')
+    }
+    const targetAlias = await resolveCreatePathAlias(targetPath)
+    const targetMeta = readInstance(entry, targetPath)
+    const [sourceCrossRepoMeta, targetCrossRepoMeta] = await Promise.all([
+      readInstance.hasAnyLocalMeta?.(checkout.path, checkout.physicalPath) ?? false,
+      readInstance.hasAnyLocalMeta?.(targetPath, targetAlias) ?? false
+    ])
+    if (meta || targetMeta || sourceCrossRepoMeta || targetCrossRepoMeta) {
+      throw new Error('Cannot safely resume migrating while active workspace metadata exists.')
+    }
+    const [oldMissing, targetMissing] = await Promise.all([
+      isWorktreePathMissing(checkout.path),
+      isWorktreePathMissing(targetPath)
+    ])
+    if (!oldMissing && targetMissing) {
+      await assertUnused?.(checkout.path)
+      await verifyIdleRecycleEntry(entry)
+      await writeRecycleEntry(directory, {
+        ...recovered,
+        slotMoveTargetPath: undefined,
+        checking: undefined,
+        phase: 'idle'
+      })
+    } else if (oldMissing && !targetMissing) {
+      await assertUnused?.(targetPath)
+      const movedCheckout = await repinMovedRecycleCheckout({
+        scope,
+        previous: checkout,
+        targetPath,
+        expectedLockReason: recycleLockReason(entry),
+        expectedBaseCommit: entry.baseCommit
+      })
+      await commitMovedRecycleEntryLocked(directory, entry, movedCheckout)
+    } else {
+      throw new Error(
+        `Cannot safely resume migrating: source missing=${String(oldMissing)}, target missing=${String(targetMissing)}.`
+      )
+    }
   } else if (entry.phase === 'evicting' && !row && (await isWorktreePathMissing(checkout.path))) {
     await writeRecycleEntry(directory, { ...recovered, phase: 'evicted' })
   } else if (entry.phase === 'evicting' && allowOperatorRecovery && row?.locked) {

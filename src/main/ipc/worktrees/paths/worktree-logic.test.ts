@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   getWorktreeNameGitPlatform,
+  sanitizeEnglishWorktreeBranchName,
+  sanitizeEnglishWorktreeName,
   sanitizeWorktreeBranchName,
   sanitizeWorktreeName
 } from './worktree-logic'
+import {
+  getBranchPrefixIssue,
+  normalizeBranchPrefix
+} from '../../../../shared/git/branches/branch-prefix'
+import { computeBranchName } from '../creation/worktree-branch-name'
 import { sanitizeWorktreeDisplayName } from '../creation/worktree-display-name'
 import {
   areWorktreePathsEqual,
@@ -71,6 +78,29 @@ describe('sanitizeWorktreeName', () => {
 describe('sanitizeWorktreeBranchName', () => {
   it('rewrites reserved .lock ref components, folding a preceding dash', () => {
     expect(sanitizeWorktreeBranchName('fix-.lock/item.lock.lock')).toBe('fix-lock/item.lock-lock')
+  })
+})
+
+describe('English branch and prefix sanitization', () => {
+  it('strips Chinese/non-ASCII while preserving ASCII words and slashes', () => {
+    expect(sanitizeEnglishWorktreeBranchName('issue重复绑定')).toBe('issue')
+    expect(sanitizeEnglishWorktreeBranchName('修复 login bug')).toBe('login-bug')
+    expect(sanitizeEnglishWorktreeBranchName('feat/中文/sync-name')).toBe('feat/sync-name')
+    expect(sanitizeEnglishWorktreeBranchName('复用工作区名字同步')).toBe('')
+    expect(sanitizeEnglishWorktreeName('复用工作区名字同步')).toBe('')
+  })
+
+  it('filters Chinese from custom and git-username branch prefixes consistently', () => {
+    expect(normalizeBranchPrefix('中文')).toBe('')
+    expect(getBranchPrefixIssue('中文')).toBeNull()
+    expect(normalizeBranchPrefix('team中文/sub')).toBe('team/sub')
+    expect(computeBranchName('dolphin', { branchPrefix: 'git-username' }, '许培洋')).toBe('dolphin')
+    expect(
+      computeBranchName('dolphin', { branchPrefix: 'custom', branchPrefixCustom: '中文' }, null)
+    ).toBe('dolphin')
+    expect(
+      computeBranchName('dolphin', { branchPrefix: 'custom', branchPrefixCustom: '团队team' }, null)
+    ).toBe('team/dolphin')
   })
 })
 

@@ -117,4 +117,91 @@ describe('prepareRequestForCreate', () => {
       expect.objectContaining({ projectId: 'git:example.com/team/app' })
     )
   })
+
+  it('picks a single English branch for provisioned-root Chinese workspaces and preserves the Chinese displayName', async () => {
+    vi.stubGlobal('window', {
+      api: {
+        ephemeralVm: {},
+        worktrees: {
+          listRetiredNames: vi.fn().mockResolvedValue({ names: ['dolphin'], exhaustedTiers: 0 })
+        }
+      }
+    })
+    prepareTarget.mockResolvedValue({
+      ok: true,
+      runtimeId: 'vm-1',
+      checkoutMode: 'provisioned-root',
+      warnings: [],
+      setup: {
+        repo: { id: 'vm-repo', path: '/vm/app' },
+        setup: { id: 'setup-1', projectId: 'git:example.com/team/app', hostId: 'vm-host' }
+      }
+    })
+    const vmRequest: WorktreeCreationRequest = {
+      ...request('git:example.com/team/app'),
+      name: '纯中文工作区',
+      ephemeralVmRecipe: {
+        sourceRepoId: 'repo-1',
+        recipeId: 'sandbox',
+        projectId: 'git:example.com/team/app',
+        checkoutMode: 'provisioned-root'
+      }
+    }
+
+    const prepared = await prepareRequestForCreate('create-1', vmRequest)
+    expect(prepared).not.toBeNull()
+    const passedBranch = prepareTarget.mock.calls[0]?.[0]?.branch as string
+    expect(passedBranch).toMatch(/^[a-z0-9][a-z0-9-]*$/)
+    expect(passedBranch).not.toBe('dolphin')
+    expect(prepareTarget).toHaveBeenCalledWith(
+      expect.objectContaining({ branch: passedBranch, branchWasGenerated: true })
+    )
+    expect(prepared?.branchNameOverride).toBe(passedBranch)
+    expect(prepared?.displayName).toBe('纯中文工作区')
+    expect(prepared?.nameWasGenerated).toBe(true)
+  })
+
+  it('normalizes emoji names to ASCII shortcodes and does not leak provision listeners on create-exact rejection', async () => {
+    const onProvisionEvent = vi.fn(() => vi.fn())
+    vi.stubGlobal('window', {
+      api: {
+        ephemeralVm: { onProvisionEvent },
+        worktrees: { listRetiredNames: vi.fn().mockResolvedValue({ names: [], exhaustedTiers: 0 }) }
+      }
+    })
+    prepareTarget.mockResolvedValue({
+      ok: true,
+      runtimeId: 'vm-2',
+      checkoutMode: 'provisioned-root',
+      warnings: [],
+      setup: {
+        repo: { id: 'vm-repo', path: '/vm/app' },
+        setup: { id: 'setup-1', projectId: 'git:example.com/team/app', hostId: 'vm-host' }
+      }
+    })
+    const emojiRequest: WorktreeCreationRequest = {
+      ...request('git:example.com/team/app'),
+      name: '🚀 launch',
+      ephemeralVmRecipe: {
+        sourceRepoId: 'repo-1',
+        recipeId: 'sandbox',
+        projectId: 'git:example.com/team/app',
+        checkoutMode: 'provisioned-root'
+      }
+    }
+    const prepared = await prepareRequestForCreate('create-1', emojiRequest)
+    expect(prepareTarget).toHaveBeenCalledWith(expect.objectContaining({ branch: 'rocket-launch' }))
+    expect(prepared?.branchNameOverride).toBe('rocket-launch')
+
+    onProvisionEvent.mockClear()
+    prepareTarget.mockClear()
+    const exactChinese: WorktreeCreationRequest = {
+      ...emojiRequest,
+      name: '中文精确分支',
+      branchIntent: 'create-exact'
+    }
+    await expect(prepareRequestForCreate('create-1', exactChinese)).resolves.toBeNull()
+    expect(onProvisionEvent).not.toHaveBeenCalled()
+    expect(prepareTarget).not.toHaveBeenCalled()
+  })
 })
