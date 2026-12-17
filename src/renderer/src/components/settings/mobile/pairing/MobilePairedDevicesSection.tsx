@@ -53,7 +53,9 @@ export function MobilePairedDevicesSection({
                     <span className="ml-2 font-mono text-[11px]">{device.keyFingerprint}</span>
                   ) : null}
                 </div>
-                <DeviceAccessPolicyBadge policy={device.accessPolicy} />
+                <DeviceAccessPolicyBadge
+                  policy={device.effectiveAccessPolicy ?? device.accessPolicy}
+                />
                 {device.usesLegacyEncryption ? (
                   <LegacyEncryptionNotice
                     message={t(
@@ -122,6 +124,8 @@ export function MobilePairedDevicesSection({
           deviceId={editingDevice.deviceId}
           deviceName={editingDevice.name}
           initialPolicy={editingDevice.accessPolicy}
+          inheritedPolicy={editingDevice.inheritedAccessPolicy}
+          effectivePolicy={editingDevice.effectiveAccessPolicy}
           onOpenChange={(open) => {
             if (!open) {
               setEditingDevice(null)

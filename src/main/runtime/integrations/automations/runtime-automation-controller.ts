@@ -1,5 +1,3 @@
-import { hostQualifiedRepoSelector } from '../../workspaces/catalog/runtime-repo-selector'
-import { parseExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { AutomationService } from '../../../automations/automation-service'
 import type {
   Automation,
@@ -208,7 +206,12 @@ export class RuntimeAutomationController {
     const current = this.show(id)
     const [
       { copyRuntimeAutomationPatchValues, hasRuntimeAutomationUpdateValue },
-      { assertAutomationBotAtWrite, assertThreadReplies, resolveRuntimeAutomationTarget },
+      {
+        assertAutomationBotAtWrite,
+        assertThreadReplies,
+        resolveApprovedAutomationRunContextRepo,
+        resolveRuntimeAutomationTarget
+      },
       { assertAutomationRunContextMatchesTarget },
       { assertBotPlacesUnchanged },
       { patchBotAutomationUpdate }
@@ -253,13 +256,7 @@ export class RuntimeAutomationController {
       hasRuntimeAutomationUpdateValue(updates, 'runContext') &&
       current.projectId
     ) {
-      const host = parseExecutionHostId(updates.runContext?.hostId ?? current.runContext?.hostId)
-      const repo = await this.resolvers.showRepo(
-        hostQualifiedRepoSelector(
-          `id:${current.projectId}`,
-          host?.kind === 'runtime' ? 'local' : host?.id
-        )
-      )
+      const repo = await resolveApprovedAutomationRunContextRepo(this.resolvers, current, updates)
       assertAutomationRunContextMatchesTarget(updates.runContext, repo)
     }
     if (!targetChanged && patch.reuseSession && current.workspaceMode !== 'existing') {

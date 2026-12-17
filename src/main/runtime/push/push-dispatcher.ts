@@ -1,9 +1,5 @@
 // Send background push after socket fan-out without making sockets wait or fail on gateway results.
-import {
-  allowsMobilePushDelivery,
-  mobilePushAlertContent
-} from '../../../shared/notifications/mobile-push-alert'
-import { parseExecutionHostId } from '../../../shared/execution-host/execution-host'
+import { mobilePushAlertContent } from '../../../shared/notifications/mobile-push-alert'
 import type {
   MobileNotificationDispatchEvent,
   MobileNotificationEvent
@@ -22,16 +18,22 @@ import {
 } from '../../../shared/rpc-contract/notifications/notifications-params'
 import {
   buildMobilePushNotificationPayload,
-  redactedMobilePushNotificationId,
   type MobilePushDeliveryMode
 } from './mobile-push-delivery-policy'
-
 import {
   dropDeadPushRegistrations,
   livePushTargets,
   type PushDispatcherRegistry,
   type PushTarget
 } from './push-target-registry'
+import {
+  buildDismissPushNotification,
+  canDeliverPushToDevice,
+  classifyNotificationHost,
+  needsAsyncWslHostLookup,
+  resolvePushHostStateForTargets,
+  type ResolvedPushHostState
+} from './push-dispatch-policy'
 
 export {
   dropDeadPushRegistrations,
@@ -43,7 +45,7 @@ const PUSH_RETRY_DELAY_MS = 2_000
 // Split requests at the gateway's per-send limit so extra paired phones still receive notifications.
 export const MAX_REGISTRATIONS_PER_SEND = 20
 
-type PushDispatcherOptions = {
+export type PushDispatcherOptions = {
   client: Pick<PushGatewayClient, 'send'>
   registry: PushDispatcherRegistry
   deliveryMode?: MobilePushDeliveryMode
@@ -55,12 +57,15 @@ type PushDispatcherOptions = {
   onRegistrationsDropped?: () => void
   /** Optional per-device visibility and notification filter evaluated before gateway delivery. */
   allowsDeviceEvent?: (deviceId: string, event: MobileNotificationDispatchEvent) => boolean
+  /** Desktop-side per-device excludeRemoteHosts policy (protects older store mobile apps too). */
+  excludesRemoteHostsForDevice?: (deviceId: string) => boolean
 }
 
 export type PushCoverageRequest = NotificationPushCoverageRequest
 
 const NO_COVERAGE: ReadonlySet<string> = new Set()
 const NOTHING_QUEUED: ReadonlySet<string> = new Set()
+const LOCAL_HOST_STATE: ResolvedPushHostState = { isRemoteHost: false, resolvedWsl: true }
 
 export class PushDispatcher {
   private readonly slots = new PushBurstSlots()
@@ -99,53 +104,37 @@ export class PushDispatcher {
       return
     }
     if (event.type !== 'notification') {
-      this.send(event, NO_COVERAGE, false)
+      this.send(event, NO_COVERAGE, LOCAL_HOST_STATE)
       return
     }
-    const parsedHost = parseExecutionHostId(
-      event.executionHost ?? event.workspaceExecutionHostId ?? ''
-    )
-    if (!parsedHost || parsedHost.kind === 'local') {
-      this.dispatchNotification(event, false)
+    const classified = classifyNotificationHost(event)
+    const targets = livePushTargets(this.registry.listDevices(), Date.now())
+    if (!needsAsyncWslHostLookup(classified, targets, this.options)) {
+      this.dispatchNotification(event, classified)
       return
     }
-    if (
-      parsedHost.kind === 'runtime' &&
-      this.options.isOwnWslHost &&
-      livePushTargets(this.registry.listDevices(), Date.now()).some(
-        ({ registration }) => registration.filter.excludeRemoteHosts
-      )
-    ) {
-      void this.options
-        .isOwnWslHost(parsedHost.environmentId)
-        .catch(() => false)
-        .then((ownsWsl) => {
-          if (!this.stopped) {
-            this.dispatchNotification(event, !ownsWsl)
-          }
-        })
-      return
-    }
-    this.dispatchNotification(event, true)
+    void resolvePushHostStateForTargets(classified, targets, this.options).then((hostState) => {
+      if (!this.stopped) {
+        this.dispatchNotification(event, hostState)
+      }
+    })
   }
 
   private dispatchNotification(
     event: MobileNotificationDispatchEvent,
-    isRemoteHost: boolean
+    hostState: ResolvedPushHostState
   ): void {
     const executionHost = event.executionHost
     const tokenDigests = executionHost
-      ? livePushTargets(this.registry.listDevices(), Date.now()).flatMap(
-          ({ deviceId, registration }) =>
-            registration.tokenDigest &&
-            allowsMobilePushDelivery(registration.filter, event, { isRemoteHost }) &&
-            (this.options.allowsDeviceEvent?.(deviceId, event) ?? true)
-              ? [registration.tokenDigest]
-              : []
+      ? livePushTargets(this.registry.listDevices(), Date.now()).flatMap((target) =>
+          target.registration.tokenDigest &&
+          canDeliverPushToDevice(target, event, hostState.isRemoteHost, this.options)
+            ? [target.registration.tokenDigest]
+            : []
         )
       : []
     if (!this.options.coverage || !executionHost || !tokenDigests.length) {
-      this.send(event, NO_COVERAGE, isRemoteHost)
+      this.send(event, NO_COVERAGE, hostState)
       return
     }
     // A mirrored session's own host may already have pushed the phones it has; this copy is for the rest.
@@ -161,7 +150,7 @@ export class PushDispatcher {
       })
       .then((covered) => {
         if (!this.stopped) {
-          this.send(event, covered, isRemoteHost)
+          this.send(event, covered, hostState)
         }
       })
   }
@@ -176,10 +165,10 @@ export class PushDispatcher {
   private send(
     event: MobileNotificationEvent,
     covered: ReadonlySet<string>,
-    isRemoteHost: boolean
+    hostState: ResolvedPushHostState
   ): void {
     try {
-      const plan = this.planSend(event, covered, isRemoteHost)
+      const plan = this.planSend(event, covered, hostState.isRemoteHost)
       if (!plan) {
         return
       }
@@ -190,7 +179,7 @@ export class PushDispatcher {
         for (let start = 0; start < targets.length; start += MAX_REGISTRATIONS_PER_SEND) {
           const batch = targets.slice(start, start + MAX_REGISTRATIONS_PER_SEND)
           const payload = sound ? plan.notification : { ...plan.notification, sound: false }
-          const queued = this.deliver(batch, payload, 0)
+          const queued = this.deliver(batch, payload, 0, { event, hostState })
           for (const { slot, registration } of batch) {
             if (slot) {
               this.slots.recordDelivery(
@@ -214,28 +203,10 @@ export class PushDispatcher {
     isRemoteHost: boolean
   ): { targets: PushTarget[]; notification: PushSendNotification } | null {
     if (event.type === 'dismiss') {
-      const target = event.dismissedDelivery ?? event
-      if (target.notificationSeq === undefined || !target.notificationEpoch) {
-        return null
-      }
-      return {
-        targets: livePushTargets(this.registry.listDevices(), Date.now()),
-        notification: {
-          kind: 'dismiss',
-          expiresAt: Date.now() + 300_000,
-          notificationId:
-            this.deliveryMode === 'redacted'
-              ? redactedMobilePushNotificationId(target.notificationId)
-              : target.notificationId,
-          notificationSeq: target.notificationSeq,
-          notificationEpoch: target.notificationEpoch,
-          source: 'agent-task-complete',
-          agentState: null,
-          title: 'Orca',
-          body: '',
-          sound: false
-        }
-      }
+      const notification = buildDismissPushNotification(event, this.deliveryMode)
+      return notification
+        ? { targets: livePushTargets(this.registry.listDevices(), Date.now()), notification }
+        : null
     }
     const content = mobilePushAlertContent(event)
     if (!content) {
@@ -244,8 +215,7 @@ export class PushDispatcher {
     const targets = livePushTargets(this.registry.listDevices(), Date.now()).flatMap((target) => {
       const { deviceId, registration } = target
       if (
-        !allowsMobilePushDelivery(registration.filter, event, { isRemoteHost }) ||
-        !(this.options.allowsDeviceEvent?.(deviceId, event) ?? true) ||
+        !canDeliverPushToDevice(target, event, isRemoteHost, this.options) ||
         (registration.tokenDigest !== undefined && covered.has(registration.tokenDigest))
       ) {
         return []
@@ -257,33 +227,49 @@ export class PushDispatcher {
       const slot = this.slots.reserve(holder, pushBurstSubject(event), event.emittedAt)
       return slot ? [{ ...target, slot }] : []
     })
-    if (targets.length === 0) {
-      return null
-    }
-    return {
-      targets,
-      notification: buildMobilePushNotificationPayload(this.deliveryMode, event, content)
-    }
+    return targets.length === 0
+      ? null
+      : {
+          targets,
+          notification: buildMobilePushNotificationPayload(this.deliveryMode, event, content)
+        }
   }
 
   private async deliver(
     targets: readonly PushTarget[],
     notification: PushSendNotification,
-    attempt: number
+    attempt: number,
+    context: { event: MobileNotificationEvent; hostState: ResolvedPushHostState }
   ): Promise<ReadonlySet<string>> {
     if (this.stopped) {
       return NOTHING_QUEUED
     }
-    const currentTargets = targets.filter((target) =>
-      this.registry
-        .listDevices()
-        .some(
-          (device) =>
-            device.deviceId === target.deviceId &&
-            device.pushRegistration === target.registration &&
-            target.registration.expiresAt > Date.now()
-        )
+    const liveDevices = this.registry.listDevices()
+    let currentTargets = targets.filter((target) =>
+      liveDevices.some(
+        (device) =>
+          device.deviceId === target.deviceId &&
+          device.pushRegistration === target.registration &&
+          target.registration.expiresAt > Date.now()
+      )
     )
+    let nextHostState = context.hostState
+    if (context.event.type === 'notification' && currentTargets.length > 0) {
+      if (needsAsyncWslHostLookup(context.hostState, currentTargets, this.options)) {
+        nextHostState = await resolvePushHostStateForTargets(
+          context.hostState,
+          currentTargets,
+          this.options
+        )
+        if (this.stopped) {
+          return NOTHING_QUEUED
+        }
+      }
+      const notifEvent = context.event
+      currentTargets = currentTargets.filter((target) =>
+        canDeliverPushToDevice(target, notifEvent, nextHostState.isRemoteHost, this.options)
+      )
+    }
     if (!currentTargets.length) {
       return NOTHING_QUEUED
     }
@@ -301,7 +287,7 @@ export class PushDispatcher {
             this.outcomes.record(status)
           }
         }
-        if (dropDeadPushRegistrations(this.registry, targets, result.results)) {
+        if (dropDeadPushRegistrations(this.registry, currentTargets, result.results)) {
           this.options.onRegistrationsDropped?.()
         }
         return new Set(
@@ -309,12 +295,17 @@ export class PushDispatcher {
         )
       }
       this.outcomes.record(result.reason)
-      // Retry transport misses once; an identical refused payload will be refused again.
+      // Retry transport misses once; re-evaluate device policy before the retry delivers.
       if (attempt === 0 && result.reason === 'unreachable') {
-        // Inside this delivery, so a mirroring host's coverage ask waits for the retry's outcome.
         return await new Promise((resolve) =>
           this.scheduleRetry(
-            () => resolve(this.deliver(targets, notification, attempt + 1)),
+            () =>
+              resolve(
+                this.deliver(currentTargets, notification, attempt + 1, {
+                  event: context.event,
+                  hostState: nextHostState
+                })
+              ),
             PUSH_RETRY_DELAY_MS
           )
         )

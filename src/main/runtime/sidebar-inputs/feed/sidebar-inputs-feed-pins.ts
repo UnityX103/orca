@@ -18,10 +18,20 @@ export class FeedPins {
     return pin ? pin.pages : null
   }
 
-  /** The page a token names; null once its batch expired or was evicted. */
-  page(token: string): SidebarInputsReadResult | null {
-    const split = token.lastIndexOf('#')
-    return this.live(token.slice(0, split))?.pages[Number(token.slice(split + 1))] ?? null
+  /** The page a token names; null once its batch expired, was evicted, or belonged to another generation. */
+  page(token: string, expectedGeneration: string): SidebarInputsReadResult | null {
+    const prefix = `${expectedGeneration}:`
+    if (!token.startsWith(prefix)) {
+      return null
+    }
+    const remainder = token.slice(prefix.length)
+    const split = remainder.lastIndexOf('#')
+    if (split <= 0) {
+      return null
+    }
+    const key = remainder.slice(0, split)
+    const index = Number(remainder.slice(split + 1))
+    return this.live(key)?.pages[index] ?? null
   }
 
   add(key: string, pages: readonly SidebarInputsReadResult[], bytes: number): void {
@@ -54,7 +64,7 @@ export class FeedPins {
   }
 }
 
-/** The token of a pinned batch's page. */
-export function feedPageToken(key: string, index: number): string {
-  return `${key}#${index}`
+/** The token of a pinned batch's page, bound to the feed generation that produced it. */
+export function feedPageToken(generation: string, key: string, index: number): string {
+  return `${generation}:${key}#${index}`
 }

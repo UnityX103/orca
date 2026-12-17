@@ -29,6 +29,7 @@ export const TERMINAL_SUBSCRIBE_METHODS = [
         signal,
         clientKind,
         pairedDeviceId,
+        devicePolicy,
         clientId: viewerDeviceId,
         clientCapabilities
       },
@@ -73,6 +74,7 @@ export const TERMINAL_SUBSCRIBE_METHODS = [
           }
           leaf = { ptyId }
         }
+        await devicePolicy?.assertTerminalTargetAllowed?.(params.terminal, leaf?.ptyId ?? null)
         if (isMobile && leaf?.ptyId) {
           // Opening a terminal counts as workspace use for cleanup.
           runtime.sidebarFacts?.terminalUse.noteTerminalUse(leaf.ptyId, Date.now())

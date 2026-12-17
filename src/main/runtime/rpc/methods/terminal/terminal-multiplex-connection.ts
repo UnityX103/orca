@@ -24,6 +24,7 @@ export type TerminalMultiplexConnectionBase = {
   runtime: RpcContext['runtime']
   connectionId: string
   pairedDeviceId: RpcContext['pairedDeviceId']
+  assertTerminalPtyAllowed?: (ptyId: string) => Promise<void>
   // The authenticated device, whose departure ends this connection's views.
   viewer: RemoteTerminalViewer
   sendBinary: NonNullable<RpcContext['sendBinary']>

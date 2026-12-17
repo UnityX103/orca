@@ -8,9 +8,10 @@ import { runKeyedSerializedOperation } from '../../../shared/concurrency/keyed-s
 import type { DeviceRegistry } from '../rpc/server/pairing/device-registry'
 import type { OrcaRuntimeService } from '../orca-runtime'
 import type { OrcaRuntimeRpcServer } from '../rpc/server/runtime-rpc'
-import { PushDispatcher, type PushCoverageRequest } from './push-dispatcher'
-import { PushBadgeSync } from './push-badge-sync'
+import type { PushDispatcher, PushCoverageRequest } from './push-dispatcher'
+import type { PushBadgeSync } from './push-badge-sync'
 import type { ExecutionHostPushCoverage } from './push-burst-slots'
+import { createDesktopPushComponents } from './desktop-push-service-wiring'
 import { mobilePushTokenDigest } from './push-token-digest'
 import {
   storeDevicePushRegistration,
@@ -25,7 +26,6 @@ import {
   type MobilePushDeliveryMode
 } from './mobile-push-delivery-policy'
 import type { PushUnregisterOutbox } from './push-unregister-outbox'
-import { createDeviceNotificationAllowance } from '../rpc/device-visibility/device-visibility-scope'
 
 const OUTBOX_RETRY_BASE_MS = 30_000
 const OUTBOX_RETRY_MAX_MS = 10 * 60_000
@@ -74,19 +74,16 @@ export class DesktopPushService {
     this.client = client
     this.outbox = options.runtimeRpc.getPushUnregisterOutbox()
     this.deliveryMode = readMobilePushDeliveryMode()
-    this.badgeSync = new PushBadgeSync({ client, registry, runtime: options.runtime })
-    this.dispatcher = new PushDispatcher({
-      client,
+    const components = createDesktopPushComponents({
+      runtime: options.runtime,
+      runtimeRpc: options.runtimeRpc,
       registry,
+      client,
       deliveryMode: this.deliveryMode,
-      coverage: options.coverage,
-      isOwnWslHost: (id) => this.runtimeRpc.isOwnWslRelayHost?.(id) ?? Promise.resolve(false),
-      onRegistrationsDropped: () => this.badgeSync.noteRegistrationsChanged(),
-      allowsDeviceEvent: createDeviceNotificationAllowance(
-        (id) => this.registry.getEffectiveAccessPolicy(id),
-        this.runtime
-      )
+      coverage: options.coverage
     })
+    this.badgeSync = components.badgeSync
+    this.dispatcher = components.dispatcher
     this.registerThrottle = options.registerThrottle ?? new PushRegisterThrottle()
     this.scheduleRetry =
       options.scheduleRetry ??
@@ -122,6 +119,9 @@ export class DesktopPushService {
     this.runtimeRpc.setOnPushUnregisterQueued(() => {
       void this.flushUnregisterOutbox()
     })
+    this.runtimeRpc.setOnDeviceAccessPolicyChanged(() => {
+      this.badgeSync.request(0)
+    })
     // Deletes queued while the gateway was unreachable — including across restarts.
     void this.flushUnregisterOutbox()
   }
@@ -133,6 +133,7 @@ export class DesktopPushService {
     this.unsubscribe = null
     this.badgeSync.stop()
     this.runtimeRpc.setOnPushUnregisterQueued(null)
+    this.runtimeRpc.setOnDeviceAccessPolicyChanged(null)
     this.runtime.setMobilePushRegistrar(null)
   }
 

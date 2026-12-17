@@ -29,11 +29,10 @@ import { BotSharePhoneCredentialOutbox } from '../../../bots/team-share/bot-shar
 import { teamSharingOn } from '../../../bots/team-share/team-sharing-switch'
 import { RuntimeBinaryMessageRouter } from './runtime-binary-message-router'
 import { eraseRpcMethods, isStreamingMethod, type RpcResponse } from '../core'
-import { errorResponse } from '../responses/rpc-response'
 import {
-  RUNTIME_IDLE_STOPPED_ERROR_CODE,
-  RUNTIME_IDLE_STOPPED_MESSAGE
-} from '../../../../shared/remote-runtime/orcad-lifecycle/orcad-idle-stop-signal'
+  buildIdleStopRefusalResponse,
+  listOwnWslRelayHostIds as readOwnWslRelayHostIds
+} from './runtime-rpc-device-access-policy'
 
 import {
   type RuntimeMetadataOwnershipWatch,
@@ -59,6 +58,8 @@ import { RelayedRuntimeClients } from '../../mobile-desktop-relay/relayed-runtim
 import { DeclaredDesktopClients } from './pairing/declared-desktop-clients'
 import { AuthenticatedSourceRecorder } from './network-source-policy-store'
 import type { ServeNetworkSourceOptions } from './serve-network-source-policy'
+import { deviceAccessPolicyFingerprint } from '../../../../shared/remote-runtime/pairing/device-access-policy'
+import { RuntimeRpcStagedReplies } from './runtime-rpc-staged-replies'
 import type { WebSocketSourceGuard } from '../transports/websocket/source-admission/ws-network-source-guard'
 
 export class RuntimeRpcState {
@@ -135,6 +136,8 @@ export class RuntimeRpcState {
     }
   }
   protected onPairedDevicesChanged: (() => void) | null = null
+  protected onDeviceAccessPolicyChanged: (() => void) | null = null
+  protected readonly stagedReplies: RuntimeRpcStagedReplies
   protected unpairedDeviceAuthThrottle: UnpairedDeviceAuthThrottle | null = null
   protected readonly binaryMessageRouter = new RuntimeBinaryMessageRouter()
   protected readonly wsDispatchAbortStates = new Map<
@@ -182,8 +185,15 @@ export class RuntimeRpcState {
       runtime,
       methods: registeredMethods,
       lazyGroups,
-      resolveDeviceAccessPolicy: (id) => this.deviceRegistry?.getEffectiveAccessPolicy(id)
+      resolveDeviceAccessPolicy: (id) => this.deviceRegistry?.getEffectiveAccessPolicy(id),
+      isOwnWslHost: (id) => this.isOwnWslRelayHost(id),
+      listOwnWslEnvironmentIds: () => this.listOwnWslRelayHostIds()
     })
+    this.stagedReplies = new RuntimeRpcStagedReplies(
+      () => this.runtime.getRuntimeId(),
+      (deviceId) =>
+        deviceAccessPolicyFingerprint(this.deviceRegistry?.getEffectiveAccessPolicy(deviceId))
+    )
     // By declaration, so every subscription, current or future, is classified the same way.
     this.streamingMethods = new Set([
       ...eraseRpcMethods(registeredMethods)
@@ -281,26 +291,9 @@ export class RuntimeRpcState {
 
   /** The answer to a message that arrived while admission is fenced; never dispatched. */
   protected idleStopRefusal(rawMessage: string): RpcResponse {
-    let id = 'unknown'
-    try {
-      const parsed: unknown = JSON.parse(rawMessage)
-      const parsedId =
-        typeof parsed === 'object' && parsed !== null && 'id' in parsed ? parsed.id : null
-      if (typeof parsedId === 'string' && parsedId.length > 0) {
-        id = parsedId
-      }
-    } catch {}
-    if (this.candidateFenced) {
-      // No runtime id: a client waiting on a restart must not read this build as the new server yet.
-      return errorResponse(
-        id,
-        { runtimeId: '' },
-        'runtime_unavailable',
-        'This server is still completing an update; retry shortly.'
-      )
-    }
-    const meta = { runtimeId: this.runtime.getRuntimeId() }
-    return errorResponse(id, meta, RUNTIME_IDLE_STOPPED_ERROR_CODE, RUNTIME_IDLE_STOPPED_MESSAGE)
+    return buildIdleStopRefusalResponse(rawMessage, this.candidateFenced, () =>
+      this.runtime.getRuntimeId()
+    )
   }
 
   /** Counts a client message for idle exit, from receipt until its dispatch settles. */
@@ -311,6 +304,18 @@ export class RuntimeRpcState {
       this.clientRequestsInFlight -= 1
       this.lastClientRequestAt = Date.now()
     })
+  }
+
+  isOwnWslRelayHost(environmentId: string): Promise<boolean> {
+    return this.mobileDesktopRelay?.runtimeHosts.owns(environmentId) ?? Promise.resolve(false)
+  }
+
+  listOwnWslRelayHostIds(): Promise<string[]> {
+    return readOwnWslRelayHostIds(this.userDataPath)
+  }
+
+  setOnDeviceAccessPolicyChanged(callback: (() => void) | null): void {
+    this.onDeviceAccessPolicyChanged = callback
   }
 
   /** One log per socket wiring: a relay close that lands after stop must not touch a later session's counts. */

@@ -82,6 +82,8 @@ export type MobileApi = {
       usesLegacyEncryption?: boolean
       olderPairingMethod?: true
       accessPolicy?: DeviceAccessPolicy
+      inheritedAccessPolicy?: DeviceAccessPolicy
+      effectiveAccessPolicy?: DeviceAccessPolicy
       keyFingerprint?: string
     }[]
   }>

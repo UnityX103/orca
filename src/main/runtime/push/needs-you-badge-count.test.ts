@@ -72,8 +72,9 @@ describe('countNeedsYouForBadge', () => {
     }
 
     const result = await countNeedsYouForBadge(source, () => NOW)
-    // 3 live agents + 3 bot items + 1 access request
+    // 3 live agents + 3 bot items + 1 access request (localOnlyCount excludes the SSH agent)
     expect(result.count).toBe(7)
+    expect(result.localOnlyCount).toBe(6)
     expect(result.nextExpiryMs).toBe(60_000)
   })
 
@@ -97,10 +98,12 @@ describe('countNeedsYouForBadge', () => {
 
     await expect(countNeedsYouForBadge(source, () => NOW)).resolves.toEqual({
       count: 1,
+      localOnlyCount: 1,
       nextExpiryMs: 1
     })
     await expect(countNeedsYouForBadge(source, () => NOW + 1)).resolves.toEqual({
-      count: 0
+      count: 0,
+      localOnlyCount: 0
     })
   })
 

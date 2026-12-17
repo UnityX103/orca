@@ -26,18 +26,18 @@ import { deliverBotShareHeldMessage } from '../../../bots/team-share/bot-share-h
 import { getStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { ELECTRON_REMOTE_RUNTIME_CLIENT_CAPABILITIES } from '../../../../shared/remote-runtime/protocol/electron-remote-runtime-client-capabilities'
 import { remoteRuntimeClientCapabilities } from '../../../../shared/remote-runtime/remote-runtime-client-capabilities'
-import { registerSocketDeviceKey } from './runtime-rpc-device-key-registration'
 import { injectDeviceScope } from './runtime-rpc-device-scope-stamp'
-import { delegatedDevicesContext } from './pairing/delegated-devices-context'
 import { classifyRuntimeLongPoll } from './runtime-rpc-long-poll'
 import { RuntimeRpcBotShareDevices } from './runtime-rpc-bot-share-devices'
-import { exchangeSocketPairingTicket } from './runtime-rpc-pairing-ticket-exchange'
 import { createPairingDirectEndpointsReader } from './pairing/network/pairing-direct-endpoints'
 import { socketPairingRpcContext } from './runtime-rpc-socket-pairing-context'
 import { limitRuntimeRpcReplySize } from './runtime-rpc-reply-size-limit'
 import {
+  buildPairedDeviceContext,
+  type PairedDeviceContext
+} from './runtime-rpc-paired-device-context'
+import {
   effectiveStagedReplyCapabilities,
-  RuntimeRpcStagedReplies,
   type AdmittedRpcRequest
 } from './runtime-rpc-staged-replies'
 import type { OpenedBinaryChannel } from './runtime-binary-channels'
@@ -47,20 +47,7 @@ import {
   RUNTIME_BINARY_CHANNELS_CAPABILITY
 } from '../../../../shared/remote-runtime/protocol/runtime-binary-channel'
 
-type PairedDeviceContext = Pick<
-  RpcDispatchStreamingOptions,
-  | 'updateClientCapabilities'
-  | 'deviceSelf'
-  | 'mobileRelayHosts'
-  | 'peerDesktops'
-  | 'delegatedMobileDevices'
-  | 'delegatedPhoneServerOffers'
-  | 'pairedDesktopMobileOffers'
-  | 'pairingDirectEndpoints'
->
-
 export class RuntimeRpcDeviceDispatch extends RuntimeRpcBotShareDevices {
-  protected readonly stagedReplies = new RuntimeRpcStagedReplies(() => this.runtime.getRuntimeId())
   private readonly readPairingDirectEndpoints = createPairingDirectEndpointsReader(
     () => this.transports.find((transport) => transport.kind === 'websocket')?.endpoint ?? null
   )
@@ -84,57 +71,23 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcBotShareDevices {
     authenticatedSocket: AuthenticatedMobileSocket | undefined,
     ws: WebSocket | undefined
   ): PairedDeviceContext {
-    return {
-      updateClientCapabilities:
-        authenticatedSocket && device.scope === 'mobile'
-          ? (next) => {
-              authenticatedSocket.clientCapabilities =
-                effectiveStagedReplyCapabilities(next, device.parentDeviceId !== undefined) ?? next
-            }
-          : undefined,
-      deviceSelf:
-        authenticatedSocket && this.deviceRegistry
-          ? {
-              registerDeviceKey: (params) =>
-                registerSocketDeviceKey(this.deviceRegistry!, authenticatedSocket, params, () =>
-                  this.announcePairedDevicesChanged()
-                ),
-              exchangePairingTicket: (params) =>
-                exchangeSocketPairingTicket(this.deviceRegistry!, authenticatedSocket, params),
-              ...this.desktopAccountSelf(device, authenticatedSocket.connectionId)
-            }
-          : undefined,
-      pairingDirectEndpoints:
-        authenticatedSocket && device.scope === 'mobile'
-          ? this.readPairingDirectEndpoints
-          : undefined,
-      mobileRelayHosts: this.mobileRelayHostCatalog ?? undefined,
-      // Only an authenticated desktop socket can say which installation it is.
-      peerDesktops:
-        device.scope === 'runtime' && authenticatedSocket
-          ? {
-              list: (clientInstanceId) =>
-                this.declaredDesktopClients.peers(
-                  { connectionId: authenticatedSocket.connectionId, clientInstanceId },
-                  (deviceId) => this.deviceRegistry?.getDevice(deviceId) ?? null
-                ),
-              declare: (clientInstanceId) =>
-                this.declaredDesktopClients.declare(
-                  authenticatedSocket.connectionId,
-                  device.deviceId,
-                  clientInstanceId
-                )
-            }
-          : undefined,
-      delegatedMobileDevices: delegatedDevicesContext(device, authenticatedSocket, (phones, id) =>
-        this.syncDelegatedMobileDevices(device.deviceId, phones, {
-          connectionId: ws ? this.mobileSocketWiring?.getConnectionId(ws) : undefined,
-          clientInstanceId: id
-        })
-      ),
+    return buildPairedDeviceContext({
+      device,
+      authenticatedSocket,
+      ws,
+      deviceRegistry: this.deviceRegistry,
+      mobileRelayHostCatalog: this.mobileRelayHostCatalog,
+      mobileSocketWiring: this.mobileSocketWiring,
+      declaredDesktopClients: this.declaredDesktopClients,
+      readPairingDirectEndpoints: this.readPairingDirectEndpoints,
+      isOwnWslRelayHost: (id) => this.isOwnWslRelayHost(id),
+      announcePairedDevicesChanged: () => this.announcePairedDevicesChanged(),
+      desktopAccountSelf: (target, connectionId) => this.desktopAccountSelf(target, connectionId),
+      syncDelegatedMobileDevices: (parentId, phones, caller) =>
+        this.syncDelegatedMobileDevices(parentId, phones, caller),
       delegatedPhoneServerOffers: this.delegatedPhoneServerOffers(device),
       pairedDesktopMobileOffers: this.pairedDesktopMobileOffers(device, authenticatedSocket)
-    }
+    })
   }
 
   /** One authenticated device's call: long-poll budget, reply bounds, its own connection's Relay

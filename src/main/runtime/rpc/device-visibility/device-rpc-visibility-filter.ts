@@ -1,224 +1,148 @@
 import {
   hasDeviceNotificationFilter,
+  isDeviceExcludingRemoteHosts,
   isDeviceVisibilityRestricted,
   type DeviceAccessPolicy
 } from '../../../../shared/remote-runtime/pairing/device-access-policy'
 import {
   allowsDeviceNotification,
   collectDeviceWorkspaceScope,
+  scopeHasRepoKey,
   scopeHasWorkspace,
   type DeviceVisibilityRuntime,
   type DeviceWorkspaceScope
 } from './device-visibility-scope'
+import type { OwnWslHostLookup, RemoteHostAdmissionRuntime } from './device-remote-host-admission'
+import { collectExcludedStoreIndex } from './device-remote-host-index'
+import { filterRemoteHostsUnaryResult } from './device-remote-host-policy'
+import {
+  collectAllowedRepoIconIds,
+  filterRepoIconsReplyArray,
+  resolveSyncHostExclusion
+} from './device-remote-host-sync-rules'
+import { isExcludedNotificationRemoteHost } from './device-remote-host-stream-filter'
+import {
+  applyPostIntersectionLimit,
+  filterBotGroupsForRestrictedScope,
+  filterSidebarReadResult,
+  isVisibilityRow,
+  keepGroupsAbove,
+  keepKeyedRecords,
+  keepRows,
+  visibilityText
+} from './device-rpc-visibility-projection'
 
 export { createDeviceRpcStreamEmitterWrapper } from './device-rpc-stream-filter'
 
 type Row = Record<string, unknown>
 
-const isRow = (value: unknown): value is Row =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-const text = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
-
-function keepRows(result: unknown, field: string, keep: (row: Row) => boolean): unknown {
-  const rows = isRow(result) ? result[field] : undefined
-  if (!isRow(result) || !Array.isArray(rows)) {
-    return result
-  }
-  const kept = rows.filter((row) => isRow(row) && keep(row))
-  return {
-    ...result,
-    [field]: kept,
-    ...('totalCount' in result ? { totalCount: kept.length } : {})
-  }
-}
-
-function keepKeyedRecords(
-  result: unknown,
-  fields: readonly string[],
-  keepKey: (key: string) => boolean
-): unknown {
-  if (!isRow(result)) {
-    return result
-  }
-  const next: Row = { ...result }
-  for (const field of fields) {
-    const record = result[field]
-    if (isRow(record)) {
-      next[field] = Object.fromEntries(Object.entries(record).filter(([key]) => keepKey(key)))
-    }
-  }
-  return next
-}
-
-function keepGroupsAbove(result: unknown, groupIds: ReadonlySet<string>): unknown {
-  const groups = isRow(result) && Array.isArray(result.groups) ? result.groups.filter(isRow) : []
-  const byGroupId = new Map(groups.map((group) => [text(group.id), group]))
-  const kept = new Set<string>()
-  for (const id of groupIds) {
-    for (let group = byGroupId.get(id); group;) {
-      const groupId = text(group.id)
-      if (!groupId || kept.has(groupId)) {
-        break
-      }
-      kept.add(groupId)
-      group = byGroupId.get(text(group.parentGroupId))
-    }
-  }
-  return keepRows(result, 'groups', (group) => kept.has(text(group.id) ?? ''))
-}
-
-function filterWorktreePsResult(
-  result: unknown,
-  scope: DeviceWorkspaceScope,
-  limit?: number
-): unknown {
-  if (!isRow(result) || !Array.isArray(result.worktrees)) {
-    return result
-  }
-  const kept = result.worktrees.filter(
-    (row) => isRow(row) && scopeHasWorkspace(scope, text(row.worktreeId))
-  )
-  const sliced = typeof limit === 'number' && limit > 0 ? kept.slice(0, limit) : kept
-  return {
-    ...result,
-    worktrees: sliced,
-    ...('totalCount' in result ? { totalCount: kept.length } : {}),
-    ...('truncated' in result ? { truncated: kept.length > sliced.length } : {})
-  }
-}
-
 function filterBotsListResult(result: unknown, scope: DeviceWorkspaceScope): unknown {
-  if (!isRow(result)) {
+  if (!isVisibilityRow(result)) {
     return result
   }
   const hasBot = (botId: string | undefined) => !!botId && scope.allowedBotIds.has(botId)
-  const filtered = keepRows(result, 'bots', (row) => hasBot(text(row.id)))
-  return isRow(filtered)
-    ? keepKeyedRecords(filtered, ['waits', 'needsYou', 'pairedServerAsk'], hasBot)
-    : filtered
+  const filtered = keepRows(result, 'bots', (row) => hasBot(visibilityText(row.id)))
+  if (!isVisibilityRow(filtered)) {
+    return filtered
+  }
+  const keyed = keepKeyedRecords(filtered, ['waits', 'needsYou', 'pairedServerAsk'], hasBot)
+  if (isVisibilityRow(keyed) && Array.isArray(keyed.pairedServerAskBotIds)) {
+    return {
+      ...keyed,
+      pairedServerAskBotIds: keyed.pairedServerAskBotIds.filter((id) => hasBot(visibilityText(id)))
+    }
+  }
+  return keyed
 }
 
 function filterBotsRosterResult(result: unknown, scope: DeviceWorkspaceScope): unknown {
-  if (!isRow(result)) {
+  if (!isVisibilityRow(result)) {
     return result
   }
   const hasBot = (botId: string | undefined) => !!botId && scope.allowedBotIds.has(botId)
-  const next = keepRows(result, 'bots', (row) => hasBot(text(row.id)))
-  if (!isRow(next) || !Array.isArray(next.groups)) {
-    return next
-  }
-  return keepRows(next, 'groups', (group) => {
-    const members = Array.isArray(group.memberBotIds) ? group.memberBotIds : []
-    return members.some((id) => hasBot(text(id)))
-  })
-}
-
-function filterSidebarReadResult(result: unknown, scope: DeviceWorkspaceScope): unknown {
-  if (!isRow(result) || !isRow(result.domains)) {
-    return result
-  }
-  const hasWorkspace = (key: string) => scopeHasWorkspace(scope, key)
-  const hasRepo = (repoId: string) => scope.repoIds.has(repoId)
-  const domains: Row = { ...result.domains }
-  for (const [domainName, value] of Object.entries(domains)) {
-    if (!isRow(value)) {
-      continue
-    }
-    if (domainName === 'workspaceRows' || domainName === 'rows') {
-      domains[domainName] = keepKeyedRecords(value, ['rows'], hasWorkspace)
-    } else if (domainName === 'activityFacts' || domainName === 'reviewFacts') {
-      domains[domainName] = keepKeyedRecords(
-        value,
-        ['workspaces', 'facts', 'byWorktreeId', 'byWorkspaceKey'],
-        hasWorkspace
-      )
-    } else if (domainName === 'repoIcons') {
-      domains[domainName] = keepKeyedRecords(value, ['icons', 'idsByRepo'], hasRepo)
-    } else if (domainName === 'pairedServerRows') {
-      domains[domainName] = { ...value, rows: {} }
-    }
-  }
-  return { ...result, domains }
+  const next = keepRows(result, 'bots', (row) => hasBot(visibilityText(row.id)))
+  return filterBotGroupsForRestrictedScope(next, scope.allowedBotIds)
 }
 
 /**
- * Adjusts incoming params for restricted devices so snapshot caches and pagination limits
- * never suppress allowed rows behind owner-only rows.
+ * Adjusts incoming params for restricted or remote-host-excluding devices so snapshot caches
+ * and default/explicit pagination limits never suppress allowed rows behind filtered-out rows.
  */
 export function prepareDeviceVisibilityParams(
   methodName: string,
   params: unknown,
   policy: DeviceAccessPolicy | undefined
 ): unknown {
-  if (!isDeviceVisibilityRestricted(policy) || !isRow(params)) {
+  if (!isDeviceVisibilityRestricted(policy) && !isDeviceExcludingRemoteHosts(policy)) {
     return params
   }
+  const base: Row = isVisibilityRow(params) ? { ...params } : {}
   if (methodName === 'repo.list') {
-    if (params.afterSnapshotId !== undefined) {
-      const { afterSnapshotId: _dropped, ...rest } = params
-      return rest
+    if (isVisibilityRow(params) && params.afterSnapshotId !== undefined) {
+      delete base.afterSnapshotId
+      return base
     }
     return params
   }
   if (methodName === 'worktree.ps') {
-    const next: Row = { ...params }
-    delete next.afterSnapshotId
-    delete next.acceptRowDelta
-    if (typeof params.limit === 'number') {
-      next.limit = Number.MAX_SAFE_INTEGER
-    }
-    return next
+    delete base.afterSnapshotId
+    delete base.acceptRowDelta
+    base.limit = Number.MAX_SAFE_INTEGER
+    return base
   }
-  if (
-    (methodName === 'worktree.list' || methodName === 'terminal.list') &&
-    typeof params.limit === 'number'
-  ) {
-    return { ...params, limit: Number.MAX_SAFE_INTEGER }
+  if (methodName === 'worktree.list' || methodName === 'terminal.list') {
+    base.limit = Number.MAX_SAFE_INTEGER
+    return base
   }
   return params
 }
 
-function applyLimit(result: unknown, field: string, limit: unknown): unknown {
-  if (typeof limit !== 'number' || limit <= 0 || !isRow(result) || !Array.isArray(result[field])) {
+async function filterRestrictedRepoIcons(
+  runtime: DeviceVisibilityRuntime & RemoteHostAdmissionRuntime,
+  result: unknown,
+  scope: DeviceWorkspaceScope,
+  isOwnWslHost?: OwnWslHostLookup
+): Promise<unknown> {
+  if (!isVisibilityRow(result)) {
     return result
   }
-  return { ...result, [field]: result[field].slice(0, limit) }
+  let next: unknown = result
+  if (Array.isArray(result.icons)) {
+    const index = await collectExcludedStoreIndex(runtime, isOwnWslHost)
+    const isExcludedHost = await resolveSyncHostExclusion(
+      [result, runtime.repoIconDataUrls?.idsByRepo?.()],
+      isOwnWslHost,
+      index.ownWslEnvironmentIds
+    )
+    const allowedIconIds = collectAllowedRepoIconIds(runtime, index, isExcludedHost, scope.repoIds)
+    next = filterRepoIconsReplyArray(result, allowedIconIds)
+  }
+  return keepKeyedRecords(next, ['idsByRepo'], (key) => scopeHasRepoKey(scope, key))
 }
 
-/** Filters unary RPC results at the dispatcher boundary for a paired device's access policy. */
-export async function filterDeviceRpcUnaryResult(
-  runtime: DeviceVisibilityRuntime,
+function creationMatchesScope(key: string, value: unknown, scope: DeviceWorkspaceScope): boolean {
+  if (scopeHasWorkspace(scope, key)) {
+    return true
+  }
+  if (!isVisibilityRow(value)) {
+    return false
+  }
+  const wt = visibilityText(value.worktreeId) ?? visibilityText(value.workspaceKey)
+  if (wt) {
+    return scopeHasWorkspace(scope, wt)
+  }
+  const repoId = visibilityText(value.repoId)
+  return !!repoId && scope.repoIds.has(repoId)
+}
+
+async function applyRestrictedVisibilityUnary(
+  runtime: DeviceVisibilityRuntime & RemoteHostAdmissionRuntime,
   methodName: string,
   result: unknown,
-  policy: DeviceAccessPolicy | undefined,
-  originalParams?: unknown
+  scope: DeviceWorkspaceScope,
+  isOwnWslHost?: OwnWslHostLookup
 ): Promise<unknown> {
-  if (!policy) {
-    return result
-  }
-  if (
-    methodName === 'notifications.getMissedSince' &&
-    (isDeviceVisibilityRestricted(policy) || hasDeviceNotificationFilter(policy)) &&
-    isRow(result) &&
-    Array.isArray(result.notifications)
-  ) {
-    return {
-      ...result,
-      notifications: result.notifications.filter((entry) => {
-        if (!isRow(entry) || entry.type !== 'notification') {
-          return true
-        }
-        return allowsDeviceNotification(policy, { worktreeId: text(entry.worktreeId) }, runtime)
-      })
-    }
-  }
-  if (policy.visibility?.mode !== 'restricted') {
-    return result
-  }
-  const scope = await collectDeviceWorkspaceScope(runtime, policy.visibility.allowedBotIds)
   const hasWorkspace = (id: string | null | undefined) => scopeHasWorkspace(scope, id)
-  const limit = isRow(originalParams) ? originalParams.limit : undefined
-
   switch (methodName) {
     case 'bots.list':
       return filterBotsListResult(result, scope)
@@ -226,36 +150,25 @@ export async function filterDeviceRpcUnaryResult(
       return filterBotsRosterResult(result, scope)
     case 'bots.chats.own':
       return keepRows(result, 'chats', (row) => {
-        const botId = text(row.botId)
+        const botId = visibilityText(row.botId)
         return (
           (!!botId && scope.allowedBotIds.has(botId)) ||
-          hasWorkspace(text(row.worktreeId) ?? text(row.workspaceId))
+          hasWorkspace(visibilityText(row.worktreeId) ?? visibilityText(row.workspaceId))
         )
       })
-    case 'botGroups.list':
-      return keepRows(result, 'groups', (group) => {
-        const members = Array.isArray(group.memberBotIds) ? group.memberBotIds : []
-        return members.some((id) => {
-          const s = text(id)
-          return !!s && scope.allowedBotIds.has(s)
-        })
-      })
+    case 'bots.groups.list':
+      return filterBotGroupsForRestrictedScope(result, scope.allowedBotIds)
     case 'repo.list':
       return keepKeyedRecords(
-        keepRows(result, 'repos', (row) => scope.repoIds.has(text(row.id) ?? '')),
+        keepRows(result, 'repos', (row) => scope.repoIds.has(visibilityText(row.id) ?? '')),
         ['repoIconIds'],
-        (repoId) => scope.repoIds.has(repoId)
+        (key) => scopeHasRepoKey(scope, key)
       )
     case 'worktree.list':
-      return applyLimit(
-        keepRows(result, 'worktrees', (row) => hasWorkspace(text(row.id))),
-        'worktrees',
-        limit
-      )
     case 'worktree.detectedList':
-      return keepRows(result, 'worktrees', (row) => hasWorkspace(text(row.id)))
+      return keepRows(result, 'worktrees', (row) => hasWorkspace(visibilityText(row.id)))
     case 'worktree.ps':
-      return filterWorktreePsResult(result, scope, typeof limit === 'number' ? limit : undefined)
+      return keepRows(result, 'worktrees', (row) => hasWorkspace(visibilityText(row.worktreeId)))
     case 'worktree.lineageList':
       return keepKeyedRecords(
         result,
@@ -263,21 +176,19 @@ export async function filterDeviceRpcUnaryResult(
         hasWorkspace
       )
     case 'folderWorkspace.list':
-      return keepRows(result, 'folderWorkspaces', (row) => hasWorkspace(`folder:${text(row.id)}`))
+      return keepRows(result, 'folderWorkspaces', (row) =>
+        hasWorkspace(`folder:${visibilityText(row.id)}`)
+      )
     case 'projectGroup.list':
       return keepGroupsAbove(result, scope.groupIds)
     case 'terminal.list':
-      return applyLimit(
-        keepRows(result, 'terminals', (row) => hasWorkspace(text(row.worktreeId))),
-        'terminals',
-        limit
-      )
+      return keepRows(result, 'terminals', (row) => hasWorkspace(visibilityText(row.worktreeId)))
     case 'browser.tabList':
-      return keepRows(result, 'tabs', (row) => hasWorkspace(text(row.worktreeId)))
+      return keepRows(result, 'tabs', (row) => hasWorkspace(visibilityText(row.worktreeId)))
     case 'agent.list':
-      return keepRows(result, 'agents', (row) => hasWorkspace(text(row.worktreeId)))
+      return keepRows(result, 'agents', (row) => hasWorkspace(visibilityText(row.worktreeId)))
     case 'session.tabs.listAll':
-      return keepRows(result, 'snapshots', (row) => hasWorkspace(text(row.worktree)))
+      return keepRows(result, 'snapshots', (row) => hasWorkspace(visibilityText(row.worktree)))
     case 'sidebarInputs.workspaceRows':
       return keepKeyedRecords(result, ['rows'], hasWorkspace)
     case 'sidebarInputs.activityFacts':
@@ -288,16 +199,91 @@ export async function filterDeviceRpcUnaryResult(
         hasWorkspace
       )
     case 'sidebarInputs.repoIcons':
-      return keepKeyedRecords(result, ['icons', 'idsByRepo'], (repoId) => scope.repoIds.has(repoId))
+      return filterRestrictedRepoIcons(runtime, result, scope, isOwnWslHost)
     case 'sidebarInputs.pairedServerRows':
-      return isRow(result) ? { ...result, rows: {} } : result
+      return isVisibilityRow(result)
+        ? {
+            ...result,
+            ...('rows' in result ? { rows: {} } : {}),
+            ...('servers' in result ? { servers: [] } : {})
+          }
+        : result
     case 'sidebarInputs.workspaceCreations':
-      return keepRows(result, 'creations', (row) =>
-        hasWorkspace(text(row.worktreeId) ?? text(row.workspaceKey))
-      )
+      return isVisibilityRow(result) && Array.isArray(result.creations)
+        ? keepRows(result, 'creations', (row) => creationMatchesScope('', row, scope))
+        : keepKeyedRecords(result, ['creations'], (key, value) =>
+            creationMatchesScope(key, value, scope)
+          )
     case 'sidebarInputs.read':
       return filterSidebarReadResult(result, scope)
     default:
       return result
   }
+}
+
+/** Filters unary RPC results at the dispatcher boundary for a paired device's access policy. */
+export async function filterDeviceRpcUnaryResult(
+  runtime: DeviceVisibilityRuntime & RemoteHostAdmissionRuntime,
+  methodName: string,
+  result: unknown,
+  policy: DeviceAccessPolicy | undefined,
+  originalParams?: unknown,
+  options?: { isOwnWslHost?: OwnWslHostLookup }
+): Promise<unknown> {
+  if (!policy) {
+    return result
+  }
+  const excludeRemote = isDeviceExcludingRemoteHosts(policy)
+  const restricted = isDeviceVisibilityRestricted(policy)
+  if (
+    methodName === 'notifications.getMissedSince' &&
+    (excludeRemote || restricted || hasDeviceNotificationFilter(policy)) &&
+    isVisibilityRow(result) &&
+    Array.isArray(result.notifications)
+  ) {
+    const notifications: unknown[] = []
+    for (const entry of result.notifications) {
+      if (!isVisibilityRow(entry) || entry.type !== 'notification') {
+        notifications.push(entry)
+        continue
+      }
+      if (
+        excludeRemote &&
+        (await isExcludedNotificationRemoteHost(entry, runtime, options?.isOwnWslHost))
+      ) {
+        continue
+      }
+      if (
+        (restricted || hasDeviceNotificationFilter(policy)) &&
+        !allowsDeviceNotification(policy, { worktreeId: visibilityText(entry.worktreeId) }, runtime)
+      ) {
+        continue
+      }
+      notifications.push(entry)
+    }
+    return { ...result, notifications }
+  }
+  let current = excludeRemote
+    ? await filterRemoteHostsUnaryResult(
+        runtime,
+        methodName,
+        result,
+        originalParams,
+        options?.isOwnWslHost
+      )
+    : result
+  if (restricted && policy.visibility?.mode === 'restricted') {
+    const scope = await collectDeviceWorkspaceScope(runtime, policy.visibility.allowedBotIds)
+    current = await applyRestrictedVisibilityUnary(
+      runtime,
+      methodName,
+      current,
+      scope,
+      options?.isOwnWslHost
+    )
+  }
+  if (excludeRemote || restricted) {
+    current = applyPostIntersectionLimit(methodName, current, originalParams)
+  }
+  return current
 }

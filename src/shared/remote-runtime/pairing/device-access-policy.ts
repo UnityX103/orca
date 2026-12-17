@@ -10,6 +10,11 @@ export type DeviceNotificationPolicy =
 export type DeviceAccessPolicy = {
   visibility?: DeviceVisibilityPolicy
   notifications?: DeviceNotificationPolicy
+  excludeRemoteHosts?: boolean
+}
+
+export type ParseDeviceAccessPolicyOptions = {
+  preserveExplicitDefaults?: boolean
 }
 
 const MAX_POLICY_IDS = 512
@@ -41,12 +46,15 @@ function sanitizeIdList(value: unknown): string[] | null {
   return result
 }
 
-function parseVisibilityPolicy(value: unknown): DeviceVisibilityPolicy | undefined {
+function parseVisibilityPolicy(
+  value: unknown,
+  preserveExplicitDefaults: boolean
+): DeviceVisibilityPolicy | undefined {
   if (!isRecord(value)) {
     return undefined
   }
   if (value.mode === 'all') {
-    return undefined
+    return preserveExplicitDefaults ? { mode: 'all' } : undefined
   }
   if (value.mode === 'restricted') {
     const allowedBotIds = sanitizeIdList(value.allowedBotIds)
@@ -55,12 +63,15 @@ function parseVisibilityPolicy(value: unknown): DeviceVisibilityPolicy | undefin
   return undefined
 }
 
-function parseNotificationPolicy(value: unknown): DeviceNotificationPolicy | undefined {
+function parseNotificationPolicy(
+  value: unknown,
+  preserveExplicitDefaults: boolean
+): DeviceNotificationPolicy | undefined {
   if (!isRecord(value)) {
     return undefined
   }
   if (value.mode === 'all') {
-    return undefined
+    return preserveExplicitDefaults ? { mode: 'all' } : undefined
   }
   if (value.mode === 'include' || value.mode === 'exclude') {
     const botIds = sanitizeIdList(value.botIds ?? [])
@@ -77,26 +88,49 @@ function parseNotificationPolicy(value: unknown): DeviceNotificationPolicy | und
   return undefined
 }
 
-/** Sanitizes persisted or IPC device access policies; returns undefined when effectively default (all/all). */
-export function parseDeviceAccessPolicy(value: unknown): DeviceAccessPolicy | undefined {
+function parseExcludeRemoteHosts(
+  value: unknown,
+  preserveExplicitDefaults: boolean
+): boolean | undefined {
+  if (value === true) {
+    return true
+  }
+  if (value === false) {
+    return preserveExplicitDefaults ? false : undefined
+  }
+  return undefined
+}
+
+/** Sanitizes persisted or IPC device access policies; returns undefined when effectively default. */
+export function parseDeviceAccessPolicy(
+  value: unknown,
+  options?: ParseDeviceAccessPolicyOptions
+): DeviceAccessPolicy | undefined {
   if (!isRecord(value)) {
     return undefined
   }
-  const visibility = parseVisibilityPolicy(value.visibility)
-  const notifications = parseNotificationPolicy(value.notifications)
-  if (!visibility && !notifications) {
+  const preserveExplicitDefaults = options?.preserveExplicitDefaults === true
+  const visibility = parseVisibilityPolicy(value.visibility, preserveExplicitDefaults)
+  const notifications = parseNotificationPolicy(value.notifications, preserveExplicitDefaults)
+  const excludeRemoteHosts = parseExcludeRemoteHosts(
+    value.excludeRemoteHosts,
+    preserveExplicitDefaults
+  )
+  if (!visibility && !notifications && excludeRemoteHosts === undefined) {
     return undefined
   }
   return {
     ...(visibility ? { visibility } : {}),
-    ...(notifications ? { notifications } : {})
+    ...(notifications ? { notifications } : {}),
+    ...(excludeRemoteHosts !== undefined ? { excludeRemoteHosts } : {})
   }
 }
 
 export function normalizeDeviceAccessPolicy(
-  policy: DeviceAccessPolicy | null | undefined
+  policy: DeviceAccessPolicy | null | undefined,
+  options?: ParseDeviceAccessPolicyOptions
 ): DeviceAccessPolicy | undefined {
-  return parseDeviceAccessPolicy(policy)
+  return parseDeviceAccessPolicy(policy, options)
 }
 
 export function isDeviceVisibilityRestricted(policy: DeviceAccessPolicy | undefined): boolean {
@@ -107,8 +141,43 @@ export function hasDeviceNotificationFilter(policy: DeviceAccessPolicy | undefin
   return policy?.notifications?.mode === 'include' || policy?.notifications?.mode === 'exclude'
 }
 
+export function isDeviceExcludingRemoteHosts(policy: DeviceAccessPolicy | undefined): boolean {
+  return policy?.excludeRemoteHosts === true
+}
+
 export function hasDeviceAccessPolicy(policy: DeviceAccessPolicy | undefined): boolean {
-  return isDeviceVisibilityRestricted(policy) || hasDeviceNotificationFilter(policy)
+  return (
+    isDeviceVisibilityRestricted(policy) ||
+    hasDeviceNotificationFilter(policy) ||
+    isDeviceExcludingRemoteHosts(policy)
+  )
+}
+
+export function deviceAccessPolicyFingerprint(policy: DeviceAccessPolicy | undefined): string {
+  const normalized = parseDeviceAccessPolicy(policy)
+  if (!normalized) {
+    return 'default'
+  }
+  const canonical: Record<string, unknown> = {}
+  if (normalized.visibility?.mode === 'restricted') {
+    canonical.visibility = {
+      mode: 'restricted',
+      allowedBotIds: [...normalized.visibility.allowedBotIds].sort()
+    }
+  }
+  if (normalized.notifications && normalized.notifications.mode !== 'all') {
+    canonical.notifications = {
+      mode: normalized.notifications.mode,
+      botIds: [...normalized.notifications.botIds].sort(),
+      ...(normalized.notifications.worktreeIds && normalized.notifications.worktreeIds.length > 0
+        ? { worktreeIds: [...normalized.notifications.worktreeIds].sort() }
+        : {})
+    }
+  }
+  if (normalized.excludeRemoteHosts === true) {
+    canonical.excludeRemoteHosts = true
+  }
+  return JSON.stringify(canonical)
 }
 
 export type PolicyDeviceNode = {
@@ -118,9 +187,69 @@ export type PolicyDeviceNode = {
   accessPolicy?: DeviceAccessPolicy
 }
 
+function resolveMergedPolicyChain(
+  startDevice: PolicyDeviceNode | undefined,
+  byId: ReadonlyMap<string, PolicyDeviceNode>,
+  visited: Set<string>
+): DeviceAccessPolicy | undefined {
+  let visibility: DeviceVisibilityPolicy | undefined
+  let notifications: DeviceNotificationPolicy | undefined
+  let excludeRemoteHosts: boolean | undefined
+  let current = startDevice
+  while (current && !visited.has(current.deviceId)) {
+    visited.add(current.deviceId)
+    const own = current.accessPolicy
+    if (own) {
+      if (visibility === undefined && own.visibility !== undefined) {
+        visibility = own.visibility
+      }
+      if (notifications === undefined && own.notifications !== undefined) {
+        notifications = own.notifications
+      }
+      if (excludeRemoteHosts === undefined && own.excludeRemoteHosts !== undefined) {
+        excludeRemoteHosts = own.excludeRemoteHosts
+      }
+      if (
+        visibility !== undefined &&
+        notifications !== undefined &&
+        excludeRemoteHosts !== undefined
+      ) {
+        break
+      }
+    }
+    const nextId = current.forkedFrom ?? current.parentDeviceId
+    current = nextId ? byId.get(nextId) : undefined
+  }
+  return parseDeviceAccessPolicy({
+    ...(visibility !== undefined ? { visibility } : {}),
+    ...(notifications !== undefined ? { notifications } : {}),
+    ...(excludeRemoteHosts !== undefined ? { excludeRemoteHosts } : {})
+  })
+}
+
 /**
- * Resolves a device's effective policy, falling back through `forkedFrom` / `parentDeviceId`
- * so ephemeral web-client keys and forked mobile keys inherit their parent link's restriction.
+ * Resolves a device's inherited policy from its parent chain (`forkedFrom` / `parentDeviceId`),
+ * excluding the device's own overrides.
+ */
+export function resolveInheritedDeviceAccessPolicy(
+  deviceId: string | undefined,
+  devices: readonly PolicyDeviceNode[]
+): DeviceAccessPolicy | undefined {
+  if (!deviceId) {
+    return undefined
+  }
+  const byId = new Map(devices.map((device) => [device.deviceId, device]))
+  const current = byId.get(deviceId)
+  const parentId = current?.forkedFrom ?? current?.parentDeviceId
+  if (!parentId) {
+    return undefined
+  }
+  return resolveMergedPolicyChain(byId.get(parentId), byId, new Set([deviceId]))
+}
+
+/**
+ * Resolves a device's effective policy by merging each field along `forkedFrom` / `parentDeviceId`,
+ * so child overrides on one field never mask unrelated parent restrictions.
  */
 export function resolveEffectiveDeviceAccessPolicy(
   deviceId: string | undefined,
@@ -130,17 +259,7 @@ export function resolveEffectiveDeviceAccessPolicy(
     return undefined
   }
   const byId = new Map(devices.map((device) => [device.deviceId, device]))
-  const visited = new Set<string>()
-  let current = byId.get(deviceId)
-  while (current && !visited.has(current.deviceId)) {
-    visited.add(current.deviceId)
-    if (current.accessPolicy) {
-      return current.accessPolicy
-    }
-    const nextId = current.forkedFrom ?? current.parentDeviceId
-    current = nextId ? byId.get(nextId) : undefined
-  }
-  return undefined
+  return resolveMergedPolicyChain(byId.get(deviceId), byId, new Set())
 }
 
 /** Collects `deviceId` and any forked/child rows inheriting its policy. */

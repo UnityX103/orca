@@ -21,7 +21,11 @@ import {
 } from '../runtime/rpc/server/pairing/network/pairing-network-interfaces'
 import type { OrcaRuntimeRpcServer } from '../runtime/rpc/server/runtime-rpc'
 import type { MobileRelayStatusDetail } from '../../shared/remote-runtime/relay/mobile-relay-status'
-import type { DeviceAccessPolicy } from '../../shared/remote-runtime/pairing/device-access-policy'
+import {
+  resolveEffectiveDeviceAccessPolicy,
+  resolveInheritedDeviceAccessPolicy,
+  type DeviceAccessPolicy
+} from '../../shared/remote-runtime/pairing/device-access-policy'
 import {
   encodeMobilePairingQr,
   type MobilePairingQrResult
@@ -43,6 +47,8 @@ function toRuntimeAccessGrant(
   device: DeviceEntry,
   devices: readonly DeviceEntry[]
 ): RuntimeAccessGrant {
+  const inheritedAccessPolicy = resolveInheritedDeviceAccessPolicy(device.deviceId, devices)
+  const effectiveAccessPolicy = resolveEffectiveDeviceAccessPolicy(device.deviceId, devices)
   return {
     deviceId: device.deviceId,
     name: device.name,
@@ -50,7 +56,9 @@ function toRuntimeAccessGrant(
     lastSeenAt: device.lastSeenAt > 0 ? device.lastSeenAt : null,
     usesLegacyEncryption: usesLegacyE2EE(device),
     ...(usesOlderPairingMethod(device, devices) ? { olderPairingMethod: true as const } : {}),
-    ...(device.accessPolicy ? { accessPolicy: device.accessPolicy } : {})
+    ...(device.accessPolicy ? { accessPolicy: device.accessPolicy } : {}),
+    ...(inheritedAccessPolicy ? { inheritedAccessPolicy } : {}),
+    ...(effectiveAccessPolicy ? { effectiveAccessPolicy } : {})
   }
 }
 
@@ -178,6 +186,8 @@ export function registerMobileHandlers(
         .filter((d) => isPairedMobileDevice(d) && !isSupersededMobileTokenRow(d, all))
         .map((d) => {
           const keyFingerprint = formatDeviceKeyFingerprint(d.devicePublicKeyB64)
+          const inheritedAccessPolicy = resolveInheritedDeviceAccessPolicy(d.deviceId, all)
+          const effectiveAccessPolicy = resolveEffectiveDeviceAccessPolicy(d.deviceId, all)
           return {
             deviceId: d.deviceId,
             name: d.name,
@@ -186,7 +196,9 @@ export function registerMobileHandlers(
             usesLegacyEncryption: usesLegacyE2EE(d),
             ...(usesOlderPairingMethod(d, all) ? { olderPairingMethod: true as const } : {}),
             ...(keyFingerprint ? { keyFingerprint } : {}),
-            ...(d.accessPolicy ? { accessPolicy: d.accessPolicy } : {})
+            ...(d.accessPolicy ? { accessPolicy: d.accessPolicy } : {}),
+            ...(inheritedAccessPolicy ? { inheritedAccessPolicy } : {}),
+            ...(effectiveAccessPolicy ? { effectiveAccessPolicy } : {})
           }
         })
     }

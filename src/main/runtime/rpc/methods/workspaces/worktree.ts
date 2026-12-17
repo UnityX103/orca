@@ -8,6 +8,7 @@ import {
 } from '../../../../automations/ownership/workspace-provenance'
 import { getLocalWorktreeCatalogVersion } from '../../../../workspaces/catalog/local-worktree-scan-generation'
 import { getExplicitWorktreeIdSelector } from '../../../workspaces/catalog/runtime-worktree-selection'
+import { resolveGuardedWorktreeRemovalTarget } from '../../device-visibility/device-remote-host-terminal-admission'
 import { splitWorktreeId } from '../../../../../shared/worktree/id'
 import { buildCliWorkspaceProvenance } from '../../../../../shared/worktree/creation/cli-workspace-provenance'
 import { createWorktreeWithStartupAgent } from '../../../../agent-launch/startup-agent-worktree-create'
@@ -243,7 +244,7 @@ export const WORKTREE_METHODS = [
           params.worktree,
           resolvedHostId,
           params,
-          () => runtime.resolveWorktreeRemovalTarget(params.worktree, resolvedHostId),
+          () => resolveGuardedWorktreeRemovalTarget(context, params.worktree, resolvedHostId),
           (target, removal) => {
             const options = {
               ...removal,

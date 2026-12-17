@@ -58,6 +58,7 @@ export const TERMINAL_SEND_METHODS = [
           caller,
           clientId,
           pairedDeviceId,
+          devicePolicy,
           signal,
           orchestrationMutation,
           recordMutationReceipt,
@@ -103,6 +104,7 @@ export const TERMINAL_SEND_METHODS = [
         }
         // Reject stale handles before evaluating driver/lock state on the wrong PTY (#7718).
         const leaf = runtime.resolveLiveLeafForHandle(params.terminal)
+        await devicePolicy?.assertTerminalTargetAllowed?.(params.terminal, leaf?.ptyId ?? null)
         const driver = leaf?.ptyId ? runtime.getDriver(leaf.ptyId) : null
         if (
           queryReplyClientId &&

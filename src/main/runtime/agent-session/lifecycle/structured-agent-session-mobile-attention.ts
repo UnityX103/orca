@@ -20,6 +20,7 @@ import type {
   NotificationDispatchRequest,
   NotificationSettings
 } from '../../../../shared/notifications/notification-settings-types'
+import { parseExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import { getRepoIdFromWorktreeId } from '../../../../shared/worktree/id'
 import { isNotificationSourceEnabled } from '../../../../shared/notifications/notification-source-gate'
 import {
@@ -229,10 +230,13 @@ export function createStructuredAttentionMobileDelivery(
         'agent-task-complete',
         news.agentState
       )
+      const parsedHost = parseExecutionHostId(scope.executionHostId)
       deps.dispatch({
         type: 'notification',
         emittedAt: (deps.now ?? Date.now)(),
         source: 'agent-task-complete',
+        ...(scope.executionHostId ? { workspaceExecutionHostId: scope.executionHostId } : {}),
+        ...(parsedHost?.kind === 'runtime' ? { executionHost: parsedHost.id } : {}),
         ...(!desktopAllowed ? { desktopAllowed: false } : {}),
         title,
         body,

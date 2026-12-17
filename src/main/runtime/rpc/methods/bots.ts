@@ -112,7 +112,12 @@ export const BOT_METHODS = [
         })),
         // The host's Bot options, so a phone lists its bots as this sidebar does.
         botSidebarView: normalizeBotSidebarView(runtime.getUIState().botSidebarView),
-        ...(listing.bots.length > 0 ? await listedBotsFacts(runtime, legacy) : {}),
+        ...(listing.bots.length > 0
+          ? await listedBotsFacts(runtime, legacy, {
+              excludeRemoteHosts: context.devicePolicy?.policy.excludeRemoteHosts === true,
+              isOwnWslHost: context.devicePolicy?.isOwnWslHost
+            })
+          : {}),
         ...(webhooks ? { webhooks: webhooks.advertised() } : {}),
         ...(runtime.getConnectorCloud()?.botListFacts() ?? {
           threadReplies: false,

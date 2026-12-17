@@ -58,6 +58,7 @@ import type {
   ExchangePairingTicketParams,
   ExchangePairingTicketResult
 } from '../../../shared/remote-runtime/pairing/ticket-exchange-contract'
+import type { RpcDevicePolicyContext } from './device-visibility/device-rpc-dispatch-policy'
 
 // Bind key rotation to the authenticated socket so callers can re-key only themselves.
 export type DeviceSelfRpcContext = {
@@ -251,6 +252,8 @@ export type RpcContext = {
   }
   // A top-level runtime-paired desktop only: mint phone offers on this host and manage phones it added.
   pairedDesktopMobileOffers?: PairedDesktopMobileOffersRpcContext
+  // Per-device access policy guards resolved once at dispatch (excludeRemoteHosts, visibility).
+  devicePolicy?: RpcDevicePolicyContext
   // Binary terminal transport is absent on Unix and non-E2EE WebSocket paths.
   sendBinary?: RpcBinarySender
   // Register only handler-owned stream ids; binary frames arrive outside JSON-RPC.

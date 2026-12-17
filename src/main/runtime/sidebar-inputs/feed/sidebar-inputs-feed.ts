@@ -126,7 +126,7 @@ class FeedSession {
     const reset = (): SidebarInputsReadResult =>
       feedReply(generation, 'reset', this.revision, null, {}, null)
     if (params.pageToken !== undefined) {
-      return this.pins.page(params.pageToken) ?? reset()
+      return this.pins.page(params.pageToken, generation) ?? reset()
     }
     // Only a producer's first snapshot is waited on; after that every read serves the cache.
     await Promise.all(this.domains.flatMap((domain) => (domain.ready ? [domain.ready()] : [])))
@@ -324,7 +324,7 @@ class FeedSession {
         this.revision,
         from,
         body.domains,
-        index + 1 < bodies.length ? feedPageToken(key, index + 1) : null
+        index + 1 < bodies.length ? feedPageToken(this.generation, key, index + 1) : null
       )
     )
     if (pages.length > 1) {

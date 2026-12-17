@@ -4,6 +4,7 @@ import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
+import { isLocalHookConnectionId } from '../../../../shared/agent-hook-listener/transport/wsl-hook-relay-contract'
 import {
   agentPaneWorkspace,
   type AgentPaneChange
@@ -88,9 +89,12 @@ export class TerminalAgentPhonePush {
         source: 'agent-task-complete',
         worktreeId,
         paneKey,
-        workspaceExecutionHostId: row.connectionId
-          ? getConnectionExecutionHostId(row.connectionId)
-          : null,
+        workspaceExecutionHostId:
+          row.connectionId === null
+            ? null
+            : isLocalHookConnectionId(row.connectionId)
+              ? LOCAL_EXECUTION_HOST_ID
+              : getConnectionExecutionHostId(row.connectionId),
         labels: this.readLabels(worktreeId, paneKey),
         row
       }),

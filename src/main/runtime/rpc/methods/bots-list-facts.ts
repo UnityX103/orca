@@ -3,9 +3,21 @@
 import { listBotWaits } from '../../../../shared/bots/bot-list-waits'
 import { BOTS_PERSISTENT_NEEDS_YOU_CAPABILITY } from '../../../../shared/bot-runtime-capabilities'
 import type { OrcaRuntimeService } from '../../orca-runtime'
-import { listPairedServerPromptBotIds } from '../../orchestration/db/federation/paired-server-asks-store'
+import {
+  listPairedServerPromptBotIds,
+  listPairedServerPrompts
+} from '../../orchestration/db/federation/paired-server-asks-store'
 import type { RpcContext } from '../core'
 import type { BotNeedsYouCountOptions } from '../../../bots/bot-items-ops'
+import {
+  collectExcludedStoreIndex,
+  isOwnWslEnvironment,
+  type OwnWslHostLookup
+} from '../device-visibility/device-remote-host-index'
+import {
+  isExcludedAutomationRecord,
+  resolveSyncHostExclusion
+} from '../device-visibility/device-remote-host-sync-rules'
 
 export function needsLegacyBotCounts({
   pairedDeviceId,
@@ -43,14 +55,52 @@ export async function listedNeedsYouFacts(
     : {}
 }
 
-export async function listedBotsFacts(runtime: OrcaRuntimeService, legacy: boolean) {
+export async function listedBotsFacts(
+  runtime: OrcaRuntimeService,
+  legacy: boolean,
+  options?: { excludeRemoteHosts?: boolean; isOwnWslHost?: OwnWslHostLookup }
+) {
   const db = runtime.getExistingOrchestrationDb()
+  const excludeRemote = options?.excludeRemoteHosts === true
+  let automations = runtime.listAutomationsForScope().automations
+  let pairedServerAskBotIds: string[] | undefined
+  if (db) {
+    if (excludeRemote) {
+      const prompts = listPairedServerPrompts(db)
+      const keptBotIds = new Set<string>()
+      for (const row of prompts) {
+        if (await isOwnWslEnvironment(row.environment_id, options?.isOwnWslHost)) {
+          keptBotIds.add(row.bot_id)
+        }
+      }
+      pairedServerAskBotIds = [...keptBotIds]
+    } else {
+      pairedServerAskBotIds = listPairedServerPromptBotIds(db)
+    }
+  }
+  if (excludeRemote) {
+    const [index, isExcludedHost] = await Promise.all([
+      collectExcludedStoreIndex(runtime, options?.isOwnWslHost),
+      resolveSyncHostExclusion(automations, options?.isOwnWslHost)
+    ])
+    automations = automations.filter(
+      (automation) =>
+        !(
+          typeof automation === 'object' &&
+          automation !== null &&
+          !Array.isArray(automation) &&
+          isExcludedAutomationRecord(
+            Object.fromEntries(Object.entries(automation)),
+            index,
+            isExcludedHost
+          )
+        )
+    )
+  }
   return {
     // The agents showing a paired server's prompt, so each row says so without reading its chats.
-    ...(db ? { pairedServerAskBotIds: listPairedServerPromptBotIds(db) } : {}),
+    ...(pairedServerAskBotIds !== undefined ? { pairedServerAskBotIds } : {}),
     ...(await listedNeedsYouFacts(runtime, { legacy })),
-    waits: listBotWaits(runtime.listAutomationsForScope().automations, (ids) =>
-      runtime.listAutomationRunsByAutomation(ids)
-    )
+    waits: listBotWaits(automations, (ids) => runtime.listAutomationRunsByAutomation(ids))
   }
 }

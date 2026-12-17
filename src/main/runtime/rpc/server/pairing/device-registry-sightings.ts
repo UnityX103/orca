@@ -4,6 +4,7 @@ import { withAccessPolicy, type DeviceEntry } from './device-entry'
 import {
   normalizeDeviceAccessPolicy,
   resolveEffectiveDeviceAccessPolicy,
+  resolveInheritedDeviceAccessPolicy,
   type DeviceAccessPolicy
 } from '../../../../../shared/remote-runtime/pairing/device-access-policy'
 import type { DeviceScope } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
@@ -260,9 +261,18 @@ export class DeviceRegistrySightings extends DeviceRegistryStore {
     return resolveEffectiveDeviceAccessPolicy(deviceId, this.devices)
   }
 
+  getInheritedAccessPolicy(deviceId: string | undefined): DeviceAccessPolicy | undefined {
+    this.adoptExternalEdits()
+    return resolveInheritedDeviceAccessPolicy(deviceId, this.devices)
+  }
+
   setAccessPolicy(deviceId: string, policy: DeviceAccessPolicy | null | undefined): boolean {
     this.adoptExternalEdits({ fresh: true })
-    const normalized = normalizeDeviceAccessPolicy(policy)
+    const existing = this.devices.find((device) => device.deviceId === deviceId)
+    const preserveExplicitDefaults =
+      existing !== undefined &&
+      (existing.forkedFrom !== undefined || existing.parentDeviceId !== undefined)
+    const normalized = normalizeDeviceAccessPolicy(policy, { preserveExplicitDefaults })
     const updated = this.replaceRow(deviceId, (device) => withAccessPolicy(device, normalized))
     if (updated) {
       this.publishPairedDevicesChange(this.devices)

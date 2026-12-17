@@ -1,9 +1,15 @@
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import type { DeviceAccessPolicy } from '../../../../shared/remote-runtime/pairing/device-access-policy'
 import {
   folderWorkspaceKey,
   workspaceKeyOfRow,
   type WorkspaceKey
 } from '../../../../shared/workspace/identity/workspace-scope'
+import {
+  getExecutionHostIdFromWorktreeHostIdentity,
+  getWorktreeIdFromHostIdentity,
+  isWorktreeHostIdentity
+} from '../../../../shared/worktree/host-qualified-identity'
 import { botOwnerOf } from '../../../bots/bot-workspace-place'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
@@ -87,7 +93,36 @@ export function scopeHasWorkspace(
   scope: DeviceWorkspaceScope,
   id: string | null | undefined
 ): boolean {
-  return id ? scope.workspaceKeys.has(workspaceKeyOfRow(id)) : false
+  if (!id) {
+    return false
+  }
+  const unprefixed = id.startsWith('id:') ? id.slice(3) : id
+  const qualifiedHost = getExecutionHostIdFromWorktreeHostIdentity(unprefixed)
+  if (qualifiedHost && qualifiedHost !== LOCAL_EXECUTION_HOST_ID) {
+    return false
+  }
+  const bare = isWorktreeHostIdentity(unprefixed)
+    ? getWorktreeIdFromHostIdentity(unprefixed)
+    : unprefixed
+  return scope.workspaceKeys.has(workspaceKeyOfRow(bare))
+}
+
+export function scopeHasRepoKey(
+  scope: DeviceWorkspaceScope,
+  key: string | null | undefined
+): boolean {
+  if (!key) {
+    return false
+  }
+  const sep = key.indexOf('|')
+  if (sep > 0) {
+    const hostId = key.slice(0, sep)
+    if (hostId !== LOCAL_EXECUTION_HOST_ID) {
+      return false
+    }
+    return scope.repoIds.has(key.slice(sep + 1))
+  }
+  return scope.repoIds.has(key)
 }
 
 /** Resolves which Bot owns `worktreeId` (either its Home folder or a worker workspace spawned by it). */

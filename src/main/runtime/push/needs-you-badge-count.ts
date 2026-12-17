@@ -45,6 +45,7 @@ export type NeedsYouBadgeSource = BotBadgeSource & {
 
 export type NeedsYouBadgeCount = {
   count: number
+  localOnlyCount: number
   botSubtotal?: CachedBotSubtotal
   /** Milliseconds until a counted agent/item decays or a snoozed item returns. */
   nextExpiryMs?: number
@@ -139,6 +140,7 @@ export async function countNeedsYouForBadge(
 
   return {
     count: agents.count + (botSubtotal?.total ?? 0) + accessCount,
+    localOnlyCount: agents.localOnlyCount + (botSubtotal?.total ?? 0) + accessCount,
     ...(botSubtotal ? { botSubtotal } : {}),
     ...(nextExpiryMs !== undefined ? { nextExpiryMs } : {})
   }

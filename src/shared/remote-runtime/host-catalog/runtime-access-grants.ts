@@ -10,4 +10,6 @@ export type RuntimeAccessGrant = {
   // Signed in with the link but never swapped it for its own credential (an older Orca).
   olderPairingMethod?: true
   accessPolicy?: DeviceAccessPolicy
+  inheritedAccessPolicy?: DeviceAccessPolicy
+  effectiveAccessPolicy?: DeviceAccessPolicy
 }

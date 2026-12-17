@@ -40,6 +40,8 @@ export type RuntimeAutomationCreateInput = Omit<
   workspaceMode?: AutomationWorkspaceMode
   timezone?: string
   destination?: AutomationDestination
+  /** Internal device-admission pin; stripped by RPC schemas for untrusted callers. */
+  approvedHostId?: ExecutionHostId
 }
 
 export type RuntimeAutomationUpdateInput = Omit<
@@ -48,9 +50,11 @@ export type RuntimeAutomationUpdateInput = Omit<
 > & {
   repo?: string
   workspace?: string
+  /** Internal device-admission pin; stripped by RPC schemas for untrusted callers. */
+  approvedHostId?: ExecutionHostId
 }
 
 export type RuntimeAutomationTargetInput = Pick<
   RuntimeAutomationCreateInput,
-  'repo' | 'workspace' | 'workspaceMode' | 'runContext'
+  'repo' | 'workspace' | 'workspaceMode' | 'runContext' | 'approvedHostId'
 >

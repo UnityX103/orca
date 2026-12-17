@@ -49,8 +49,7 @@ import { getMainHttpClient } from '../network/http-client'
 import { WorkspaceRowsProducer } from './sidebar-inputs/workspace-rows/workspace-rows-producer'
 import { getRuntimeDesktopSurface } from './construction/runtime-desktop-surface'
 import { CollapseWriteOrder } from './client/settings/workspace-view-collapse-writes'
-import { SidebarInputsFeed } from './sidebar-inputs/feed/sidebar-inputs-feed'
-import { sidebarInputsFeedDomains } from './sidebar-inputs/sidebar-inputs-feed-domains'
+import { createRuntimeSidebarInputsFeedPool } from './sidebar-inputs/feed/sidebar-inputs-feed-pool'
 import { requireSwitchedOn } from './construction/require-sidebar-inputs-enabled'
 import { HEADLESS_RUNTIME_WINDOW_ID } from '../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { getHostDisplayLabelOverrides } from '../../shared/execution-host/host-setting-overrides'
@@ -138,7 +137,7 @@ class OrcaRuntimeService extends OrcaRuntimeWithWindowOwnership {
   readonly pairedServerRows = ORCA_SIDEBAR_INPUTS_IS_MAIN
     ? new PairedServerRowsProducer({
         hasDemand: () =>
-          this.sidebarInputsFeed?.subscribed === true ||
+          this.sidebarInputsFeedPool?.hasSubscribers() === true ||
           (this.authoritativeWindowId !== null &&
             this.authoritativeWindowId !== HEADLESS_RUNTIME_WINDOW_ID &&
             this.store?.getUI?.().sidebarOpen !== false),
@@ -163,22 +162,24 @@ class OrcaRuntimeService extends OrcaRuntimeWithWindowOwnership {
         onClientEvent: (listener, options) => this.onClientEvent(listener, options)
       })
     : null
-  readonly sidebarInputsFeed = ORCA_SIDEBAR_INPUTS_IS_MAIN
-    ? new SidebarInputsFeed(
-        () =>
-          sidebarInputsFeedDomains({
-            facts: requireSwitchedOn(this.sidebarFacts),
-            pairedServerRows: requireSwitchedOn(this.pairedServerRows),
-            workspaceLifecycle: requireSwitchedOn(this.workspaceLifecycle),
-            workspaceRows: requireSwitchedOn(this.workspaceRows),
-            repoIcons: this.repoIconDataUrls,
-            store: () => this.store,
-            onClientEvent: (listener, options) => this.onClientEvent(listener, options),
-            onInstallationIdLoaded: (id) => this.setOwnStoreInstallationId(id)
-          }),
-        (event) => this.emitClientEvent(event)
+  readonly sidebarInputsFeedPool = ORCA_SIDEBAR_INPUTS_IS_MAIN
+    ? createRuntimeSidebarInputsFeedPool(
+        () => ({
+          facts: requireSwitchedOn(this.sidebarFacts),
+          pairedServerRows: requireSwitchedOn(this.pairedServerRows),
+          workspaceLifecycle: requireSwitchedOn(this.workspaceLifecycle),
+          workspaceRows: requireSwitchedOn(this.workspaceRows),
+          repoIcons: this.repoIconDataUrls,
+          store: () => this.store,
+          onClientEvent: (listener, options) => this.onClientEvent(listener, options),
+          onInstallationIdLoaded: (id) => this.setOwnStoreInstallationId(id)
+        }),
+        (event) => this.emitClientEvent(event),
+        () => this.store,
+        this
       )
     : null
+  readonly sidebarInputsFeed = this.sidebarInputsFeedPool?.defaultFeed ?? null
 
   private readonly references = createLazyWorkspaceReferenceQueries({
     runtime: this,

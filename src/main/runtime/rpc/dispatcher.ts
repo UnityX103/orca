@@ -26,10 +26,10 @@ import { admitRpcRequest } from './dispatch/rpc-request-admission-prologue'
 import { resolveOrcadFeatureRequirement, rpcMethodFeatureWait } from './startup/orcad-readiness'
 import { LazyRpcMethodLoader, type LazyRpcMethodGroup } from './lazy-rpc-method-group'
 import {
-  resolveDevicePolicyForCall,
-  runUnaryWithDevicePolicy,
-  wrapStreamEmitWithDevicePolicy,
-  type DeviceAccessPolicyResolver
+  createDeviceDispatchRunner,
+  type DeviceAccessPolicyResolver,
+  type DeviceDispatchRunner,
+  type DevicePolicyHostLookups
 } from './device-visibility/device-rpc-dispatch-policy'
 import { traceTrackedRpcCall } from '../../observability/slow-rpc-trace'
 
@@ -42,6 +42,9 @@ export type DispatcherOptions = {
   callerScope?: RpcCallerScope
   /** Optional per-device visibility and notification policy resolver for paired clients. */
   resolveDeviceAccessPolicy?: DeviceAccessPolicyResolver
+  /** Optional host lookups used when evaluating per-device remote host exclusion. */
+  isOwnWslHost?: DevicePolicyHostLookups['isOwnWslHost']
+  listOwnWslEnvironmentIds?: DevicePolicyHostLookups['listOwnWslEnvironmentIds']
 }
 
 type AdmittedUnaryCall = {
@@ -56,18 +59,23 @@ export class RpcDispatcher {
   private readonly lazyLoader: LazyRpcMethodLoader
   private readonly orchestrationRouting: OrchestrationDispatchRouting
   private readonly pinnedCallerScope: RpcCallerScope | undefined
-  private readonly resolveDeviceAccessPolicy: DeviceAccessPolicyResolver | undefined
+  private readonly deviceDispatch: DeviceDispatchRunner
 
   constructor({
     runtime,
     methods,
     lazyGroups = [],
     callerScope,
-    resolveDeviceAccessPolicy
+    resolveDeviceAccessPolicy,
+    isOwnWslHost,
+    listOwnWslEnvironmentIds
   }: DispatcherOptions) {
     this.runtime = runtime
     this.pinnedCallerScope = callerScope
-    this.resolveDeviceAccessPolicy = resolveDeviceAccessPolicy
+    this.deviceDispatch = createDeviceDispatchRunner(runtime, resolveDeviceAccessPolicy, {
+      isOwnWslHost,
+      listOwnWslEnvironmentIds
+    })
     this.lazyLoader = new LazyRpcMethodLoader(methods, lazyGroups)
     this.orchestrationRouting = new OrchestrationDispatchRouting(runtime)
   }
@@ -115,14 +123,7 @@ export class RpcDispatcher {
         await featureWait
       }
       options?.beforeInvoke?.()
-      const result = await runUnaryWithDevicePolicy({
-        runtime: this.runtime,
-        methodName: request.method,
-        params: admission.params,
-        policy: resolveDevicePolicyForCall(this.resolveDeviceAccessPolicy, options?.pairedDeviceId),
-        invoke: (params) => this.invokeUnary({ ...admission, params }, options)
-      })
-      return successResponse(request.id, meta, result)
+      return successResponse(request.id, meta, await this.runScopedUnary(admission, options))
     } catch (error) {
       options?.onHandlerError?.(error)
       if (probeEmulator) {
@@ -161,54 +162,43 @@ export class RpcDispatcher {
       return
     }
     const { method, request, params, caller } = admission
-    const featureWait = rpcMethodFeatureWait(
-      resolveOrcadFeatureRequirement(method.requires, params),
-      [options?.signal, options?.connectionSignal]
-    )
-    if (featureWait) {
-      try {
+    try {
+      const featureWait = rpcMethodFeatureWait(
+        resolveOrcadFeatureRequirement(method.requires, params),
+        [options?.signal, options?.connectionSignal]
+      )
+      if (featureWait) {
         await featureWait
-      } catch (error) {
-        reply(mapDispatcherError(request, meta, error))
+      }
+      if (!isStreamingMethod(method)) {
+        const result = await this.runScopedUnary({ method, request, params, caller }, options)
+        reply(successResponse(request.id, meta, result))
         return
       }
-    }
-
-    const policy = resolveDevicePolicyForCall(
-      this.resolveDeviceAccessPolicy,
-      options?.pairedDeviceId
-    )
-    if (!isStreamingMethod(method)) {
-      try {
-        const result = await runUnaryWithDevicePolicy({
-          runtime: this.runtime,
-          methodName: request.method,
-          params,
-          policy,
-          invoke: (nextParams) =>
-            this.invokeUnary({ method, request, params: nextParams, caller }, options)
-        })
-        reply(successResponse(request.id, meta, result))
-      } catch (error) {
-        reply(mapDispatcherError(request, meta, error))
-      }
-      return
-    }
-
-    const { emit, recordedFeatureInteractions } = createDispatcherStreamingFeatureEmitter(
-      this.runtime,
-      request,
-      meta,
-      reply
-    )
-    try {
-      const filteredEmit = policy
-        ? await wrapStreamEmitWithDevicePolicy(this.runtime, request.method, policy, emit)
-        : emit
-      const result = await method.handler(
+      const { emit, recordedFeatureInteractions } = createDispatcherStreamingFeatureEmitter(
+        this.runtime,
+        request,
+        meta,
+        reply
+      )
+      const result = await this.deviceDispatch.runStreaming(
+        request.method,
         params,
-        rpcCallContext(this.runtime, request, options, this.pinnedCallerScope, caller, params),
-        filteredEmit
+        options,
+        emit,
+        (filteredEmit, effectiveParams, scopedOptions) =>
+          method.handler(
+            effectiveParams,
+            rpcCallContext(
+              this.runtime,
+              request,
+              scopedOptions,
+              this.pinnedCallerScope,
+              caller,
+              effectiveParams
+            ),
+            filteredEmit
+          )
       )
       recordRuntimeFeatureInteraction(
         this.runtime,
@@ -303,6 +293,18 @@ export class RpcDispatcher {
     }
     recordRuntimeFeatureInteraction(runtime, request.method, result, undefined, request.params)
     return result
+  }
+
+  private runScopedUnary(
+    call: AdmittedUnaryCall,
+    options: RpcDispatchStreamingOptions | undefined
+  ): Promise<unknown> {
+    return this.deviceDispatch.runUnary(
+      call.request.method,
+      call.params,
+      options,
+      (params, scopedOptions) => this.invokeUnary({ ...call, params }, scopedOptions)
+    )
   }
 
   private meta(): RpcEnvelopeMeta {

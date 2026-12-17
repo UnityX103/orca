@@ -177,7 +177,9 @@ export function RuntimeAccessGrantList({
                           'Not used yet'
                         )}
                   </div>
-                  <DeviceAccessPolicyBadge policy={grant.accessPolicy} />
+                  <DeviceAccessPolicyBadge
+                    policy={grant.effectiveAccessPolicy ?? grant.accessPolicy}
+                  />
                   {grant.usesLegacyEncryption ? (
                     <LegacyEncryptionNotice
                       message={t(
@@ -249,6 +251,8 @@ export function RuntimeAccessGrantList({
           deviceId={editingGrant.deviceId}
           deviceName={grantDisplayName(editingGrant, t, intlLocale)}
           initialPolicy={editingGrant.accessPolicy}
+          inheritedPolicy={editingGrant.inheritedAccessPolicy}
+          effectivePolicy={editingGrant.effectiveAccessPolicy}
           onOpenChange={(open) => {
             if (!open) {
               setEditingGrant(null)

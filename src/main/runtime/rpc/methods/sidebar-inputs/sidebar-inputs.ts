@@ -72,7 +72,10 @@ export const SIDEBAR_INPUT_METHODS = [
     params: SidebarInputsReadParams,
     // Serve only this host's window/own phone; delegated phones use their desktop feed, while other desktops/web build their own.
     handler: async (params, context) => {
-      const feed = requireSwitchedOn(context.runtime.sidebarInputsFeed)
+      const pool = requireSwitchedOn(context.runtime.sidebarInputsFeedPool)
+      const { feed, release } = pool.forPolicy(context.devicePolicy?.policy, {
+        listOwnWslEnvironmentIds: context.devicePolicy?.listOwnWslEnvironmentIds
+      })
       const { connectionId } = context
       const ownView = isHostOwnPhone(context) || context.caller?.kind === 'desktop'
       if (!ownView || connectionId === undefined) {
@@ -91,7 +94,7 @@ export const SIDEBAR_INPUT_METHODS = [
       if (feed.acquire(connectionId)) {
         context.runtime.registerSubscriptionCleanup(
           `sidebar-inputs-feed-${connectionId}`,
-          () => feed.release(connectionId),
+          () => release(connectionId),
           connectionId
         )
       }

@@ -33,6 +33,11 @@ import {
   SESSION_TABS_UNSUBSCRIBE_ALL_METHOD
 } from './session-tabs-unsubscribe'
 import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../../../shared/sidebar-list/feed/sidebar-inputs-switch'
+import {
+  assertSessionTabsSubscriptionAllowed,
+  createOrderedSessionTabsUpdateDeliverer,
+  verifySessionTabsSnapshot
+} from '../../device-visibility/device-remote-host-session-tabs-guard'
 
 export const SESSION_TAB_METHODS = [
   SESSION_TAB_LIST_METHOD,
@@ -192,12 +197,16 @@ export const SESSION_TAB_METHODS = [
         release()
         return
       }
-      // Register before awaits so unsubscribe finds setup; id: selectors provide identity immediately.
-      const explicitWorktreeId = getExplicitWorktreeIdSelector(params.worktree)
-      if (explicitWorktreeId) {
-        register(explicitWorktreeId)
-      }
       try {
+        await assertSessionTabsSubscriptionAllowed(context, params.worktree, params)
+        if (released) {
+          return
+        }
+        // Register before awaits so unsubscribe finds setup; id: selectors provide identity immediately.
+        const explicitWorktreeId = getExplicitWorktreeIdSelector(params.worktree)
+        if (explicitWorktreeId) {
+          register(explicitWorktreeId)
+        }
         await prepareStructuredTabsIfSupported({ runtime, clientKind, clientCapabilities })
         if (released) {
           return
@@ -210,6 +219,10 @@ export const SESSION_TAB_METHODS = [
         if (released) {
           return
         }
+        const projectedInitial = await verifySessionTabsSnapshot(context, initial, params, project)
+        if (released) {
+          return
+        }
         if (!subscriptionId) {
           register(initial.worktree)
           if (released) {
@@ -218,7 +231,7 @@ export const SESSION_TAB_METHODS = [
         }
         let subscribedWorktree = initial.worktree
         currentSnapshot = initial
-        emitSnapshot(project(initial), 'snapshot')
+        emitSnapshot(projectedInitial, 'snapshot')
         if (released) {
           return
         }
@@ -239,24 +252,37 @@ export const SESSION_TAB_METHODS = [
           }
           return worktree === subscribedWorktree
         }
-        stopListening = runtime.onMobileSessionTabsChanged(
-          (snapshot) => {
-            if (released) {
-              return
-            }
-            // Keep one stream spelling because clients index frames by worktree.
-            const streamSnapshot =
-              snapshot.worktree === initial.worktree
-                ? snapshot
-                : { ...snapshot, worktree: initial.worktree }
-            const { navigationIntent: _intent, ...retained } = streamSnapshot
+        const normalizeSnapshot = (snapshot: NonNullable<typeof currentSnapshot>) =>
+          snapshot.worktree === initial.worktree
+            ? snapshot
+            : { ...snapshot, worktree: initial.worktree }
+        const deliverUpdate = createOrderedSessionTabsUpdateDeliverer({
+          context,
+          params,
+          isReleased: () => released,
+          onRejected: release,
+          projectSnapshot: (snapshot: NonNullable<typeof currentSnapshot>) =>
+            project(normalizeSnapshot(snapshot)),
+          deliver: (snapshot, projected) => {
+            const { navigationIntent: _intent, ...retained } = normalizeSnapshot(snapshot)
             currentSnapshot = retained
-            emitSnapshot(project(streamSnapshot), 'updated')
-          },
+            emitSnapshot(projected, 'updated')
+          }
+        })
+        stopListening = runtime.onMobileSessionTabsChanged(
+          deliverUpdate,
           navigationId,
           clientKind,
-          { observation: 'caller', acceptsWorktree, ...(viewed ? { list: viewed.list } : {}) }
+          {
+            observation: 'caller',
+            acceptsWorktree,
+            ...(viewed ? { list: viewed.list } : {})
+          }
         )
+        if (released) {
+          stopListening()
+          stopListening = () => {}
+        }
       } catch (error) {
         // A stream already ended by its release must not also report an error.
         if (released) {

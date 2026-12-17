@@ -72,6 +72,8 @@ export const mobileApi = {
       usesLegacyEncryption?: boolean
       olderPairingMethod?: true
       accessPolicy?: DeviceAccessPolicy
+      inheritedAccessPolicy?: DeviceAccessPolicy
+      effectiveAccessPolicy?: DeviceAccessPolicy
       keyFingerprint?: string
     }[]
   }> => ipcRenderer.invoke('mobile:listDevices'),

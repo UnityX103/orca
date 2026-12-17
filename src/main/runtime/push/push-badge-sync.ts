@@ -5,7 +5,7 @@ import type {
   MobilePushRegisterInput
 } from '../../../shared/notifications/mobile-push-contract'
 import type { PushGatewayClient } from './push-gateway-client'
-import { deliverBadgeBatches } from './push-badge-delivery'
+import { deliverDeviceScopedBadgeCounts } from './badge-device-counts'
 import {
   isLiveClearedIosBadgeRenewal,
   livePushTargets,
@@ -33,6 +33,7 @@ type PushBadgeSyncOptions = {
   client: Pick<PushGatewayClient, 'send'>
   registry: PushDispatcherRegistry
   runtime: NeedsYouBadgeSource
+  excludesRemoteHostsForDevice?: (deviceId: string) => boolean
 }
 
 export class PushBadgeSync {
@@ -61,11 +62,13 @@ export class PushBadgeSync {
   private readonly client: Pick<PushGatewayClient, 'send'>
   private readonly registry: PushDispatcherRegistry
   private readonly runtime: PushBadgeSyncOptions['runtime']
+  private readonly excludesRemoteHostsForDevice: ((deviceId: string) => boolean) | undefined
 
   constructor(options: PushBadgeSyncOptions) {
     this.client = options.client
     this.registry = options.registry
     this.runtime = options.runtime
+    this.excludesRemoteHostsForDevice = options.excludesRemoteHostsForDevice
   }
 
   start(): void {
@@ -282,7 +285,7 @@ export class PushBadgeSync {
       return null
     }
     const botGen = this.botCountsGeneration
-    const { count, nextExpiryMs, botSubtotal } = await countNeedsYouForBadge(
+    const { count, localOnlyCount, nextExpiryMs, botSubtotal } = await countNeedsYouForBadge(
       this.runtime,
       Date.now,
       { cachedBotSubtotal: this.cachedBotSubtotal, waitingPanes: this.waitingPanes }
@@ -295,14 +298,15 @@ export class PushBadgeSync {
       this.cachedBotSubtotal = botSubtotal
     }
     this.scheduleExpiry(nextExpiryMs, Date.now())
-    const stale = live.filter((t) => this.accepted.get(t.registration.registrationId) !== count)
-    const outcome = await deliverBadgeBatches({
+    const { outcome, sentAny } = await deliverDeviceScopedBadgeCounts({
       client: this.client,
       registry: this.registry,
       accepted: this.accepted,
       reregistered: this.reregistered,
-      stale,
+      live,
       count,
+      localOnlyCount,
+      excludesRemoteHostsForDevice: this.excludesRemoteHostsForDevice,
       epoch: this.epoch,
       nextSeq: () => this.seq++
     })
@@ -310,7 +314,7 @@ export class PushBadgeSync {
       this.pausedUntil = now + BADGE_REFUSED_PAUSE_MS
       return BADGE_REFUSED_PAUSE_MS
     }
-    if (stale.length > 0) {
+    if (sentAny) {
       this.refreshLiveTargetHorizon(Date.now())
     }
     return outcome === 'retry' ? this.nextRetryDelay() : null

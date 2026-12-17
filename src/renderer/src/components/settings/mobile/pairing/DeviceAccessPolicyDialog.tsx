@@ -18,11 +18,15 @@ import {
 } from '../../../ui/dialog'
 import {
   DeviceAccessPolicyBadge,
+  DeviceExcludeRemoteHostsSection,
+  DeviceInheritedPolicyNotice,
+  DeviceNotificationPolicySection,
   PolicyCheckList,
   PolicyModeCard,
   togglePolicyId
 } from './DeviceAccessPolicyControls'
 import {
+  resetDeviceAccessPolicyOverride,
   saveDeviceAccessPolicy,
   type DeviceNotificationMode,
   type DeviceVisibilityMode
@@ -38,7 +42,10 @@ type DeviceAccessPolicyDialogProps = {
   deviceId: string
   deviceName: string
   initialPolicy?: DeviceAccessPolicy
+  inheritedPolicy?: DeviceAccessPolicy
+  effectivePolicy?: DeviceAccessPolicy
   showNotificationSection?: boolean
+  initialBots?: readonly BotOption[]
   onOpenChange: (open: boolean) => void
   onSaved?: (policy: DeviceAccessPolicy | undefined) => void
 }
@@ -48,17 +55,22 @@ export function DeviceAccessPolicyDialog({
   deviceId,
   deviceName,
   initialPolicy,
+  inheritedPolicy,
+  effectivePolicy,
   showNotificationSection = true,
+  initialBots,
   onOpenChange,
   onSaved
 }: DeviceAccessPolicyDialogProps): React.JSX.Element {
   const t = useTranslate()
+  const activePolicy = effectivePolicy ?? initialPolicy
   const [visibilityMode, setVisibilityMode] = useState<DeviceVisibilityMode>('all')
   const [allowedBotIds, setAllowedBotIds] = useState<string[]>([])
+  const [excludeRemoteHosts, setExcludeRemoteHosts] = useState(false)
   const [notificationMode, setNotificationMode] = useState<DeviceNotificationMode>('all')
   const [notifBotIds, setNotifBotIds] = useState<string[]>([])
   const [notifWorktreeIds, setNotifWorktreeIds] = useState<string[]>([])
-  const [bots, setBots] = useState<BotOption[]>([])
+  const [bots, setBots] = useState<BotOption[]>(() => (initialBots ? [...initialBots] : []))
   const [loadingBots, setLoadingBots] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -71,17 +83,23 @@ export function DeviceAccessPolicyDialog({
     if (!open) {
       return
     }
-    setVisibilityMode(initialPolicy?.visibility?.mode === 'restricted' ? 'restricted' : 'all')
+    setVisibilityMode(activePolicy?.visibility?.mode === 'restricted' ? 'restricted' : 'all')
     setAllowedBotIds(
-      initialPolicy?.visibility?.mode === 'restricted'
-        ? [...initialPolicy.visibility.allowedBotIds]
+      activePolicy?.visibility?.mode === 'restricted'
+        ? [...activePolicy.visibility.allowedBotIds]
         : []
     )
-    const notif = initialPolicy?.notifications
+    setExcludeRemoteHosts(activePolicy?.excludeRemoteHosts === true)
+    const notif = activePolicy?.notifications
     setNotificationMode(notif?.mode ?? 'all')
     setNotifBotIds(notif && notif.mode !== 'all' ? [...notif.botIds] : [])
     setNotifWorktreeIds(notif && notif.mode !== 'all' ? [...(notif.worktreeIds ?? [])] : [])
     setError(null)
+    if (initialBots) {
+      setBots([...initialBots])
+      setLoadingBots(false)
+      return
+    }
     let active = true
     setLoadingBots(true)
     void callRuntimeRpc<{ bots?: Bot[] }>(ownBotHost().target, 'bots.list', undefined)
@@ -103,7 +121,7 @@ export function DeviceAccessPolicyDialog({
     return () => {
       active = false
     }
-  }, [open, initialPolicy])
+  }, [open, activePolicy, initialBots])
 
   const botFolderIds = useMemo(() => new Set(bots.map((bot) => bot.folderWorkspaceId)), [bots])
 
@@ -142,6 +160,20 @@ export function DeviceAccessPolicyDialog({
     return botItems.filter((bot) => allowed.has(bot.id))
   }, [allowedBotIds, botItems, visibilityMode])
 
+  const reportSaveError = (reason: 'unavailable' | 'error'): void => {
+    setError(
+      reason === 'unavailable'
+        ? t(
+            'auto.components.settings.DeviceAccessPolicy.saveFailedUnavailable',
+            'Failed to save. The device may have been revoked or is not ready.'
+          )
+        : t(
+            'auto.components.settings.DeviceAccessPolicy.saveError',
+            'An error occurred while saving the device policy. Please try again.'
+          )
+    )
+  }
+
   const handleSave = async (): Promise<void> => {
     const api = window.api.mobile.setDeviceAccessPolicy
     if (!api) {
@@ -159,27 +191,38 @@ export function DeviceAccessPolicyDialog({
       deviceId,
       visibilityMode,
       allowedBotIds,
+      excludeRemoteHosts,
       showNotificationSection,
       notificationMode,
       notifBotIds,
       notifWorktreeIds,
+      inheritedPolicy,
       onSavingChange: setSaving
     })
     if (!result.ok) {
-      setError(
-        result.reason === 'unavailable'
-          ? t(
-              'auto.components.settings.DeviceAccessPolicy.saveFailedUnavailable',
-              'Failed to save. The device may have been revoked or is not ready.'
-            )
-          : t(
-              'auto.components.settings.DeviceAccessPolicy.saveError',
-              'An error occurred while saving the device policy. Please try again.'
-            )
-      )
+      reportSaveError(result.reason)
       return
     }
     onSaved?.(result.policy)
+    onOpenChange(false)
+  }
+
+  const handleResetToInherited = async (): Promise<void> => {
+    const api = window.api.mobile.setDeviceAccessPolicy
+    if (!api) {
+      return
+    }
+    setError(null)
+    const result = await resetDeviceAccessPolicyOverride({
+      api,
+      deviceId,
+      onSavingChange: setSaving
+    })
+    if (!result.ok) {
+      reportSaveError(result.reason)
+      return
+    }
+    onSaved?.(inheritedPolicy)
     onOpenChange(false)
   }
 
@@ -203,6 +246,14 @@ export function DeviceAccessPolicyDialog({
         </DialogHeader>
 
         <div className="scrollbar-sleek max-h-[60vh] space-y-5 overflow-y-auto py-1 pr-1">
+          {inheritedPolicy ? (
+            <DeviceInheritedPolicyNotice
+              hasOwnOverride={initialPolicy !== undefined}
+              saving={saving}
+              onResetToInherited={() => void handleResetToInherited()}
+            />
+          ) : null}
+
           <section className="space-y-2.5">
             <div className="text-sm font-medium">
               {t('auto.components.settings.DeviceAccessPolicy.visibilityHeading', 'Visibility')}
@@ -257,7 +308,7 @@ export function DeviceAccessPolicyDialog({
                   />
                 )}
                 {allowedBotIds.length === 0 && !loadingBots ? (
-                  <p className="mt-2 text-[11px] text-status-warning-text">
+                  <p className="mt-2 text-2xs text-status-warning-text">
                     {t(
                       'auto.components.settings.DeviceAccessPolicy.noBotsSelectedWarning',
                       'With no bots selected, this device will not see any bots or workspaces.'
@@ -268,107 +319,23 @@ export function DeviceAccessPolicyDialog({
             ) : null}
           </section>
 
+          <DeviceExcludeRemoteHostsSection
+            checked={excludeRemoteHosts}
+            onCheckedChange={setExcludeRemoteHosts}
+          />
+
           {showNotificationSection ? (
-            <section className="space-y-2.5 border-t border-border/60 pt-4">
-              <div className="text-sm font-medium">
-                {t(
-                  'auto.components.settings.DeviceAccessPolicy.notificationsHeading',
-                  'Push notification filter'
-                )}
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <PolicyModeCard
-                  selected={notificationMode === 'all'}
-                  title={t(
-                    'auto.components.settings.DeviceAccessPolicy.notificationsAll',
-                    'Receive all'
-                  )}
-                  desc={t(
-                    'auto.components.settings.DeviceAccessPolicy.notificationsAllDesc',
-                    'No extra filtering'
-                  )}
-                  onClick={() => setNotificationMode('all')}
-                />
-                <PolicyModeCard
-                  selected={notificationMode === 'include'}
-                  title={t(
-                    'auto.components.settings.DeviceAccessPolicy.notificationsInclude',
-                    'Only selected'
-                  )}
-                  desc={t(
-                    'auto.components.settings.DeviceAccessPolicy.notificationsIncludeDesc',
-                    'Allowlist mode'
-                  )}
-                  onClick={() => setNotificationMode('include')}
-                />
-                <PolicyModeCard
-                  selected={notificationMode === 'exclude'}
-                  title={t(
-                    'auto.components.settings.DeviceAccessPolicy.notificationsExclude',
-                    'Mute selected'
-                  )}
-                  desc={t(
-                    'auto.components.settings.DeviceAccessPolicy.notificationsExcludeDesc',
-                    'Blocklist mode'
-                  )}
-                  onClick={() => setNotificationMode('exclude')}
-                />
-              </div>
-
-              {notificationMode !== 'all' ? (
-                <div className="space-y-3 rounded-lg border border-border/60 p-3">
-                  <div>
-                    <div className="mb-1.5 text-xs font-medium text-muted-foreground">
-                      {notificationMode === 'include'
-                        ? t(
-                            'auto.components.settings.DeviceAccessPolicy.includeBotsLabel',
-                            'Only receive notifications from these bots'
-                          )
-                        : t(
-                            'auto.components.settings.DeviceAccessPolicy.excludeBotsLabel',
-                            'Do not receive notifications from these bots'
-                          )}
-                    </div>
-                    <PolicyCheckList
-                      items={notificationBotItems}
-                      selectedIds={notifBotIds}
-                      emptyText={t(
-                        'auto.components.settings.DeviceAccessPolicy.noSelectableBots',
-                        'No bots available.'
-                      )}
-                      maxHeightClass="max-h-32"
-                      onToggle={(id) => setNotifBotIds((prev) => togglePolicyId(prev, id))}
-                    />
-                  </div>
-
-                  {visibilityMode === 'all' && workspaceOptions.length > 0 ? (
-                    <div className="border-t border-border/50 pt-2.5">
-                      <div className="mb-1.5 text-xs font-medium text-muted-foreground">
-                        {notificationMode === 'include'
-                          ? t(
-                              'auto.components.settings.DeviceAccessPolicy.includeWorkspacesLabel',
-                              'Or only receive notifications from these workspaces/worktrees (optional)'
-                            )
-                          : t(
-                              'auto.components.settings.DeviceAccessPolicy.excludeWorkspacesLabel',
-                              'Or mute notifications from these workspaces/worktrees (optional)'
-                            )}
-                      </div>
-                      <PolicyCheckList
-                        items={workspaceOptions}
-                        selectedIds={notifWorktreeIds}
-                        emptyText={t(
-                          'auto.components.settings.DeviceAccessPolicy.noSelectableWorkspaces',
-                          'No workspaces available.'
-                        )}
-                        maxHeightClass="max-h-32"
-                        onToggle={(id) => setNotifWorktreeIds((prev) => togglePolicyId(prev, id))}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </section>
+            <DeviceNotificationPolicySection
+              visibilityMode={visibilityMode}
+              notificationMode={notificationMode}
+              notificationBotItems={notificationBotItems}
+              notifBotIds={notifBotIds}
+              workspaceOptions={workspaceOptions}
+              notifWorktreeIds={notifWorktreeIds}
+              onModeChange={setNotificationMode}
+              onToggleBot={(id) => setNotifBotIds((prev) => togglePolicyId(prev, id))}
+              onToggleWorktree={(id) => setNotifWorktreeIds((prev) => togglePolicyId(prev, id))}
+            />
           ) : null}
 
           {error ? <p className="text-xs text-destructive">{error}</p> : null}

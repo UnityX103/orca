@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   parseDeviceAccessPolicy,
   resolveEffectiveDeviceAccessPolicy,
+  resolveInheritedDeviceAccessPolicy,
   type DeviceAccessPolicy
 } from '../../../../shared/remote-runtime/pairing/device-access-policy'
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
@@ -104,6 +105,56 @@ describe('device access policy parsing and inheritance', () => {
     expect(reloaded.getEffectiveAccessPolicy(anchor.deviceId)).toEqual(policy)
     expect(reloaded.setAccessPolicy(anchor.deviceId, null)).toBe(true)
     expect(reloaded.getEffectiveAccessPolicy(anchor.deviceId)).toBeUndefined()
+  })
+
+  it('preserves child explicit default overrides across registry reload and restores inheritance on clear', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orca-device-policy-child-'))
+    dirs.push(dir)
+    const registry = new DeviceRegistry(dir)
+    const parent = registry.addDevice('Parent Phone', 'mobile')
+    const parentPolicy: DeviceAccessPolicy = {
+      visibility: { mode: 'restricted', allowedBotIds: ['bot-a'] },
+      notifications: { mode: 'include', botIds: ['bot-a'] },
+      excludeRemoteHosts: true
+    }
+    expect(registry.setAccessPolicy(parent.deviceId, parentPolicy)).toBe(true)
+
+    const child = registry.forkDeviceKey(
+      parent.deviceId,
+      Buffer.alloc(32, 9).toString('base64'),
+      'Child Phone',
+      { ephemeral: false }
+    )
+    // Child explicitly turns off excludeRemoteHosts while inheriting parent visibility & notifications.
+    expect(registry.setAccessPolicy(child.deviceId, { excludeRemoteHosts: false })).toBe(true)
+
+    const reloaded = new DeviceRegistry(dir)
+    expect(reloaded.getDevice(child.deviceId)?.accessPolicy).toEqual({ excludeRemoteHosts: false })
+    expect(reloaded.getInheritedAccessPolicy(child.deviceId)).toEqual(parentPolicy)
+    expect(reloaded.getEffectiveAccessPolicy(child.deviceId)).toEqual({
+      visibility: { mode: 'restricted', allowedBotIds: ['bot-a'] },
+      notifications: { mode: 'include', botIds: ['bot-a'] }
+    })
+
+    // Clearing the child override restores full parent inheritance including excludeRemoteHosts: true.
+    expect(reloaded.setAccessPolicy(child.deviceId, null)).toBe(true)
+    const reloadedAfterClear = new DeviceRegistry(dir)
+    expect(reloadedAfterClear.getDevice(child.deviceId)?.accessPolicy).toBeUndefined()
+    expect(reloadedAfterClear.getEffectiveAccessPolicy(child.deviceId)).toEqual(parentPolicy)
+
+    // Top-level device with all defaults still normalizes to undefined.
+    const top = reloadedAfterClear.addDevice('Plain Device', 'mobile')
+    expect(
+      reloadedAfterClear.setAccessPolicy(top.deviceId, {
+        visibility: { mode: 'all' },
+        notifications: { mode: 'all' },
+        excludeRemoteHosts: false
+      })
+    ).toBe(true)
+    expect(reloadedAfterClear.getDevice(top.deviceId)?.accessPolicy).toBeUndefined()
+    expect(
+      resolveInheritedDeviceAccessPolicy(top.deviceId, reloadedAfterClear.listDevices())
+    ).toBeUndefined()
   })
 })
 

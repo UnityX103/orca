@@ -20,10 +20,15 @@ import {
 } from '../../../../shared/bots/bot-agent-setup'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import { hostQualifiedRepoSelector } from '../../workspaces/catalog/runtime-repo-selector'
-import { parseExecutionHostId } from '../../../../shared/execution-host/execution-host'
+import {
+  getRepoExecutionHostId,
+  parseExecutionHostId
+} from '../../../../shared/execution-host/execution-host'
+import { forbiddenRemoteHostError } from '../../rpc/device-visibility/device-remote-host-index'
 import type {
   RuntimeAutomationTargetInput,
-  RuntimeAutomationTargetResolvers
+  RuntimeAutomationTargetResolvers,
+  RuntimeAutomationUpdateInput
 } from './runtime-automation-run-context'
 
 export type { RuntimeAutomationTargetResolvers }
@@ -33,6 +38,31 @@ export type RuntimeAutomationTarget = {
   workspaceMode: AutomationWorkspaceMode
   workspaceId?: string | null
   repo: Repo | null
+}
+
+export async function resolveApprovedAutomationRunContextRepo(
+  resolvers: RuntimeAutomationTargetResolvers,
+  current: Pick<Automation, 'projectId' | 'runContext'>,
+  updates: Pick<RuntimeAutomationUpdateInput, 'runContext' | 'approvedHostId'>
+): Promise<Repo> {
+  const approved =
+    updates.approvedHostId !== undefined
+      ? parseExecutionHostId(updates.approvedHostId)?.id
+      : undefined
+  if (updates.approvedHostId !== undefined && !approved) {
+    throw forbiddenRemoteHostError()
+  }
+  const host = parseExecutionHostId(updates.runContext?.hostId ?? current.runContext?.hostId)
+  const repo = await resolvers.showRepo(
+    hostQualifiedRepoSelector(
+      `id:${current.projectId}`,
+      approved ?? (host?.kind === 'runtime' ? 'local' : host?.id)
+    )
+  )
+  if (approved && getRepoExecutionHostId(repo) !== approved) {
+    throw forbiddenRemoteHostError()
+  }
+  return repo
 }
 
 export async function resolveRuntimeAutomationTarget(
@@ -52,11 +82,16 @@ export async function resolveRuntimeAutomationTarget(
       'Repo updates for existing-workspace automation require workspaceMode new_per_run.'
     )
   }
+  const approvedHost =
+    input.approvedHostId !== undefined ? parseExecutionHostId(input.approvedHostId)?.id : undefined
+  if (input.approvedHostId !== undefined && !approvedHost) {
+    throw forbiddenRemoteHostError()
+  }
   const contextHost = parseExecutionHostId(
     input.runContext?.hostId ??
       (!input.repo && !input.workspace ? current?.runContext?.hostId : undefined)
   )
-  const hostId = contextHost?.kind === 'runtime' ? 'local' : contextHost?.id
+  const hostId = approvedHost ?? (contextHost?.kind === 'runtime' ? 'local' : contextHost?.id)
   const workspace = input.workspace
     ? await resolvers.showManagedWorktree(input.workspace, hostId)
     : null
@@ -70,6 +105,17 @@ export async function resolveRuntimeAutomationTarget(
   const repo = repoSelector
     ? await resolvers.showRepo(hostQualifiedRepoSelector(repoSelector, hostId ?? workspace?.hostId))
     : null
+  if (approvedHost) {
+    const workspaceHost = workspace?.hostId
+    const repoHost = repo ? getRepoExecutionHostId(repo) : undefined
+    if (
+      (workspace && workspaceHost && workspaceHost !== approvedHost) ||
+      (repo && repoHost !== approvedHost) ||
+      (!workspaceHost && !repoHost)
+    ) {
+      throw forbiddenRemoteHostError()
+    }
+  }
   const workspaceMode =
     input.workspaceMode ??
     (workspace

@@ -293,6 +293,11 @@ export abstract class RuntimeWorkspaceSelectors extends RuntimeProjectLaunchCont
     return this.store
   }
 
+  /** Authoritative worktree listing for per-device host admission (independent of optional sidebar cache). */
+  listResolvedWorktreesForAdmission(): Promise<ResolvedWorktree[]> {
+    return this.listResolvedWorktrees()
+  }
+
   protected buildResolvedWorktreeFromId(
     worktreeId: string,
     knownRepos?: RepoRowExecutionHostLookup<Repo>

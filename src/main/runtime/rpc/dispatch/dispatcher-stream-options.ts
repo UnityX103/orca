@@ -29,6 +29,7 @@ export type RpcDispatchStreamingOptions = Pick<
   | 'delegatedMobileDevices'
   | 'delegatedPhoneServerOffers'
   | 'pairedDesktopMobileOffers'
+  | 'devicePolicy'
   | 'sendBinary'
   | 'registerBinaryStreamHandler'
   | 'registerBinaryMessageHandler'
@@ -90,6 +91,7 @@ export function rpcContextFromTransport(
     delegatedMobileDevices: options?.delegatedMobileDevices,
     delegatedPhoneServerOffers: options?.delegatedPhoneServerOffers,
     pairedDesktopMobileOffers: options?.pairedDesktopMobileOffers,
+    devicePolicy: options?.devicePolicy,
     sendBinary: options?.sendBinary,
     registerBinaryStreamHandler: options?.registerBinaryStreamHandler,
     registerBinaryMessageHandler: options?.registerBinaryMessageHandler,

@@ -39,11 +39,15 @@ export const DEFAULT_SCOPE_HOST_METHODS = [
 
 /** Untagged calls (older phones) that store the tracker account: they must not move hosts when the relay flips.
  *  Newer phones tag these with the host they bound when setup started. */
-const ACCOUNT_SETUP_METHODS: readonly string[] = [
+export const ACCOUNT_SETUP_METHODS: readonly string[] = [
   'jira.connect',
   'linear.connect',
   'linear.selectWorkspace'
 ]
+
+export function isTrackerAccountSetupMethod(method: string): boolean {
+  return ACCOUNT_SETUP_METHODS.includes(method)
+}
 
 // Structural, not RpcRequest: the CLI typecheck reaches this file, and core.ts would pull in all of main.
 type TrackerCall = { method: string; executionHost?: unknown }

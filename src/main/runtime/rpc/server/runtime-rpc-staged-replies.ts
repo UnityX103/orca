@@ -32,6 +32,7 @@ export type StagedReply = {
   timer: NodeJS.Timeout
   callerSocket?: CallerSocket
   callerRead?: true
+  policyFingerprint?: string
 }
 
 type ReplyStager = (response: string, bytes: number) => RpcResponse | null
@@ -86,7 +87,10 @@ export class RuntimeRpcStagedReplies {
   private readonly replies = new Map<string, StagedReply>()
   private stagedBytes = 0
 
-  constructor(private readonly runtimeId: () => string) {}
+  constructor(
+    private readonly runtimeId: () => string,
+    private readonly resolvePolicyFingerprint?: (deviceId: string) => string
+  ) {}
 
   stage(
     deviceId: string,
@@ -108,13 +112,15 @@ export class RuntimeRpcStagedReplies {
       this.drop(replyId)
     }
     const replyId = randomUUID()
+    const policyFingerprint = this.resolvePolicyFingerprint?.(deviceId)
     this.replies.set(replyId, {
       deviceId,
       text,
       bytes,
       timer: this.expiry(replyId),
       ...(caller ? { callerRead: true as const } : {}),
-      ...(caller?.socket ? { callerSocket: caller.socket } : {})
+      ...(caller?.socket ? { callerSocket: caller.socket } : {}),
+      ...(policyFingerprint !== undefined ? { policyFingerprint } : {})
     })
     this.stagedBytes += bytes
     const partOffsets = computeStagedReplyPartOffsets(text)
@@ -129,6 +135,14 @@ export class RuntimeRpcStagedReplies {
   read(deviceId: string, replyId: string, offset: number): string | null {
     const reply = this.replies.get(replyId)
     if (!reply || reply.deviceId !== deviceId || offset < 0 || offset >= reply.text.length) {
+      return null
+    }
+    if (
+      reply.policyFingerprint !== undefined &&
+      this.resolvePolicyFingerprint &&
+      this.resolvePolicyFingerprint(deviceId) !== reply.policyFingerprint
+    ) {
+      this.drop(replyId)
       return null
     }
     let end = Math.min(offset + RUNTIME_RPC_STAGED_REPLY_PART_CHARS, reply.text.length)
@@ -169,6 +183,15 @@ export class RuntimeRpcStagedReplies {
             handle
           )
         : null
+    }
+  }
+
+  /** Frees every staged reply for `deviceId`, including plain `reply_staged` buffers without a socket. */
+  dropDevice(deviceId: string): void {
+    for (const [replyId, reply] of this.replies) {
+      if (reply.deviceId === deviceId) {
+        this.drop(replyId)
+      }
     }
   }
 

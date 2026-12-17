@@ -78,6 +78,8 @@ export function normalizeLoadedDeviceRow(device: unknown): DeviceEntry | null {
   ) {
     return null
   }
+  const isChildDevice =
+    typeof device.forkedFrom === 'string' || typeof device.parentDeviceId === 'string'
   return {
     ...device,
     deviceId: device.deviceId,
@@ -101,7 +103,9 @@ export function normalizeLoadedDeviceRow(device: unknown): DeviceEntry | null {
         : 'network',
     // Bad push metadata must not fail registry load and strand all devices.
     pushRegistration: parseMobilePushRegistration(device.pushRegistration),
-    accessPolicy: parseDeviceAccessPolicy(device.accessPolicy),
+    accessPolicy: parseDeviceAccessPolicy(device.accessPolicy, {
+      preserveExplicitDefaults: isChildDevice
+    }),
     hasRegisteredOwnPush: device.hasRegisteredOwnPush === true ? true : undefined,
     parentDeviceId: typeof device.parentDeviceId === 'string' ? device.parentDeviceId : undefined,
     delegatedBrowser: device.delegatedBrowser === true ? true : undefined,
