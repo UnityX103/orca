@@ -137,4 +137,86 @@ describe('materializeCompanionMembersForWorktree', () => {
     expect(() => git(webPath, 'show-ref', '--verify', 'refs/heads/feat/x')).toThrow()
     expect(() => git(docsPath, 'show-ref', '--verify', 'refs/heads/feat/x')).toThrow()
   })
+
+  it('creates English companion branches for a Chinese anchor branch and deletes the actual branch on rollback', async () => {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'orca-companion-')))
+    tempDirs.push(root)
+    const apiPath = path.join(root, 'api')
+    const webPath = path.join(root, 'web')
+    const docsPath = path.join(root, 'docs')
+    await Promise.all([initRepo(apiPath, {}), initRepo(webPath, {}), initRepo(docsPath, {})])
+    const taskRoot = path.join(root, 'task')
+    const anchorCheckout = path.join(taskRoot, 'api')
+    git(apiPath, 'worktree', 'add', '-b', '中文任务分支', anchorCheckout)
+
+    const created = await materializeCompanionMembersForWorktree({
+      plan: {
+        projectId: 'proj',
+        anchor: member('api', apiPath),
+        companions: [{ ...member('web', webPath), defaultBaseBranch: 'main' }]
+      },
+      taskRootPath: taskRoot,
+      anchorCheckoutPath: anchorCheckout,
+      branchName: '中文任务分支'
+    })
+    const webMember = created.members.find((item) => item.memberId === 'web')
+    expect(webMember?.branch).toMatch(/^[a-z0-9][a-z0-9-]*$/)
+    const persisted = JSON.parse(
+      await fs.readFile(path.join(taskRoot, '.orca-task-folder.json'), 'utf8')
+    ) as { branchName: string; members: { memberId: string; branch?: string }[] }
+    expect(persisted.branchName).toBe('中文任务分支')
+    expect(persisted.members.find((item) => item.memberId === 'web')?.branch).toBe(
+      webMember?.branch
+    )
+
+    // Rollback deletes the actual English branch created for web when docs fails.
+    const rollbackRoot = path.join(root, 'task-rollback')
+    const rollbackAnchor = path.join(rollbackRoot, 'api')
+    git(apiPath, 'worktree', 'add', '-b', '中文回滚分支', rollbackAnchor)
+    await expect(
+      materializeCompanionMembersForWorktree({
+        plan: {
+          projectId: 'proj',
+          anchor: member('api', apiPath),
+          companions: [
+            { ...member('web', webPath), defaultBaseBranch: 'main' },
+            { ...member('docs', docsPath), defaultBaseBranch: 'main' }
+          ]
+        },
+        taskRootPath: rollbackRoot,
+        anchorCheckoutPath: rollbackAnchor,
+        branchName: '中文回滚分支',
+        memberBaseBranches: { docs: 'missing-base' }
+      })
+    ).rejects.toThrow('Base branch "missing-base"')
+    const webBranches = execFileSync(
+      'git',
+      ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'],
+      {
+        cwd: webPath,
+        encoding: 'utf8'
+      }
+    )
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+    expect(webBranches.sort()).toEqual(['main', webMember!.branch!].sort())
+
+    // Mixed Chinese/English anchor branch avoids colliding with an existing ASCII branch in companion repo.
+    git(webPath, 'branch', 'feat')
+    const mixedRoot = path.join(root, 'task-mixed')
+    const mixedAnchor = path.join(mixedRoot, 'api')
+    git(apiPath, 'worktree', 'add', '-b', '中文-feat', mixedAnchor)
+    const mixedCreated = await materializeCompanionMembersForWorktree({
+      plan: {
+        projectId: 'proj',
+        anchor: member('api', apiPath),
+        companions: [{ ...member('web', webPath), defaultBaseBranch: 'main' }]
+      },
+      taskRootPath: mixedRoot,
+      anchorCheckoutPath: mixedAnchor,
+      branchName: '中文-feat'
+    })
+    expect(mixedCreated.members.find((item) => item.memberId === 'web')?.branch).toBe('feat-2')
+  })
 })

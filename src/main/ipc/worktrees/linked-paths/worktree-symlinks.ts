@@ -1,4 +1,4 @@
-import { symlink, mkdir, stat, lstat, unlink, realpath } from 'node:fs/promises'
+import { symlink, mkdir, stat, lstat, realpath } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import {
   ApfsCloneUnavailableError,
@@ -16,6 +16,11 @@ import {
 } from './worktree-include-copy-budget'
 import { getSafeRelativePath } from '../../../git/worktrees/content-paths/worktree-symlink-detection'
 import { copyPath } from '../../../../shared/copy-path'
+import {
+  EMPTY_WORKTREE_INCLUDE_COPY_METRICS,
+  type WorktreeIncludeCopyMetrics
+} from '../../../workspaces/recycle/worktree-recycle-metrics'
+import { worktreeSymlinkTypeCandidates } from './worktree-symlinks-removal'
 
 type WorktreeLinkedPathOptions = {
   platform?: NodeJS.Platform
@@ -26,17 +31,6 @@ type WorktreeLinkedPathOptions = {
 
 // link prefers APFS clone then symlink; copy requires independent content; share always links so one install serves all worktrees.
 type WorktreeMaterializeMode = 'link' | 'copy' | 'share'
-
-/** Try privilege-free Windows junctions first, retaining symlink fallback for UNC targets such as WSL. */
-export function worktreeSymlinkTypeCandidates(
-  platform: NodeJS.Platform,
-  sourceIsDirectory: boolean
-): ('junction' | 'dir' | 'file')[] {
-  if (!sourceIsDirectory) {
-    return ['file']
-  }
-  return platform === 'win32' ? ['junction', 'dir'] : ['dir']
-}
 
 async function symlinkWorktreePath(
   source: string,
@@ -73,6 +67,13 @@ class WorktreeCopyBudgetFallbackError extends Error {
   }
 }
 
+type WorktreeLinkedPathOutcome =
+  | 'cloned'
+  | 'copied'
+  | 'fallback-copied'
+  | 'skipped-exists'
+  | 'linked'
+
 async function createWorktreeLinkedPath(
   source: string,
   copySource: string,
@@ -83,7 +84,8 @@ async function createWorktreeLinkedPath(
   options: WorktreeLinkedPathOptions,
   apfsFilesystemCache: DarwinFilesystemCache,
   realCopyFallbackAllowed: () => boolean
-): Promise<void> {
+): Promise<WorktreeLinkedPathOutcome> {
+  let fellBackFromClone = false
   if (
     mode !== 'share' &&
     options.platform === 'darwin' &&
@@ -101,13 +103,14 @@ async function createWorktreeLinkedPath(
             apfsFilesystemCache
           ))
       await cloneWorktreePath(copySource, target, sourceIsDirectory)
-      return
+      return 'cloned'
     } catch (error) {
       if (error instanceof WorktreeLinkedPathTargetExistsError) {
-        return
+        return 'skipped-exists'
       }
       // Fall back per mode on unavailable/cross-volume cloning, preserving targets created since preflight.
       if (!(error instanceof ApfsCloneUnavailableError)) {
+        fellBackFromClone = true
         console.warn(`[worktree-symlinks] APFS clone-copy unavailable for "${target}":`, error)
         // Predicted clones skipped byte charges; bill real-copy fallback before allowing it.
         if (mode === 'copy' && !realCopyFallbackAllowed()) {
@@ -118,9 +121,10 @@ async function createWorktreeLinkedPath(
   }
   if (mode === 'copy') {
     await copyWorktreePath(copySource, target)
-    return
+    return fellBackFromClone ? 'fallback-copied' : 'copied'
   }
   await symlinkWorktreePath(source, target, sourceIsDirectory, options.platform ?? process.platform)
+  return 'linked'
 }
 
 /** Probe copy-on-write eligibility without writing, so clone bytes can remain uncharged. */
@@ -161,12 +165,13 @@ async function materializeWorktreePaths(
   paths: readonly string[],
   mode: WorktreeMaterializeMode,
   options: WorktreeLinkedPathOptions = {}
-): Promise<SkippedWorktreeCopyPath[]> {
+): Promise<{ skipped: SkippedWorktreeCopyPath[]; metrics: WorktreeIncludeCopyMetrics }> {
   const effectiveOptions = { platform: process.platform, ...options }
   // Share volume probes across the entire materialization.
   const apfsFilesystemCache: DarwinFilesystemCache = new Map()
   const copyBudget = createWorktreeCopyBudgetTracker(options.copyBudget)
   const skipped: SkippedWorktreeCopyPath[] = []
+  const metrics: WorktreeIncludeCopyMetrics = { ...EMPTY_WORKTREE_INCLUDE_COPY_METRICS }
 
   for (const rawPath of paths) {
     const safePath = getSafeRelativePath(rawPath)
@@ -213,6 +218,7 @@ async function materializeWorktreePaths(
         if (!verdict.withinBudget) {
           // Refuse before copying: fs.cp cannot cancel mid-copy and would leave partial content.
           skipped.push({ path: safePath.rel, reason: verdict.reason })
+          metrics.skippedCount += 1
           console.warn(
             `[worktree-symlinks] Skipping "${safePath.rel}": copy exceeds the worktree copy budget (${verdict.reason})`
           )
@@ -220,13 +226,14 @@ async function materializeWorktreePaths(
         }
         measuredBytes = verdict.bytes
       } catch (error) {
+        metrics.failedCount += 1
         console.error(`[worktree-symlinks] Failed to size "${safePath.rel}" (${source}):`, error)
         continue
       }
     }
 
     try {
-      await createWorktreeLinkedPath(
+      const outcome = await createWorktreeLinkedPath(
         source,
         copySource,
         target,
@@ -237,16 +244,34 @@ async function materializeWorktreePaths(
         apfsFilesystemCache,
         () => bytesAreCopied || copyBudget.chargeBytes(measuredBytes)
       )
+      if (mode === 'copy') {
+        if (outcome === 'cloned') {
+          metrics.clonedCount += 1
+          metrics.clonedBytes += measuredBytes
+        } else if (outcome === 'copied' || outcome === 'fallback-copied') {
+          metrics.copiedCount += 1
+          metrics.copiedBytes += measuredBytes
+          if (outcome === 'fallback-copied') {
+            metrics.fallbackCopiedCount += 1
+            metrics.fallbackCopiedBytes += measuredBytes
+          }
+        }
+      }
     } catch (error) {
       if (error instanceof WorktreeCopyBudgetFallbackError) {
-        // Failed directory clones can leave reserved contents; file clone publication leaves no partial target.
         skipped.push({
           path: safePath.rel,
           reason: 'bytes',
           ...(sourceIsDirectory ? { mayBePartial: true } : {})
         })
+        if (mode === 'copy') {
+          metrics.skippedCount += 1
+        }
         console.warn(`[worktree-symlinks] Skipping "${safePath.rel}": ${error.message}`)
         continue
+      }
+      if (mode === 'copy') {
+        metrics.failedCount += 1
       }
       console.error(
         `[worktree-symlinks] Failed to link "${safePath.rel}" (${source} -> ${target}):`,
@@ -254,7 +279,7 @@ async function materializeWorktreePaths(
       )
     }
   }
-  return skipped
+  return { skipped, metrics }
 }
 
 export async function createWorktreeLinkedPaths(
@@ -266,17 +291,24 @@ export async function createWorktreeLinkedPaths(
   await materializeWorktreePaths(primaryPath, worktreePath, paths, 'link', options)
 }
 
-/** Copy includes independently, isolate per-path failures, and report budget refusals to the creator. */
 export async function createWorktreeCopiedPaths(
   primaryPath: string,
   worktreePath: string,
   paths: readonly string[],
   options: WorktreeLinkedPathOptions = {}
 ): Promise<SkippedWorktreeCopyPath[]> {
+  return (await materializeWorktreePaths(primaryPath, worktreePath, paths, 'copy', options)).skipped
+}
+
+export async function createWorktreeCopiedPathsWithMetrics(
+  primaryPath: string,
+  worktreePath: string,
+  paths: readonly string[],
+  options: WorktreeLinkedPathOptions = {}
+): Promise<{ skipped: SkippedWorktreeCopyPath[]; metrics: WorktreeIncludeCopyMetrics }> {
   return await materializeWorktreePaths(primaryPath, worktreePath, paths, 'copy', options)
 }
 
-/** Shared directories always link; cloning would defeat one-install-for-all dependency sharing. */
 export async function createWorktreeSharedPaths(
   primaryPath: string,
   worktreePath: string,
@@ -286,7 +318,6 @@ export async function createWorktreeSharedPaths(
   await materializeWorktreePaths(primaryPath, worktreePath, paths, 'share', options)
 }
 
-/** Link configured relative paths, creating nested parents and isolating per-path failures. */
 export async function createWorktreeSymlinks(
   primaryPath: string,
   worktreePath: string,
@@ -295,38 +326,8 @@ export async function createWorktreeSymlinks(
   await createWorktreeLinkedPaths(primaryPath, worktreePath, paths, { platform: 'linux' })
 }
 
-export async function removeWorktreeLinkedPaths(
-  worktreePath: string,
-  paths: readonly string[]
-): Promise<void> {
-  for (const rawPath of paths) {
-    const safePath = getSafeRelativePath(rawPath)
-    if (!safePath.safe) {
-      continue
-    }
-    const target = resolve(worktreePath, safePath.rel)
-    try {
-      const s = await lstat(target)
-      if (s.isSymbolicLink()) {
-        await unlink(target)
-      }
-    } catch (error) {
-      if ((error as { code?: unknown })?.code !== 'ENOENT') {
-        console.error(`[worktree-symlinks] Failed to remove "${safePath.rel}" (${target}):`, error)
-      }
-    }
-  }
-}
-
-/** Unlink configured symlinks before Git removal so shared paths do not look untracked.
- *
- *  Safety: only removes entries that are actually symbolic links. A regular
- *  file or directory at the same path is left alone — we never want to clobber
- *  something the user created that happens to share a name with a configured
- *  entry. Missing entries (ENOENT) are silently ignored. */
-export async function removeWorktreeSymlinks(
-  worktreePath: string,
-  paths: readonly string[]
-): Promise<void> {
-  await removeWorktreeLinkedPaths(worktreePath, paths)
-}
+export {
+  removeWorktreeLinkedPaths,
+  removeWorktreeSymlinks,
+  worktreeSymlinkTypeCandidates
+} from './worktree-symlinks-removal'

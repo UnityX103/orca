@@ -24,8 +24,10 @@ import { assertNoPendingWorktreeRemovalConflict } from '../../../workspaces/remo
 import { listStructuredSessionsForWorktree } from '../removal/structured-session-worktree-teardown'
 import {
   assertRecycleInstance,
+  hasLocalWorktreeMetaAtPathAsync,
   recycleInstanceReader
 } from '../../../workspaces/recycle/worktree-recycle-host'
+import { isWorktreePathReserved } from '../../../workspaces/creation/reserved-worktree-path'
 import {
   recycleProject,
   getNativeWorktreeRecycleStatus,
@@ -211,6 +213,15 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
           approvedRuleHash: args.approvedRuleHash,
           expectedRuleHash: args.expectedRuleHash,
           authorize,
+          assertUnused: async (checkoutPath) => {
+            assertNoRecycleScopedWorkspaceAction(target.id, checkoutPath)
+            await assertHostRecyclePathUnused(checkoutPath)
+          },
+          isReservedPath: (candidatePath, aliasPath) =>
+            isWorktreePathReserved(store, repo, candidatePath) ||
+            Boolean(aliasPath && isWorktreePathReserved(store, repo, aliasPath)),
+          hasActiveMetaAtPath: (candidatePath, aliasPath) =>
+            hasLocalWorktreeMetaAtPathAsync(store, candidatePath, aliasPath),
           quiesce: async () => {
             const gate = await this.acquireFileWatcherRemoval(target.path)
             try {

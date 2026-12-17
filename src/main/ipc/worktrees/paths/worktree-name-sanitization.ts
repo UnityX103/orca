@@ -1,5 +1,6 @@
 import { escapeWindowsDeviceName } from '../../../../shared/browser/downloads/browser-download-filename'
 import { wslDistroForCommand } from '../../../../shared/file-access/wsl-paths'
+import { foldLatinAccents } from '../../../../shared/text/latin-accent-folding'
 import {
   containsEmoji,
   replaceKnownEmojiWithShortcodes,
@@ -69,6 +70,48 @@ export function sanitizeWorktreeBranchName(
 ): string {
   return (
     sanitizeWorktreeBranchSegments(input, gitPlatform) || sanitizeWorktreeName(input, gitPlatform)
+  )
+}
+
+function sanitizeEnglishNameSegment(input: string): string {
+  return foldLatinAccents(input)
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/-+/g, '-')
+}
+
+/** Sanitizes each `/` segment of a new branch name into English ASCII; returns '' when nothing usable remains. */
+export function sanitizeEnglishWorktreeBranchSegments(
+  input: string,
+  gitPlatform: NodeJS.Platform = process.platform
+): string {
+  return replaceKnownEmojiWithShortcodes(input)
+    .split('/')
+    .map((segment) => finishWorktreeBranchSegment(sanitizeEnglishNameSegment(segment), gitPlatform))
+    .filter(Boolean)
+    .join('/')
+}
+
+/** Sanitizes a flat workspace folder name into English ASCII; returns '' when nothing usable remains. */
+export function sanitizeEnglishWorktreeName(
+  input: string,
+  gitPlatform: NodeJS.Platform = process.platform
+): string {
+  const sanitized = finishWorktreeNameSegment(
+    sanitizeEnglishNameSegment(replaceKnownEmojiWithShortcodes(input)),
+    gitPlatform
+  )
+  return !sanitized || sanitized === '.' || sanitized === '..' ? '' : sanitized
+}
+
+/** Sanitizes a new branch name into English ASCII; returns '' when nothing usable remains. */
+export function sanitizeEnglishWorktreeBranchName(
+  input: string,
+  gitPlatform: NodeJS.Platform = process.platform
+): string {
+  return (
+    sanitizeEnglishWorktreeBranchSegments(input, gitPlatform) ||
+    sanitizeEnglishWorktreeName(input, gitPlatform)
   )
 }
 

@@ -18,6 +18,13 @@ import {
   getGeneratedWorktreeCreateRetryCandidate,
   isRetryableWorktreeCreateConflict
 } from '../../../../../../shared/new-workspace/worktree-create-retry-policy'
+import {
+  containsNonAscii,
+  sanitizeEnglishBranchNameShared,
+  sanitizeEnglishWorkspaceNameShared
+} from '../../../../../../shared/worktree/naming/english-branch-name'
+import { EMPTY_RETIRED_NAME_REGISTRY } from '../../../../../../shared/worktree/naming/retired-name-registry'
+import { getSuggestedCreatureName } from '@/components/sidebar/workspace-creation/naming/worktree-name-suggestions'
 import { assertRuntimeEnvironmentCapability } from '../../../../runtime/rpc/compatibility/runtime-capability-proof'
 import { runtimeTargetSupportsCapability } from '../../../../runtime/rpc/compatibility/runtime-target-capability'
 import { runtimeTargetForRepoOwner } from '@/lib/workspace/ownership/repo-runtime-owner'
@@ -177,18 +184,68 @@ export function createCreateWorktree(
       ) {
         throw new Error("The provisioned root's host does not match the workspace host.")
       }
+      // Legacy-host retry (`attempt >= 1`) creates a new suffixed branch and must never append `-2` onto non-ASCII.
+      const mayRetryNewBranch =
+        request.branchIntent !== 'open-existing' &&
+        request.branchIntent !== 'open-existing-v2' &&
+        request.branchIntent !== 'create-exact' &&
+        !options?.provisionedRoot
+      let retryBaseName = name
+      let retryNameWasGenerated = Boolean(options?.nameWasGenerated)
+      let retryBaseBranchOverride = branchNameOverride
+      if (
+        mayRetryNewBranch &&
+        (containsNonAscii(name) || (branchNameOverride && containsNonAscii(branchNameOverride)))
+      ) {
+        if (containsNonAscii(name)) {
+          if (!request.displayName) {
+            request.displayName = name
+          }
+          const asciiName = sanitizeEnglishWorkspaceNameShared(name)
+          if (asciiName) {
+            retryBaseName = asciiName
+          } else {
+            const retired = await window.api.worktrees
+              .listRetiredNames({ repoId })
+              .catch(() => EMPTY_RETIRED_NAME_REGISTRY)
+            retryBaseName = getSuggestedCreatureName(
+              get().worktreesByRepo ?? {},
+              undefined,
+              retired
+            )
+            retryNameWasGenerated = true
+          }
+        }
+        if (branchNameOverride && containsNonAscii(branchNameOverride)) {
+          const asciiOverride = sanitizeEnglishBranchNameShared(branchNameOverride)
+          retryBaseBranchOverride = asciiOverride || undefined
+        }
+      }
       for (let attempt = 0; attempt < CLIENT_WORKTREE_CREATE_MAX_ATTEMPTS; attempt += 1) {
         try {
+          const attemptRequest =
+            attempt === 0 || !retryNameWasGenerated
+              ? request
+              : {
+                  ...request,
+                  options: { ...request.options, nameWasGenerated: true }
+                }
           const outcome = await runCreateAttempt(
-            request,
+            attemptRequest,
             {
-              name: options?.nameWasGenerated
-                ? getGeneratedWorktreeCreateRetryCandidate(name, attempt)
-                : getClientWorktreeCreateCandidate(name, attempt),
+              name:
+                attempt === 0
+                  ? name
+                  : retryNameWasGenerated
+                    ? getGeneratedWorktreeCreateRetryCandidate(retryBaseName, attempt)
+                    : getClientWorktreeCreateCandidate(retryBaseName, attempt),
               // Why: older runtimes reject exact PR branch overrides on collision, so retry both branch and worktree names.
-              branchNameOverride: branchNameOverride
-                ? getClientWorktreeCreateCandidate(branchNameOverride, attempt)
-                : undefined,
+              branchNameOverride:
+                attempt === 0
+                  ? branchNameOverride
+                  : retryBaseBranchOverride
+                    ? getClientWorktreeCreateCandidate(retryBaseBranchOverride, attempt)
+                    : undefined,
               parentWorkspace: parent.parentWorkspace,
               ...crossStoreParent,
               manualOrder

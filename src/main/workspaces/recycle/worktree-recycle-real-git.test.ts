@@ -25,6 +25,11 @@ import {
   isReservedWorktreeCreatePath,
   retireActiveRecyclePath
 } from './worktree-recycle-host'
+import {
+  closeWorktreeRecycleLogs,
+  flushWorktreeRecycleLogs,
+  setWorktreeRecycleLogFilePathForTests
+} from './worktree-recycle-metrics'
 import { recoverRecycleTransactions } from './worktree-recycle-recovery'
 import {
   readRecycleEntries,
@@ -57,6 +62,7 @@ let fixture: string
 let repo: Repo
 let root: string
 let directory: string
+let recycleLogPath: string
 
 beforeEach(async () => {
   vi.stubEnv('ORCA_CHILD_PROCESS_WORKER_DISABLED', '1')
@@ -64,6 +70,8 @@ beforeEach(async () => {
   fixture = await mkdtemp(join(fixtureParent, 'orca-recycle-git-'))
   root = join(fixture, 'workspaces')
   directory = join(fixture, 'profile')
+  recycleLogPath = join(fixture, 'worktree-recycle.log')
+  setWorktreeRecycleLogFilePathForTests(recycleLogPath)
   repo = {
     id: 'recycle-fixture',
     path: join(fixture, 'repo'),
@@ -84,6 +92,9 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await flushWorktreeRecycleLogs()
+  closeWorktreeRecycleLogs()
+  setWorktreeRecycleLogFilePathForTests(null)
   vi.unstubAllEnvs()
   const rel = relative(fixtureParent, await realpath(fixture))
   if (!rel.startsWith('orca-recycle-git-') || isAbsolute(rel) || rel.includes('..')) {
@@ -105,7 +116,13 @@ async function createFixtureCheckout(name: string): Promise<string> {
   return path
 }
 
-function park(path: string, instanceId: string, approvedRuleHash?: string, orcaCreatedAt?: number) {
+function park(
+  path: string,
+  instanceId: string,
+  approvedRuleHash?: string,
+  orcaCreatedAt?: number,
+  extra: Partial<Parameters<typeof parkWorkspaceForRecycle>[0]> = {}
+) {
   return parkWorkspaceForRecycle({
     directory,
     scope: scope(),
@@ -114,10 +131,12 @@ function park(path: string, instanceId: string, approvedRuleHash?: string, orcaC
     instanceId,
     baseRef: 'main',
     authorize,
+    assertUnused: authorize,
     quiesce,
     retire,
     approvedRuleHash,
-    orcaCreatedAt
+    orcaCreatedAt,
+    ...extra
   })
 }
 
@@ -163,18 +182,23 @@ describe('durable recycle ownership with real Git worktrees', () => {
     await rm(link)
     await mkdir(join(checkout, 'Assets', 'EmptyA', 'NestedEmpty'), { recursive: true })
     const parked = await park(checkout, 'declared-instance')
+    const slot1 = join(root, 'reuse-workspace-1')
     expect(parked.clean.sort()).toEqual(['Temp', 'generated.csproj'])
-    expect(await readFile(join(checkout, 'cache', 'original.txt'), 'utf8')).toBe('declared-paths')
-    await expect(lstat(join(checkout, 'Assets', 'EmptyA'))).rejects.toMatchObject({
+    expect(parked.pool.directories[0].path.replaceAll('\\', '/')).toBe(slot1.replaceAll('\\', '/'))
+    expect(await readFile(join(slot1, 'cache', 'original.txt'), 'utf8')).toBe('declared-paths')
+    await expect(lstat(checkout)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(lstat(join(slot1, 'Assets', 'EmptyA'))).rejects.toMatchObject({
       code: 'ENOENT'
     })
   })
 
-  it('parks at an already-checked-out base and gives exactly one concurrent create the same cache and a new instance', async () => {
+  it('parks into a standardized English slot and gives exactly one concurrent create the same cache and a new instance', async () => {
     const checkout = await createFixtureCheckout('first-task')
     const parked = await park(checkout, 'old-instance')
+    const slot1 = join(root, 'reuse-workspace-1')
     expect(parked.clean.sort()).toEqual(['Temp', 'generated.csproj'])
     expect(parked.pool.limit).toBe(2)
+    expect(parked.pool.directories[0].path.replaceAll('\\', '/')).toBe(slot1.replaceAll('\\', '/'))
     expect((await readWorktreeList(repo.path)).slice(1)).toMatchObject([
       { branch: '', locked: true }
     ])
@@ -182,17 +206,19 @@ describe('durable recycle ownership with real Git worktrees', () => {
     const [claimed, competitor] = await Promise.all([reserve('next-task'), reserve('other-task')])
     expect(competitor).toBeUndefined()
     expect(claimed?.instanceId).not.toBe('old-instance')
-    expect(claimed?.path.replaceAll('\\', '/')).toBe(checkout.replaceAll('\\', '/'))
+    expect(claimed?.path.replaceAll('\\', '/')).toBe(slot1.replaceAll('\\', '/'))
     const created = await claimed!.checkout()
     expect(created.branch).toBe('refs/heads/next-task')
     expect(await listVisibleWorktreeGraphSharedStrict(repo.path)).toHaveLength(1)
     await claimed!.publish(async () => {})
     await claimed!.finish()
     const target = `${repo.id}::${created.path}`
+    const oldTarget = `${repo.id}::${checkout}`
     const now = {
       getProfileStorageDirectory: () => directory,
       getWorktreeMeta: () => undefined,
-      getWorktreeMetaForHost: () => ({ instanceId: claimed!.instanceId }),
+      getWorktreeMetaForHost: (id: string) =>
+        id === target ? { instanceId: claimed!.instanceId } : undefined,
       getRepo: () => repo,
       getRepos: () => [repo]
     }
@@ -203,7 +229,11 @@ describe('durable recycle ownership with real Git worktrees', () => {
       'workspace_instance_changed'
     )
     expect(() => assertRecycleInstance(now, target, 'local', claimed!.instanceId)).not.toThrow()
-    expect(await readFile(join(checkout, 'cache', 'original.txt'), 'utf8')).toBe('first-task')
+    // Old path keeps evicted instance protection after slot migration.
+    expect(() => assertRecycleInstance(now, oldTarget, 'local', 'old-instance')).toThrow(
+      'workspace_instance_changed'
+    )
+    expect(await readFile(join(slot1, 'cache', 'original.txt'), 'utf8')).toBe('first-task')
     await expect(
       recycleGit(repo.path, ['show-ref', '--verify', 'refs/heads/first-task'])
     ).resolves.toBeDefined()
@@ -234,7 +264,7 @@ describe('durable recycle ownership with real Git worktrees', () => {
     await writeFile(join(outside, 'sentinel'), 'outside')
     await symlink(
       outside,
-      join(b, 'cache', 'nested'),
+      join(chosen.path, 'cache', 'nested'),
       process.platform === 'win32' ? 'junction' : 'dir'
     )
     let hostEnabled = true
@@ -270,7 +300,7 @@ describe('durable recycle ownership with real Git worktrees', () => {
     })
     expect(disabled.failures).toMatchObject([{ reason: 'host recycling disabled' }])
     expect(disabled.pool.directories.find((row) => row.id === chosen.id)?.state).toBe('idle')
-    expect(await readFile(join(b, 'cache', 'original.txt'), 'utf8')).toBe('task-b')
+    expect(await readFile(join(chosen.path, 'cache', 'original.txt'), 'utf8')).toBe('task-b')
     hostEnabled = true
     const result = await evictRecycledWorktrees({
       ...request,
@@ -281,7 +311,7 @@ describe('durable recycle ownership with real Git worktrees', () => {
       'refs/heads/task-a',
       'refs/heads/task-c'
     ])
-    await expect(readFile(join(b, 'cache', 'original.txt'))).rejects.toMatchObject({
+    await expect(readFile(join(chosen.path, 'cache', 'original.txt'))).rejects.toMatchObject({
       code: 'ENOENT'
     })
     await expect(
@@ -319,12 +349,13 @@ describe('durable recycle ownership with real Git worktrees', () => {
     await expect(park(checkout, 'replaced')).rejects.toThrow('filesystem boundary')
     await rm(join(checkout, 'Temp', 'nested'))
     await park(checkout, 'replaced')
-    await rename(checkout, join(root, 'original'))
-    await mkdir(checkout)
-    await writeFile(join(checkout, 'replacement.txt'), 'replacement')
+    const slot1 = join(root, 'reuse-workspace-1')
+    await rename(slot1, join(root, 'original'))
+    await mkdir(slot1)
+    await writeFile(join(slot1, 'replacement.txt'), 'replacement')
     expect(await reserve('should-not-claim')).toBeUndefined()
     expect(recyclePoolStatus(directory, repo).directories[0]).toMatchObject({ state: 'pending' })
-    expect(await readFile(join(checkout, 'replacement.txt'), 'utf8')).toBe('replacement')
+    expect(await readFile(join(slot1, 'replacement.txt'), 'utf8')).toBe('replacement')
     expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('outside')
   })
 
@@ -376,13 +407,14 @@ describe('durable recycle ownership with real Git worktrees', () => {
     await expect(park(checkout, 'old', hash)).rejects.toThrow('content approval')
     await writeFile(scriptFile, `scripts:\n  recycle: |\n    ${script}\n`)
     await park(checkout, 'old')
+    const slot1 = join(root, 'reuse-workspace-1')
     const claim = await reserve('interrupted-new')
     await claim!.checkout()
     await recoverRecycleTransactions(directory)
     expect(recyclePoolStatus(directory, repo).directories[0]).toMatchObject({ state: 'pending' })
     expect(await reserve('another-task')).toBeUndefined()
     expect(await listVisibleWorktreeGraphSharedStrict(repo.path)).toHaveLength(1)
-    expect(await readFile(join(checkout, 'cache', 'original.txt'), 'utf8')).toBe('interrupted')
+    expect(await readFile(join(slot1, 'cache', 'original.txt'), 'utf8')).toBe('interrupted')
   })
 
   it('leaves busy and base-incompatible checkouts idle and releases the losing path claim', async () => {
@@ -413,28 +445,31 @@ describe('durable recycle ownership with real Git worktrees', () => {
     expect(held).toBe(false)
     expect(recyclePoolStatus(directory, repo).directories[0].state).toBe('idle')
     const compatible = await reserve('compatible', { ...options, baseRef: before })
-    expect(compatible?.path.replaceAll('\\', '/')).toBe(checkout.replaceAll('\\', '/'))
+    expect(compatible?.path.replaceAll('\\', '/')).toBe(
+      join(root, 'reuse-workspace-1').replaceAll('\\', '/')
+    )
     await compatible?.finish()
   })
 
   it('recovers a publishing receipt only with the new instance, branch and checkout proof', async () => {
     const checkout = await createFixtureCheckout('old')
     await park(checkout, 'first-instance')
+    const slot1 = join(root, 'reuse-workspace-1')
     const claim = (await reserve('published'))!
     await claim.checkout()
-    const proof = await captureRecycleCheckoutProof(checkout)
+    const proof = await captureRecycleCheckoutProof(slot1)
     await expect(
       claim.publish(async () => {
         throw new Error('fixture interrupted')
       })
     ).rejects.toThrow('fixture interrupted')
-    const [entry] = readRecycleEntries(directory)
+    const entry = readRecycleEntries(directory).find((row) => row.phase === 'publishing')!
     expect(entry.phase).toBe('publishing')
     await recoverRecycleTransactions(directory, () => ({
       instanceId: claim.instanceId,
       recycleCheckoutProof: proof
     }))
-    expect(readRecycleEntries(directory)[0].phase).toBe('active')
+    expect(readRecycleEntries(directory).find((row) => row.id === entry.id)?.phase).toBe('active')
     expect((await readWorktreeList(repo.path))[1]).toMatchObject({ branch: 'refs/heads/published' })
     expect((await readWorktreeList(repo.path))[1].locked).not.toBe(true)
   })
@@ -442,10 +477,11 @@ describe('durable recycle ownership with real Git worktrees', () => {
   it('recovers an interrupted preflight without changing the checkout or rotating its instance', async () => {
     const checkout = await createFixtureCheckout('original')
     await park(checkout, 'first')
+    const slot1 = join(root, 'reuse-workspace-1')
     const claim = (await reserve('active'))!
     const git = await claim.checkout()
     await claim.publish(async () => {})
-    const [active] = readRecycleEntries(directory)
+    const active = readRecycleEntries(directory).find((row) => row.phase === 'active')!
     await withRecycleJournal(directory, () =>
       writeRecycleEntry(directory, {
         ...active,
@@ -457,8 +493,8 @@ describe('durable recycle ownership with real Git worktrees', () => {
       })
     )
     await recoverRecycleTransactions(directory, () => ({ instanceId: claim.instanceId }))
-    expect(readRecycleEntries(directory)[0]).toEqual(active)
-    expect(await readFile(join(checkout, 'cache', 'original.txt'), 'utf8')).toBe('original')
+    expect(readRecycleEntries(directory).find((row) => row.id === active.id)).toEqual(active)
+    expect(await readFile(join(slot1, 'cache', 'original.txt'), 'utf8')).toBe('original')
   })
 
   it('admits an existing registered checkout only if the Git marker predates its Orca creation stamp', async () => {
@@ -475,19 +511,20 @@ describe('durable recycle ownership with real Git worktrees', () => {
   it('keeps the path history after ordinary deletion and lets an exact new instance enter the pool', async () => {
     const checkout = await createFixtureCheckout('rebuilt')
     await park(checkout, 'first')
+    const slot1 = join(root, 'reuse-workspace-1')
     const claim = (await reserve('later'))!
     await claim.checkout()
     await claim.publish(async () => {})
-    await recycleGit(repo.path, ['worktree', 'remove', '--force', checkout])
+    await recycleGit(repo.path, ['worktree', 'remove', '--force', slot1])
     const store = {
       getProfileStorageDirectory: () => directory,
       getWorktreeMetaForHost: () => ({ instanceId: 'rebuilt' }),
       getAllWorktreeMeta: () => ({})
     }
-    const id = `${repo.id}::${checkout}`
+    const id = `${repo.id}::${slot1}`
     await retireActiveRecyclePath(store, id, claim.instanceId)
-    expect(isReservedWorktreeCreatePath(store, repo, checkout)).toBe(false)
-    await recycleGit(repo.path, ['worktree', 'add', '-b', 'new-rebuilt', checkout, 'main'])
+    expect(isReservedWorktreeCreatePath(store, repo, slot1)).toBe(false)
+    await recycleGit(repo.path, ['worktree', 'add', '-b', 'new-rebuilt', slot1, 'main'])
     expect(() => assertRecycleInstance(store, id, 'local', claim.instanceId)).toThrow(
       'workspace_instance_changed'
     )
@@ -495,7 +532,7 @@ describe('durable recycle ownership with real Git worktrees', () => {
       'workspace_instance_changed'
     )
     expect(() => assertRecycleInstance(store, id, 'local', 'rebuilt')).not.toThrow()
-    await expect(park(checkout, 'rebuilt')).resolves.toBeDefined()
+    await expect(park(slot1, 'rebuilt')).resolves.toBeDefined()
   })
 
   it.skipIf(process.platform !== 'win32' && process.platform !== 'darwin')(

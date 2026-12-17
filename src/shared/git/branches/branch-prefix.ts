@@ -1,4 +1,5 @@
 import type { BranchPrefixStrategy } from '../../ui-chrome/ui-chrome-types'
+import { foldLatinAccents } from '../../text/latin-accent-folding'
 
 /** The branch-prefix settings slice the prefix helpers read. */
 export type BranchPrefixSettings = {
@@ -21,9 +22,26 @@ export function selectBranchPrefixInput(
   }
 }
 
-/** Normalize whitespace/slash runs before prefix/leaf joining to avoid Git-invalid team//name while preserving multi-segment prefixes. */
+/** Strip non-ASCII characters (including Chinese) from each prefix segment while preserving invalid ASCII Git chars for validation. */
+export function stripNonAsciiFromBranchPrefix(rawPrefix: string): string {
+  return foldLatinAccents(rawPrefix)
+    .split('/')
+    .map((segment) => {
+      let ascii = ''
+      for (let index = 0; index < segment.length; index += 1) {
+        if (segment.charCodeAt(index) <= 0x7f) {
+          ascii += segment[index]
+        }
+      }
+      return ascii.trim()
+    })
+    .filter(Boolean)
+    .join('/')
+}
+
+/** Normalize whitespace/slash runs and strip non-ASCII before prefix/leaf joining so new branches stay English ASCII. */
 export function normalizeBranchPrefix(rawPrefix: string): string {
-  return rawPrefix
+  return stripNonAsciiFromBranchPrefix(rawPrefix)
     .trim()
     .replace(/^\/+|\/+$/g, '')
     .replace(/\/{2,}/g, '/')
@@ -44,7 +62,7 @@ function hasControlOrSpace(value: string): boolean {
 export function getBranchPrefixIssue(rawPrefix: string): 'invalid-characters' | null {
   const normalized = normalizeBranchPrefix(rawPrefix)
   if (!normalized) {
-    // Empty after normalization means "no prefix" — valid.
+    // Empty after normalization (including non-ASCII-only input) means "no prefix" — valid.
     return null
   }
   // Match Git rules without overrejecting valid mid-segment dots/hyphens: forbid controls/spaces/reserved chars, .., @{, leading -, trailing ., dot-leading segments and .lock suffixes.

@@ -50,6 +50,7 @@ export async function createRuntimeLocalGitWorktree(args: {
   worktreePath: string
   recycle?: RecycledCheckoutClaim
   effectiveSanitizedName?: string
+  effectiveNameWasGenerated?: boolean
   checkoutExistingBranch: boolean
   localWorktreeGitOptions: LocalGitExecOptions
   baseRefRefresh: RuntimeLocalBaseRefRefresh
@@ -96,7 +97,7 @@ export async function createRuntimeLocalGitWorktree(args: {
       : {})
   }
   const shouldRetireGeneratedName =
-    args.request.nameWasGenerated === true &&
+    (args.effectiveNameWasGenerated ?? args.request.nameWasGenerated === true) &&
     Boolean(args.effectiveSanitizedName) &&
     isGeneratedWorktreeCreateName(args.effectiveSanitizedName!)
   const exactName = args.request.branchIntent === 'create-exact'

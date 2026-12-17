@@ -33,6 +33,8 @@ import {
   pickEphemeralVmFailureCode,
   type EphemeralVmFailure
 } from '../../../shared/remote-runtime/ephemeral-vm-recipes/ephemeral-vm-failure-copy'
+import { isGeneratedWorktreeCreateName } from '../../../shared/new-workspace/worktree-create-retry-policy'
+import { retireGeneratedWorktreeName } from '../../workspaces/removal/retirement/worktree-name-retirement'
 
 export type EphemeralVmProvisionIpcResult =
   | {
@@ -67,6 +69,7 @@ export type EphemeralVmProvisionIpcArgs = {
   projectId?: string
   workspaceId?: string
   branch?: string
+  branchWasGenerated?: boolean
   ref?: string
   provisionId?: string
 }
@@ -260,6 +263,15 @@ export async function handleEphemeralVmProvision(
       warnings: getEphemeralVmRecipeResultWarnings(result.start.result)
     }
   } finally {
+    if (
+      args.branchWasGenerated === true &&
+      args.branch &&
+      isGeneratedWorktreeCreateName(args.branch)
+    ) {
+      await retireGeneratedWorktreeName(store, repo.repo, store.getSettings(), args.branch).catch(
+        () => undefined
+      )
+    }
     if (args.provisionId) {
       activeProvisionControllers.delete(args.provisionId)
     }

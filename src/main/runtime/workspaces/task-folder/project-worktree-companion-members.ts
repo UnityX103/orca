@@ -23,6 +23,7 @@ import {
   type TaskFolderRollbackItem
 } from './task-folder-git'
 import { linkNestedCompanion } from './link-nested-companion'
+import { resolveCompanionMemberBranchName } from './task-folder-companion-branch'
 
 export type ResolvedWorktreeMember = {
   memberId: string
@@ -231,6 +232,11 @@ export async function materializeCompanionMembersForWorktree(args: {
         continue
       }
 
+      const memberBranchName = await resolveCompanionMemberBranchName(
+        companion.sourcePath,
+        branchName
+      )
+
       await addTaskFolderGitMember({
         repoPath: companion.sourcePath,
         memberDisplayName: companion.displayName,
@@ -240,13 +246,13 @@ export async function materializeCompanionMembersForWorktree(args: {
         refreshRemoteBase: args.refreshRemoteBase,
         onWarning: (warning) => warnings.push(warning),
         checkoutPath,
-        branchName
+        branchName: memberBranchName
       })
       rollbacks.push({
         kind: 'git',
         sourcePath: companion.sourcePath,
         checkoutPath,
-        createdBranch: branchName
+        createdBranch: memberBranchName
       })
 
       await copyCompanionIncludedFiles(companion.sourcePath, checkoutPath)
@@ -272,7 +278,7 @@ export async function materializeCompanionMembersForWorktree(args: {
         checkoutPath,
         relativePath: companion.segment,
         ...(companion.repoId ? { repoId: companion.repoId } : {}),
-        branch: branchName,
+        branch: memberBranchName,
         ...(gitdirPath ? { gitdirPath } : {}),
         ...(gitMarkerInode ? { gitMarkerInode, gitMarkerIdentityOrigin: 'creation' as const } : {}),
         branchCreatedByOrca: true

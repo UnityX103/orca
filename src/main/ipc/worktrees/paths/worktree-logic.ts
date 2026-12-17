@@ -18,6 +18,9 @@ type WorktreeBasePathRepo = Pick<Repo, 'path' | 'worktreeBasePath'>
 
 export {
   getWorktreeNameGitPlatform,
+  sanitizeEnglishWorktreeName,
+  sanitizeEnglishWorktreeBranchName,
+  sanitizeEnglishWorktreeBranchSegments,
   sanitizeWorktreeName,
   sanitizeWorktreeBranchName
 } from './worktree-name-sanitization'

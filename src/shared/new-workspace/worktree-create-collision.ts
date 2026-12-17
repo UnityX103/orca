@@ -14,3 +14,16 @@ export class WorktreeCreateExactNameTakenError extends Error {
     this.name = 'WorktreeCreateExactNameTakenError'
   }
 }
+
+export const WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE =
+  'worktree_create_english_branch_required' as const
+
+/** An exact-name create whose requested new branch contains non-ASCII/Chinese characters. */
+export class WorktreeCreateEnglishBranchRequiredError extends Error {
+  readonly code = WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE
+
+  constructor(detail: string) {
+    super(`${detail}\n${WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE}`)
+    this.name = 'WorktreeCreateEnglishBranchRequiredError'
+  }
+}

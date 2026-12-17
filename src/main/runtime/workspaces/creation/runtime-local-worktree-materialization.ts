@@ -13,10 +13,14 @@ import { getWorktreeCreationLayout } from '../../../ipc/worktrees/paths/worktree
 import { mergeWorktree } from '../../../ipc/worktrees/metadata/worktree-metadata-merge'
 import { resolveWorktreeCreateDisplayNameMeta } from '../../../ipc/worktrees/creation/worktree-display-name'
 import {
-  createWorktreeCopiedPaths,
+  createWorktreeCopiedPathsWithMetrics,
   createWorktreeLinkedPaths,
   createWorktreeSharedPaths
 } from '../../../ipc/worktrees/linked-paths/worktree-symlinks'
+import {
+  EMPTY_WORKTREE_INCLUDE_COPY_METRICS,
+  type WorktreeIncludeCopyMetrics
+} from '../../../workspaces/recycle/worktree-recycle-metrics'
 import { resolveWorktreeSharedDirectories } from '../../../git/worktrees/content-paths/worktree-shared-directories'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
 import type { RemoteTrackingBase } from '../../repositories/runtime-remote-fetch-controller'
@@ -236,12 +240,13 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
     })
   }
   const metadataResult = args.onMetadataPersisted(worktree)
-  const { includeCopyWarning } = await materializeWorktreeContentPaths(
+  const { includeCopyWarning, includeCopyMetrics } = await materializeWorktreeContentPaths(
     repo,
     created.path,
     localWorktreeGitOptions,
     timing
   )
+  args.recycle?.recordReuseLog(includeCopyMetrics)
   return {
     worktree,
     metadataResult,
@@ -258,7 +263,7 @@ export async function materializeWorktreeContentPaths(
   worktreePath: string,
   localWorktreeGitOptions: LocalGitExecOptions,
   timing: Pick<WorktreeCreateTimingRecorder, 'time'>
-): Promise<{ includeCopyWarning?: string }> {
+): Promise<{ includeCopyWarning?: string; includeCopyMetrics: WorktreeIncludeCopyMetrics }> {
   if ((repo.symlinkPaths ?? []).length > 0) {
     await timing.time('create_symlinks', () =>
       createWorktreeLinkedPaths(repo.path, worktreePath, repo.symlinkPaths ?? [])
@@ -280,14 +285,15 @@ export async function materializeWorktreeContentPaths(
     )
   }
   if (worktreeIncludePaths.length === 0) {
-    return {}
+    return { includeCopyMetrics: { ...EMPTY_WORKTREE_INCLUDE_COPY_METRICS } }
   }
-  const skippedIncludePaths = await timing.time('copy_worktreeinclude', () =>
-    createWorktreeCopiedPaths(repo.path, worktreePath, worktreeIncludePaths)
+  const { skipped: skippedIncludePaths, metrics: includeCopyMetrics } = await timing.time(
+    'copy_worktreeinclude',
+    () => createWorktreeCopiedPathsWithMetrics(repo.path, worktreePath, worktreeIncludePaths)
   )
   const includeCopyWarning = formatWorktreeIncludeCopyWarning(skippedIncludePaths)
   if (includeCopyWarning) {
     console.warn(`[worktree-include] ${includeCopyWarning}`)
   }
-  return includeCopyWarning ? { includeCopyWarning } : {}
+  return includeCopyWarning ? { includeCopyWarning, includeCopyMetrics } : { includeCopyMetrics }
 }

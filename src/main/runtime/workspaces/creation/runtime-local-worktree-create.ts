@@ -242,6 +242,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
       worktreePath,
       recycle,
       effectiveSanitizedName: candidate.effectiveSanitizedName,
+      effectiveNameWasGenerated: candidate.effectiveNameWasGenerated,
       checkoutExistingBranch: candidate.checkoutExistingBranch,
       localWorktreeGitOptions: worktreeGitOptions,
       baseRefRefresh,

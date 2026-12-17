@@ -9,7 +9,10 @@ import { runtimeTargetSupportsCapability } from '@/runtime/rpc/compatibility/run
 import { runtimeRpcTargetForAuthorityKey } from '@/runtime/rpc/targets/runtime-client-target'
 import { useAppStore } from '@/store/index'
 import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import { WORKTREE_CREATE_EXACT_NAME_TAKEN_CODE } from '../../../../../shared/new-workspace/worktree-create-collision'
+import {
+  WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE,
+  WORKTREE_CREATE_EXACT_NAME_TAKEN_CODE
+} from '../../../../../shared/new-workspace/worktree-create-collision'
 import { hasRuntimeRpcErrorCode } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-error-code'
 import { WORKTREE_CREATE_EXACT_NAME_RUNTIME_CAPABILITY } from '../../../../../shared/remote-runtime/protocol/worktree-runtime-capabilities'
 import type { FolderWorkspace } from '../../../../../shared/folder-workspaces/folder-workspace-types'
@@ -166,6 +169,7 @@ async function createWhileStillInFolder(
     // Local IPC wraps the message ("Error invoking remote method …"); RPC delivers it bare.
     if (
       hasRuntimeRpcErrorCode(error, WORKTREE_CREATE_EXACT_NAME_TAKEN_CODE) ||
+      hasRuntimeRpcErrorCode(error, WORKTREE_CREATE_ENGLISH_BRANCH_REQUIRED_CODE) ||
       readIpcErrorDetail(error) === SETUP_DECISION_REQUIRED
     ) {
       openComposer()

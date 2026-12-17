@@ -39,6 +39,7 @@ export type EphemeralVmApi = {
     projectId?: string
     workspaceId?: string
     branch?: string
+    branchWasGenerated?: boolean
     ref?: string
     provisionId?: string
   }) => Promise<

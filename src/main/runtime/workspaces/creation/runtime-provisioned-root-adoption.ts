@@ -14,12 +14,16 @@ import {
 import { gitExecFileAsync } from '../../../git/command-runner/git-exec-file'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import { assertWslMoveRepoWritable } from '../../../persistence/moving-wsl-projects/quiescence/wsl-move-scope-guard'
+import { isGeneratedWorktreeCreateName } from '../../../../shared/new-workspace/worktree-create-retry-policy'
 import { hostWorktreeTargetForRepo } from '../../../persistence/host-qualified-worktree-meta'
+import { retireGeneratedWorktreeName } from '../../../workspaces/removal/retirement/worktree-name-retirement'
 
 export type RuntimeProvisionedRootRequest = ProvisionedRootRequest & { expectedPath: string }
 
 export type RuntimeProvisionedRootPorts = {
-  store: ProvisionedRootMetaStore & Pick<RuntimeStore, 'getRepo' | 'setWorktreeMeta'>
+  store: ProvisionedRootMetaStore &
+    Pick<RuntimeStore, 'getRepo' | 'setWorktreeMeta' | 'addRetiredWorktreeName' | 'getSettings'> &
+    Partial<Parameters<typeof retireGeneratedWorktreeName>[0]>
   resolveRepo: (selector: string) => Promise<Repo>
   listWorktrees: (repoPath: string) => Promise<GitWorktreeInfo[]>
   isSparseCheckoutEnabled: (checkoutPath: string) => Promise<boolean>
@@ -55,14 +59,32 @@ export async function adoptRuntimeProvisionedRoot(
     request
   })
   const worktreeId = `${repo.id}::${gitWorktree.path}`
+  const adoptedBranchName = gitWorktree.branch.replace(/^refs\/heads\//, '')
   ports.store.setWorktreeMeta(
     hostWorktreeTargetForRepo(worktreeId, repo),
     buildProvisionedRootMeta(ports.store, repo, request, {
-      branchName: gitWorktree.branch.replace(/^refs\/heads\//, ''),
+      branchName: adoptedBranchName,
       now: Date.now(),
       source: 'runtime'
     })
   )
+  if (
+    request.nameWasGenerated === true &&
+    isGeneratedWorktreeCreateName(adoptedBranchName) &&
+    ports.store.addRetiredWorktreeName
+  ) {
+    const settings = ports.store.getSettings?.()
+    if (settings) {
+      await retireGeneratedWorktreeName(
+        ports.store as Parameters<typeof retireGeneratedWorktreeName>[0],
+        repo,
+        settings,
+        adoptedBranchName
+      ).catch(() => undefined)
+    } else {
+      ports.store.addRetiredWorktreeName(repo.id, adoptedBranchName)
+    }
+  }
   ports.invalidateScan(repo.id)
   ports.notifyChanged(repo.id)
   return { worktree: await ports.showWorktree(`id:${worktreeId}`) }

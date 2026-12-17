@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sanitizeBranchSlug } from './branch-name-from-work'
+import { buildBranchNamePrompt, sanitizeBranchSlug } from './branch-name-from-work'
 
 describe('sanitizeBranchSlug', () => {
   it('bounds the leaf to the word cap when no configured prefix is provided', () => {
@@ -30,5 +30,14 @@ describe('sanitizeBranchSlug', () => {
 
   it('does not strip a prefix that only partially matches the first word', () => {
     expect(sanitizeBranchSlug('feature-login-page-fix', 'feat')).toBe('feature-login-page-fix')
+  })
+})
+
+describe('buildBranchNamePrompt', () => {
+  it('instructs models to output English ASCII branch names even for Chinese prompts', () => {
+    const prompt = buildBranchNamePrompt({
+      firstPrompt: '修复工作区回收复用后文件夹名称不同步的问题'
+    })
+    expect(prompt).toContain('English ASCII')
   })
 })

@@ -105,6 +105,7 @@ export function buildBranchNamePrompt(context: BranchNameWorkContext, customProm
     prompt
       ? `Generate a git branch name that summarizes ${subject} described below.`
       : `Generate a short git branch name that summarizes ${subject} described below.`,
+    'Use lowercase English ASCII words only (a-z, 0-9, hyphens), even if the request or changes are in another language.',
     'Output ONLY the branch name on a single line, nothing else.',
     ''
   )
