@@ -17,14 +17,19 @@ if [[ -n "$fingerprint" || -n "$certificate" || -n "$certificate_password" ]]; t
   old_keychains=()
   while IFS= read -r line; do
     path="${line#*\"}"
-    old_keychains+=("${path%\"}")
+    path="${path%\"}"
+    if [[ -n "$path" && "$path" != "$line" ]]; then
+      old_keychains+=("$path")
+    fi
   done < <(security list-keychains -d user)
   cleanup() {
-    security list-keychains -d user -s "${old_keychains[@]}" || true
+    security list-keychains -d user -s ${old_keychains[@]+"${old_keychains[@]}"} || true
     security delete-keychain "$keychain" || true
     rm -rf "$work"
   }
   trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   keychain_password=$(openssl rand -hex 32)
   printf '%s' "$certificate" | base64 -D > "$work/signing.p12"
   security create-keychain -p "$keychain_password" "$keychain"
@@ -34,7 +39,7 @@ if [[ -n "$fingerprint" || -n "$certificate" || -n "$certificate_password" ]]; t
   rm "$work/signing.p12"
   unset certificate certificate_password
   security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
-  security list-keychains -d user -s "$keychain" "${old_keychains[@]}"
+  security list-keychains -d user -s "$keychain" ${old_keychains[@]+"${old_keychains[@]}"}
   security find-identity -v -p codesigning "$keychain" | awk -v expected="$fingerprint" '
     $2 == expected { found = 1 }
     END { if (!found) exit 1 }
@@ -46,7 +51,7 @@ else
 fi
 
 marker=dist/orca-macos-arm64-update.json
-rm -f "$marker"
+rm -rf dist/mac-arm64 dist/orca-macos-arm64.dmg "$marker"
 pnpm exec electron-builder --config config/electron-builder.orca-distribution.config.cjs \
   --mac dmg --arm64 --publish never
 test -s dist/orca-macos-arm64.dmg

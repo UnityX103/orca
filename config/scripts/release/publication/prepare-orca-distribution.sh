@@ -14,6 +14,13 @@ if [[ -n "$EXPECTED_COMMIT" && "$EXPECTED_COMMIT" != "$private_sha" ]]; then
   echo '::error::自用版分支已前进，指定的构建起点已过期。'
   exit 1
 fi
+case "$MAC_RUNNER" in
+  sorca-mac-arm64|macos-15|macos-26|xcode-27) ;;
+  *)
+    echo "::error::不支持的 Mac 运行器：$MAC_RUNNER"
+    exit 1
+    ;;
+esac
 
 mac_signing=false
 if [[ "$PUBLISH_AFTER_BUILD" == true && "${SORCA_MAC_SIGNING_CONFIGURED:-}" == true ]]; then
