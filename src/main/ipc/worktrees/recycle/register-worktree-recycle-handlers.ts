@@ -4,8 +4,14 @@ import type {
   WorktreePoolCleanup,
   WorktreePoolSelection,
   WorktreeRecycleRequest,
+  WorktreeRecycleResult,
   WorktreeRecycleSettings
 } from '../../../../shared/worktree/recycle/worktree-recycle-types'
+import {
+  WorktreeRecycleHostOccupancyError,
+  type WorktreeRecycleHostOccupancyReply
+} from '../../../../shared/worktree/recycle/worktree-recycle-occupancy'
+import { WorktreeRecycle } from '../../../../shared/rpc-contract/workspaces/worktree-recycle-params'
 import { notifyWorktreesChanged } from '../worktree-remote'
 import { splitWorktreeId } from '../../../../shared/worktree/id'
 
@@ -41,14 +47,32 @@ export function registerWorktreeRecycleHandlers(
     (_event, repoId: string, selection: WorktreePoolSelection) =>
       runtime.reconcileWorktreeRecyclePool(repoId, selection)
   )
-  ipc.handle('worktrees:recycle', async (_event, args: WorktreeRecycleRequest) => {
-    const result = await runtime.recycleManagedWorktree(args)
-    const target = splitWorktreeId(result.worktreeId)
-    if (target) {
-      notifyWorktreesChanged(mainWindow, target.repoId)
+  ipc.handle(
+    'worktrees:recycle',
+    async (
+      _event,
+      args: WorktreeRecycleRequest
+    ): Promise<WorktreeRecycleResult | WorktreeRecycleHostOccupancyReply> => {
+      const parsed = WorktreeRecycle.safeParse(args)
+      if (!parsed.success) {
+        throw new Error(parsed.error.issues[0]?.message || 'Invalid workspace recycle request.')
+      }
+      try {
+        const result = await runtime.recycleManagedWorktree(parsed.data)
+        const target = splitWorktreeId(result.worktreeId)
+        if (target) {
+          notifyWorktreesChanged(mainWindow, target.repoId)
+        }
+        return result
+      } catch (error) {
+        // Electron strips custom Error fields over IPC, so return occupancy refusal as data.
+        if (error instanceof WorktreeRecycleHostOccupancyError) {
+          return { occupancyRefused: error.data, message: error.message }
+        }
+        throw error
+      }
     }
-    return result
-  })
+  )
   ipc.handle('worktrees:evictRecyclePool', (_event, args: WorktreePoolCleanup) =>
     runtime.evictWorktreeRecyclePool(args)
   )

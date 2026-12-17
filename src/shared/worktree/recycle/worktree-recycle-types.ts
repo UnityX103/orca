@@ -1,3 +1,17 @@
+import type {
+  WorktreeRecycleHostOccupancy,
+  WorktreeRecycleHostOccupancyReply,
+  WorktreeRecycleOccupyingProcess,
+  WorktreeRecycleTerminateOccupancyApproval
+} from './worktree-recycle-occupancy'
+
+export type {
+  WorktreeRecycleHostOccupancy,
+  WorktreeRecycleHostOccupancyReply,
+  WorktreeRecycleOccupyingProcess,
+  WorktreeRecycleTerminateOccupancyApproval
+}
+
 export type WorktreeRecyclePaths = { keep: string[]; clean: string[] }
 
 export type WorktreeRecycleSettings = {
@@ -85,6 +99,7 @@ export type WorktreeRecycleRequest = {
   expectedInstanceId: string
   approvedRuleHash?: string
   expectedRuleHash: string
+  terminateOccupancyApproval?: WorktreeRecycleTerminateOccupancyApproval
 }
 
 export type WorktreeRecycleResult = {

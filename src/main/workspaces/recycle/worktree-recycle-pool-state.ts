@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import type { Repo } from '../../../shared/repository/repo-types'
 import {
   WORKTREE_RECYCLE_LOCK_PREFIX,
@@ -19,6 +20,8 @@ import {
   type RecycleEntry
 } from './worktree-recycle-journal'
 import {
+  appendWorktreeRecycleLog,
+  buildParkRecycleLogRecord,
   measureParkedWorkspaceLogicalBytes,
   type LogicalByteMeasurement,
   type RecycleMetricsBudget,
@@ -247,4 +250,44 @@ export async function recycleAuditScope(repo: Repo, physicalPath: string) {
     worktreePath: physicalPath,
     managedLinks: await getWorktreeSharedLinkPathsAsync(repo)
   }
+}
+
+export function recordParkedRecycleLog(args: {
+  repoId: string
+  fromPath: string
+  toPath: string
+  renamed: boolean
+  oldBranch: string
+  oldCommit: string
+  baseCommit: string
+  generation: number
+  cleanedCount: number
+  keptCount: number
+  parkStats: Awaited<ReturnType<typeof persistOptionalParkedRecycleMetrics>>
+  startedAt: number
+  logFilePath?: string
+}): void {
+  appendWorktreeRecycleLog(
+    buildParkRecycleLogRecord({
+      repoId: args.repoId,
+      fromPath: args.fromPath,
+      toPath: args.toPath,
+      renamed: args.renamed,
+      slotName: basename(args.toPath),
+      oldBranch: args.oldBranch,
+      oldCommit: args.oldCommit,
+      baseCommit: args.baseCommit,
+      generation: args.generation,
+      cleanedCount: args.cleanedCount,
+      keptCount: args.keptCount,
+      cleanedBytes: args.parkStats.cleanedBytes,
+      keptBytes: args.parkStats.keptBytes,
+      trackedBytes: args.parkStats.trackedBytes,
+      parkedTotalBytes: args.parkStats.parkedTotalBytes,
+      metricsComplete: args.parkStats.metricsComplete,
+      metricsReason: args.parkStats.metricsReason,
+      durationMs: Math.max(0, Date.now() - args.startedAt)
+    }),
+    { logFilePath: args.logFilePath }
+  )
 }

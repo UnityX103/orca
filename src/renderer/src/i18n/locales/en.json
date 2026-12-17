@@ -26422,7 +26422,18 @@
           "estimateSize": "Estimated directory size · {{size}}",
           "estimateUnavailable": "Directory size estimate unavailable.",
           "deleteAction": "Delete directories",
-          "recheck": "Recheck"
+          "recheck": "Recheck",
+          "occupancyTitle": "Processes are using this workspace",
+          "occupancyConfirmNamedDescription": "The following host processes still have open files or working directories in \"{{name}}\". Close them to continue recycling?",
+          "occupancyConfirmDescription": "The following host processes still have open files or working directories in this workspace. Close them to continue recycling?",
+          "occupancyManualWithListDescription": "These host processes may still be using this workspace and cannot be closed automatically. Close them manually, then retry recycling.",
+          "occupancyManualDescription": "A host process still holds this workspace directory. Close any applications using it, then retry recycling.",
+          "occupancyProcessListLabel": "Occupying host processes",
+          "occupancyUnsavedWarning": "Closing these processes may discard unsaved work inside them.",
+          "occupancyRetry": "Retry",
+          "occupancyRetrying": "Retrying…",
+          "occupancyCloseAndRecycle": "Close processes & recycle",
+          "occupancyClosing": "Closing processes…"
         }
       },
       "bitbucket": {

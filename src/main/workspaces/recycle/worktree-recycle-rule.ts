@@ -68,6 +68,20 @@ export async function resolveRecycleRule(
   return script ? { source: 'yaml', script, hash: hashOrcaHookTrustContent(script) } : null
 }
 
+export function assertRecycleRuleApproved(
+  repo: Repo,
+  rule: WorktreeRecycleRuleSource,
+  approvedRuleHash?: string
+): void {
+  if (
+    rule.source === 'yaml' &&
+    (rule.hash !== repo.worktreeRecycleApprovedRuleHash ||
+      (approvedRuleHash !== undefined && rule.hash !== approvedRuleHash))
+  ) {
+    throw new Error('The current shared recycle script requires its own content approval.')
+  }
+}
+
 export async function runRecycleRule(args: {
   repo: Repo
   worktreePath: string
@@ -88,13 +102,7 @@ export async function runRecycleRule(args: {
   if (rule.source === 'paths') {
     return { ...foldManifest(rule.paths), declared: true }
   }
-  if (
-    rule.source === 'yaml' &&
-    (rule.hash !== args.repo.worktreeRecycleApprovedRuleHash ||
-      (args.approvedRuleHash !== undefined && rule.hash !== args.approvedRuleHash))
-  ) {
-    throw new Error('The current shared recycle script requires its own content approval.')
-  }
+  assertRecycleRuleApproved(args.repo, rule, args.approvedRuleHash)
 
   const windows = process.platform === 'win32'
   const posix = !windows || scriptDeclaresPosixShell(rule.script)

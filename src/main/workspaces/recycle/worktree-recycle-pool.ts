@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
-import { basename } from 'node:path'
 import type { Repo } from '../../../shared/repository/repo-types'
 import {
   worktreeRecycleSettings,
@@ -18,9 +17,14 @@ import {
   resolveRecycleCommit,
   verifyExistingRecycleCheckoutAge,
   verifyRecycleCheckout,
+  type RecycleCheckout,
   type RecycleScope
 } from './worktree-recycle-git'
-import { buildRecyclePlan, applyRecyclePlan } from './worktree-recycle-manifest'
+import {
+  assertRecyclePlanUnchanged,
+  buildRecyclePlan,
+  applyRecyclePlan
+} from './worktree-recycle-manifest'
 import {
   getRecycleEntry,
   getRecycleEntryById,
@@ -29,14 +33,13 @@ import {
   type RecycleEntry
 } from './worktree-recycle-journal'
 import {
-  appendWorktreeRecycleLog,
-  buildParkRecycleLogRecord,
   createRecycleMetricsBudget,
   measureRelativePathsLogicalBytes
 } from './worktree-recycle-metrics'
 import {
   persistOptionalParkedRecycleMetrics,
   quarantineRecycleEntry,
+  recordParkedRecycleLog,
   recycleAuditScope,
   recycleLockReason,
   recyclePoolStatus,
@@ -57,7 +60,7 @@ export {
   verifyIdleRecycleEntry
 } from './worktree-recycle-pool-state'
 
-export function parkWorkspaceForRecycle(args: {
+type ParkWorkspaceForRecycleArgs = {
   directory: string
   scope: RecycleScope
   repo: Repo
@@ -74,9 +77,21 @@ export function parkWorkspaceForRecycle(args: {
   hasActiveMetaAtPath?: (path: string, aliasPath?: string) => boolean | Promise<boolean>
   metricsBudgetOptions?: { timeoutMs?: number; maxEntries?: number }
   logFilePath?: string
+  authorizeBase?: () => Promise<void>
+  assertMountBoundary?: (checkout: RecycleCheckout) => Promise<void>
+  authorizeOccupancy?: (
+    checkout: RecycleCheckout,
+    options?: { mintApproval: boolean }
+  ) => Promise<void>
+  terminateApprovedOccupancy?: (checkout: RecycleCheckout) => Promise<void>
+  onEnterJournal?: () => void
   quiesce: () => Promise<{ finish: (retired: boolean) => Promise<void> }>
   retire: () => Promise<void>
-}): Promise<{ clean: string[]; pool: WorktreePoolStatus }> {
+}
+
+export function parkWorkspaceForRecycle(
+  args: ParkWorkspaceForRecycleArgs
+): Promise<{ clean: string[]; pool: WorktreePoolStatus }> {
   return withRecycleJournal(args.directory, async () => {
     const startedAt = Date.now()
     const { directory, scope, repo } = args
@@ -111,6 +126,19 @@ export function parkWorkspaceForRecycle(args: {
     ) {
       throw new Error('The recycle journal already binds this directory to a different workspace.')
     }
+    const authorizePreOccupancy = args.authorizeBase ?? args.authorize
+    const verifyPreOccupancy = async () => {
+      await authorizePreOccupancy()
+      await verifyRecycleCheckout(scope, checkout)
+      await args.assertMountBoundary?.(checkout)
+      return readRecycleGitPaths(checkout, baseCommit)
+    }
+    let initialGitPaths = await verifyPreOccupancy()
+    if (args.terminateApprovedOccupancy) {
+      await args.terminateApprovedOccupancy(checkout)
+      initialGitPaths = await verifyPreOccupancy()
+    }
+    await args.authorizeOccupancy?.(checkout, { mintApproval: true })
     let entry: RecycleEntry = {
       hostId: 'local',
       scope,
@@ -128,6 +156,7 @@ export function parkWorkspaceForRecycle(args: {
       entry = { ...entry, phase }
       await writeRecycleEntry(directory, entry)
     }
+    args.onEnterJournal?.()
     await mkdir(directory, { recursive: true, mode: 0o700 })
     await save('checking')
     const reason = recycleLockReason(entry)
@@ -140,8 +169,6 @@ export function parkWorkspaceForRecycle(args: {
     let gate: Awaited<ReturnType<typeof args.quiesce>> | undefined
     let retired = false
     try {
-      await args.authorize()
-      const initialGitPaths = await readRecycleGitPaths(checkout, baseCommit)
       const manifest = await runRecycleRule({
         repo,
         worktreePath: checkout.path,
@@ -161,7 +188,7 @@ export function parkWorkspaceForRecycle(args: {
         )
       const before = await inspect(initialGitPaths)
       gate = await args.quiesce()
-      await args.authorize()
+      await authorizePreOccupancy()
       await verifyRecycleCheckout(scope, checkout)
       const current = (await readWorktreeList(scope.repoPath)).find((row) =>
         areWorktreePathsEqual(row.path, checkout.path)
@@ -169,6 +196,8 @@ export function parkWorkspaceForRecycle(args: {
       if (current?.head !== git.head || current.branch !== git.branch || current.locked) {
         throw new Error('The task branch changed while preparing to recycle.')
       }
+      // Post-quiesce occupancy check is detection-only and runs only after checkout/branch verification.
+      await args.authorizeOccupancy?.(checkout, { mintApproval: false })
       await save('parking')
       await acquireRecycleLock(checkout, reason)
       bumpWorktreeScanGeneration(repo.path)
@@ -187,24 +216,11 @@ export function parkWorkspaceForRecycle(args: {
       )
       await verifyIdleRecycleEntry(entry)
       const clean = await inspect()
-      const fingerprint = (items: typeof before.keep) =>
-        items
-          .map((item) => `${item.path}:${item.identity}`)
-          .sort()
-          .join('\n')
-      if (
-        fingerprint(before.keep) !== fingerprint(clean.keep) ||
-        fingerprint(before.clean) !== fingerprint(clean.clean)
-      ) {
-        throw new Error('Local recycle targets changed during checkout.')
-      }
+      assertRecyclePlanUnchanged(before, clean)
       const metricsBudget = createRecycleMetricsBudget(args.metricsBudgetOptions)
-      const cleanPathsToMeasure = clean.clean
-        .filter((item) => !item.linked)
-        .map((item) => item.path)
       const cleanedMeasure = await measureRelativePathsLogicalBytes(
         checkout.physicalPath,
-        cleanPathsToMeasure,
+        clean.clean.filter((item) => !item.linked).map((item) => item.path),
         metricsBudget
       )
       // Re-verify detached HEAD, directory identity, lock and live occupancy after potentially slow sizing.
@@ -220,13 +236,16 @@ export function parkWorkspaceForRecycle(args: {
       await args.retire()
       retired = true
       await verifyIdleRecycleEntry(entry)
+      const slotGuards = {
+        assertUnused: args.assertUnused,
+        isReservedPath: args.isReservedPath,
+        hasActiveMetaAtPath: args.hasActiveMetaAtPath
+      }
       const slotMove = await moveRecycleCheckoutToStandardSlotLocked({
         directory,
         entry,
         guards: {
-          assertUnused: args.assertUnused,
-          isReservedPath: args.isReservedPath,
-          hasActiveMetaAtPath: args.hasActiveMetaAtPath,
+          ...slotGuards,
           onEntryPersisted: (persisted) => {
             entry = persisted
           }
@@ -250,36 +269,24 @@ export function parkWorkspaceForRecycle(args: {
         directory,
         scope,
         excludeId: entry.id,
-        guardsForEntry: () => ({
-          assertUnused: args.assertUnused,
-          isReservedPath: args.isReservedPath,
-          hasActiveMetaAtPath: args.hasActiveMetaAtPath
-        })
+        guardsForEntry: () => slotGuards
       })
       const paths = clean.clean.map((path) => path.path)
-      appendWorktreeRecycleLog(
-        buildParkRecycleLogRecord({
-          repoId: scope.repoId,
-          fromPath: checkout.path,
-          toPath: finalCheckout.path,
-          renamed: slotMove.moved,
-          slotName: basename(finalCheckout.path),
-          oldBranch: git.branch,
-          oldCommit: git.head,
-          baseCommit,
-          generation: entry.generation,
-          cleanedCount: paths.length,
-          keptCount: clean.keep.length,
-          cleanedBytes: parkStats.cleanedBytes,
-          keptBytes: parkStats.keptBytes,
-          trackedBytes: parkStats.trackedBytes,
-          parkedTotalBytes: parkStats.parkedTotalBytes,
-          metricsComplete: parkStats.metricsComplete,
-          metricsReason: parkStats.metricsReason,
-          durationMs: Math.max(0, Date.now() - startedAt)
-        }),
-        { logFilePath: args.logFilePath }
-      )
+      recordParkedRecycleLog({
+        repoId: scope.repoId,
+        fromPath: checkout.path,
+        toPath: finalCheckout.path,
+        renamed: slotMove.moved,
+        oldBranch: git.branch,
+        oldCommit: git.head,
+        baseCommit,
+        generation: entry.generation,
+        cleanedCount: paths.length,
+        keptCount: clean.keep.length,
+        parkStats,
+        startedAt,
+        logFilePath: args.logFilePath
+      })
       return { clean: paths, pool: recyclePoolStatus(directory, repo) }
     } catch (error) {
       if (entry.phase === 'checking') {

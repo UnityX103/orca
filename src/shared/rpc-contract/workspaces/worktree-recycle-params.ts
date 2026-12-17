@@ -1,7 +1,26 @@
 import * as z from 'zod'
 import { WORKTREE_RECYCLE_ESTIMATE_LIMIT } from '../../worktree/recycle/worktree-recycle-types'
+import {
+  WORKTREE_RECYCLE_APPROVAL_TOKEN_PATTERN,
+  WORKTREE_RECYCLE_MAX_OCCUPYING_PROCESSES
+} from '../../worktree/recycle/worktree-recycle-occupancy'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { OptionalExecutionHostId } from './worktree-query-params'
+
+const worktreeRecycleOccupyingProcessTarget = () =>
+  z.object({
+    pid: z.number().int().positive(),
+    name: z.string().min(1).max(256)
+  })
+
+const worktreeRecycleTerminateOccupancyApproval = () =>
+  z.object({
+    token: z.string().regex(WORKTREE_RECYCLE_APPROVAL_TOKEN_PATTERN),
+    processes: z
+      .array(worktreeRecycleOccupyingProcessTarget())
+      .min(1)
+      .max(WORKTREE_RECYCLE_MAX_OCCUPYING_PROCESSES)
+  })
 
 export const WorktreeRecycle = lazyZodSchema(() =>
   z.object({
@@ -12,7 +31,8 @@ export const WorktreeRecycle = lazyZodSchema(() =>
       .string()
       .regex(/^[0-9a-f]{64}$/)
       .optional(),
-    expectedRuleHash: z.string().regex(/^[0-9a-f]{64}$/)
+    expectedRuleHash: z.string().regex(/^[0-9a-f]{64}$/),
+    terminateOccupancyApproval: worktreeRecycleTerminateOccupancyApproval().optional()
   })
 )
 

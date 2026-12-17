@@ -279,3 +279,17 @@ export async function applyRecyclePlan(
     await removeHostEmptyDirectory(join(root, item.path))
   }
 }
+
+export function assertRecyclePlanUnchanged(before: RecyclePlan, after: RecyclePlan): void {
+  const fingerprint = (items: RecyclePlan['keep']) =>
+    items
+      .map((item) => `${item.path}:${item.identity}`)
+      .sort()
+      .join('\n')
+  if (
+    fingerprint(before.keep) !== fingerprint(after.keep) ||
+    fingerprint(before.clean) !== fingerprint(after.clean)
+  ) {
+    throw new Error('Local recycle targets changed during checkout.')
+  }
+}

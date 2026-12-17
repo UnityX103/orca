@@ -25264,7 +25264,18 @@
           "save": "保存设置",
           "script": "本地回收脚本",
           "scriptDetail": "向标准输出写入包含 keep 和 clean 路径清单的 JSON 对象。留空时读取 orca.yaml 的 scripts.recycle。",
-          "title": "工作区回收"
+          "title": "工作区回收",
+          "occupancyCloseAndRecycle": "关闭进程并回收",
+          "occupancyClosing": "正在关闭进程…",
+          "occupancyConfirmDescription": "以下宿主机进程仍在该工作区中持有打开的文件或工作目录。是否关闭这些进程并继续回收？",
+          "occupancyConfirmNamedDescription": "以下宿主机进程仍在「{{name}}」中持有打开的文件或工作目录。是否关闭这些进程并继续回收？",
+          "occupancyManualDescription": "仍有宿主机进程占用此工作区目录。请手动关闭相关应用后再重试回收。",
+          "occupancyManualWithListDescription": "以下宿主机进程可能仍在占用此工作区，无法自动关闭。请手动关闭后再重试回收。",
+          "occupancyProcessListLabel": "占用中的宿主机进程",
+          "occupancyRetry": "仅重试",
+          "occupancyRetrying": "正在重试…",
+          "occupancyTitle": "有进程正在占用此工作区",
+          "occupancyUnsavedWarning": "关闭这些进程可能会导致其中未保存的内容丢失。"
         }
       },
       "bitbucket": {

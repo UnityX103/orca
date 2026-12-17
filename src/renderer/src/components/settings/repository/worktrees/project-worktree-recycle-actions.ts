@@ -10,11 +10,26 @@ import {
   type ExecutionHostId
 } from '../../../../../../shared/execution-host/execution-host'
 import { hostWorktreeTarget } from '../../../../../../shared/worktree/host-qualified-identity'
+import {
+  WorktreeRecycleHostOccupancyError,
+  type WorktreeRecycleTerminateOccupancyApproval
+} from '../../../../../../shared/worktree/recycle/worktree-recycle-occupancy'
 import type {
   WorktreePoolSelection,
+  WorktreeRecycleResult,
   WorktreeRecycleRuleSource,
   WorktreeRecycleSettings
 } from '../../../../../../shared/worktree/recycle/worktree-recycle-types'
+import {
+  enqueueRecycleOccupancyPrompt,
+  hasPendingRecycleOccupancyPrompt,
+  recycleOccupancyDedupeKey
+} from './worktree-recycle-occupancy-dialog-store'
+import {
+  cancelOccupiedWorkspaceRecyclePrompt,
+  invokeRecycleWorktreeCall,
+  runOccupiedWorkspaceRecycleRetry
+} from './worktree-recycle-occupancy-retry'
 
 const recyclingWorktreeIds = new Set<string>()
 const recyclingListeners = new Set<() => void>()
@@ -23,6 +38,20 @@ function emitRecyclingChange(): void {
   for (const listener of recyclingListeners) {
     listener()
   }
+}
+
+function acquireWorktreeRecycleLock(worktreeId: string): boolean {
+  if (recyclingWorktreeIds.has(worktreeId)) {
+    return false
+  }
+  recyclingWorktreeIds.add(worktreeId)
+  emitRecyclingChange()
+  return true
+}
+
+function releaseWorktreeRecycleLock(worktreeId: string): void {
+  recyclingWorktreeIds.delete(worktreeId)
+  emitRecyclingChange()
 }
 
 export function isWorktreeRecycling(worktreeId: string): boolean {
@@ -66,6 +95,27 @@ export function purgeRecycledWorkspaceState(
   }
 }
 
+export function invokeRecycleWorktree(args: {
+  repoId: string
+  hostId: ExecutionHostId
+  environmentId?: string
+  target: { worktreeId: string; expectedInstanceId: string }
+  approvedRuleHash?: string
+  expectedRuleHash: string
+  terminateOccupancyApproval?: WorktreeRecycleTerminateOccupancyApproval
+}): Promise<WorktreeRecycleResult> {
+  const actions = projectWorktreeRecycleActions(args.repoId, args.environmentId)
+  return invokeRecycleWorktreeCall({
+    recycle: actions.recycle,
+    hostId: args.hostId,
+    target: args.target,
+    approvedRuleHash: args.approvedRuleHash,
+    expectedRuleHash: args.expectedRuleHash,
+    terminateOccupancyApproval: args.terminateOccupancyApproval,
+    purgeState: purgeRecycledWorkspaceState
+  })
+}
+
 export async function recycleWorkspaceWithAutoSleep(args: {
   repoId: string
   hostId: ExecutionHostId
@@ -75,7 +125,7 @@ export async function recycleWorkspaceWithAutoSleep(args: {
 }): Promise<void> {
   const { repoId, hostId, environmentId, target, rule } = args
   const actions = projectWorktreeRecycleActions(repoId, environmentId)
-  // Auto-sleep stops active terminals and native chat sessions so users don't have to sleep manually first.
+  // Auto-sleep stops active terminals and native chat sessions only on the initial recycle attempt.
   const sleepOutcome = await sleepWorktreesReportingFailures([target.worktreeId], {
     markChatsAsleep: true
   })
@@ -88,8 +138,31 @@ export async function recycleWorkspaceWithAutoSleep(args: {
   if (approvedRuleHash) {
     await actions.approveRule(approvedRuleHash)
   }
-  await actions.recycle({ ...target, approvedRuleHash, expectedRuleHash: rule.hash })
-  purgeRecycledWorkspaceState(hostId, target)
+  await invokeRecycleWorktree({
+    repoId,
+    hostId,
+    environmentId,
+    target,
+    approvedRuleHash,
+    expectedRuleHash: rule.hash
+  })
+}
+
+export function retryOccupiedWorkspaceRecycle(
+  dedupeKey: string,
+  mode: 'terminate' | 'retry'
+): Promise<void> {
+  return runOccupiedWorkspaceRecycleRetry({
+    dedupeKey,
+    mode,
+    acquireLock: acquireWorktreeRecycleLock,
+    releaseLock: releaseWorktreeRecycleLock,
+    invokeRecycle: invokeRecycleWorktree
+  })
+}
+
+export function cancelOccupiedWorkspaceRecycle(dedupeKey: string): void {
+  cancelOccupiedWorkspaceRecyclePrompt(dedupeKey)
 }
 
 /** Run recycling in the background with toast progress so dialogs never block the UI. */
@@ -102,12 +175,22 @@ export function startBackgroundWorkspaceRecycle(args: {
   workspaceLabel?: string
   onSettled?: () => void
 }): void {
-  const { target, workspaceLabel, onSettled } = args
-  if (recyclingWorktreeIds.has(target.worktreeId)) {
+  const { repoId, hostId, environmentId, target, rule, workspaceLabel, onSettled } = args
+  const dedupeKey = recycleOccupancyDedupeKey(hostId, target.worktreeId, target.expectedInstanceId)
+  if (
+    hasPendingRecycleOccupancyPrompt(dedupeKey) ||
+    !acquireWorktreeRecycleLock(target.worktreeId)
+  ) {
     return
   }
-  recyclingWorktreeIds.add(target.worktreeId)
-  emitRecyclingChange()
+  let settled = false
+  const settleOnce = () => {
+    if (settled) {
+      return
+    }
+    settled = true
+    onSettled?.()
+  }
   const toastId = `worktree-recycle:${target.worktreeId}`
   toast.loading(
     workspaceLabel
@@ -122,6 +205,7 @@ export function startBackgroundWorkspaceRecycle(args: {
         ),
     { id: toastId }
   )
+  let deferredToDialog = false
   void recycleWorkspaceWithAutoSleep(args)
     .then(() => {
       toast.success(
@@ -133,6 +217,22 @@ export function startBackgroundWorkspaceRecycle(args: {
       )
     })
     .catch((failure: unknown) => {
+      if (failure instanceof WorktreeRecycleHostOccupancyError) {
+        deferredToDialog = true
+        toast.dismiss(toastId)
+        enqueueRecycleOccupancyPrompt({
+          repoId,
+          hostId,
+          environmentId,
+          target,
+          approvedRuleHash: rule.source === 'yaml' ? rule.hash : undefined,
+          expectedRuleHash: rule.hash,
+          workspaceLabel,
+          occupancy: failure.data,
+          settleOnce
+        })
+        return
+      }
       toast.error(
         translate(
           'components.settings.repository.recycle.recycleFailedToast',
@@ -145,9 +245,10 @@ export function startBackgroundWorkspaceRecycle(args: {
       )
     })
     .finally(() => {
-      recyclingWorktreeIds.delete(target.worktreeId)
-      emitRecyclingChange()
-      onSettled?.()
+      releaseWorktreeRecycleLock(target.worktreeId)
+      if (!deferredToDialog) {
+        settleOnce()
+      }
     })
 }
 

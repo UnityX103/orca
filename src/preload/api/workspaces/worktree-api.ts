@@ -2,6 +2,7 @@ import type { DiffCommentBaseMutation } from '../../../shared/file-review/diff-c
 import type {
   WorktreePoolView,
   WorktreeRecycleAvailability,
+  WorktreeRecycleHostOccupancyReply,
   WorktreeRecycleHostStatus,
   WorktreePoolCleanup,
   WorktreePoolCleanupResult,
@@ -114,7 +115,9 @@ export type WorktreeApi = {
     repoId: string,
     selection: WorktreePoolSelection
   ) => Promise<WorktreePoolView>
-  recycle: (args: WorktreeRecycleRequest) => Promise<WorktreeRecycleResult>
+  recycle: (
+    args: WorktreeRecycleRequest
+  ) => Promise<WorktreeRecycleResult | WorktreeRecycleHostOccupancyReply>
   evictRecyclePool: (args: WorktreePoolCleanup) => Promise<WorktreePoolCleanupResult>
   resolvePrBase: (args: {
     repoId: string

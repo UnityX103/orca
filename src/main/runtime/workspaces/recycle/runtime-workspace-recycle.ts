@@ -1,5 +1,5 @@
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
-import { splitWorktreeId, worktreeIdsEqual } from '../../../../shared/worktree/id'
+import { splitWorktreeId } from '../../../../shared/worktree/id'
 import type {
   WorktreeRecycleRequest,
   WorktreeRecycleResult,
@@ -20,8 +20,6 @@ import { readDefaultBaseRefWithLocalGit } from '../../../git/refs/resolution/rep
 import { readWorktreeMetaForHost } from '../../../persistence/host-qualified-worktree-meta'
 import { worktreeHostIdentity } from '../../../persistence/worktree-meta-host-identity'
 import { withProjectWorktreeCreate } from '../../../workspaces/creation/worktree-create-in-flight'
-import { assertNoPendingWorktreeRemovalConflict } from '../../../workspaces/removal/worktree-removal-table'
-import { listStructuredSessionsForWorktree } from '../removal/structured-session-worktree-teardown'
 import {
   assertRecycleInstance,
   hasLocalWorktreeMetaAtPathAsync,
@@ -39,11 +37,15 @@ import {
 } from './runtime-recycle-configuration'
 import { assertNoRecycleScopedWorkspaceAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
 import {
-  assertHostRecyclePathUnused,
-  assertHostRecyclePathUnusedWithGrace
+  assertHostRecycleMountBoundary,
+  assertHostRecyclePathUnused
 } from '../../../workspaces/recycle/worktree-recycle-occupancy'
 import { parkWorkspaceForRecycle } from '../../../workspaces/recycle/worktree-recycle-pool'
 import { resolveRecycleRule } from '../../../workspaces/recycle/worktree-recycle-rule'
+import {
+  authorizeManagedWorktreeRecycleBase,
+  createManagedWorktreeRecycleOccupancyGuards
+} from './runtime-recycle-authorization'
 import {
   reconcilePendingRecycleEntry,
   recoverRecycleTransactions
@@ -101,7 +103,10 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     return runWorkspaceLifecycleCommand(this.workspaceLifecycle, key, {
       kind: 'delete',
       delete: {
-        key: `recycle:${args.expectedInstanceId}:${args.approvedRuleHash ?? ''}:${args.expectedRuleHash ?? ''}`,
+        // Termination-approved retries carry a one-time token and must never coalesce with another call.
+        key: args.terminateOccupancyApproval
+          ? null
+          : `recycle:${args.expectedInstanceId}:${args.approvedRuleHash ?? ''}:${args.expectedRuleHash ?? ''}`,
         force: false,
         label: args.worktreeId
       },
@@ -133,63 +138,24 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
     )
     const initialMeta = readWorktreeMetaForHost(store, target.id, LOCAL_EXECUTION_HOST_ID)
     const identity = worktreeHostIdentity(store, target.id, LOCAL_EXECUTION_HOST_ID)
-    const authorize = async () => {
-      assertNoRecycleScopedWorkspaceAction(target.id, target.path)
-      const currentProject = recycleProject(this.requireStore(), repoId)
-      if (
-        !currentProject.available ||
-        currentProject.repo.path !== repo.path ||
-        currentProject.directory !== directory ||
-        JSON.stringify(currentProject.repo.worktreeRecycle) !==
-          JSON.stringify(repo.worktreeRecycle) ||
-        currentProject.repo.worktreeRecycleApprovedRuleHash !== repo.worktreeRecycleApprovedRuleHash
-      ) {
-        throw new Error('Recycle settings changed. Retry with the current settings.')
-      }
-      const rule = await resolveRecycleRule(currentProject.repo)
-      if (rule?.hash !== args.expectedRuleHash) {
-        throw new Error('The recycle rule changed. Review it again.')
-      }
-      const meta = readWorktreeMetaForHost(store, target.id, LOCAL_EXECUTION_HOST_ID)
-      if (
-        meta?.instanceId !== args.expectedInstanceId ||
-        !meta.orcaCreatedAt ||
-        !meta.orcaCreationSource ||
-        meta.archivedCheckout ||
-        meta.isArchived ||
-        meta.taskFolderRoot ||
-        meta.sparseDirectories?.length
-      ) {
-        throw new Error('Only an active, Orca-created full checkout can be recycled.')
-      }
-      if (
-        store
-          .listAutomations?.()
-          .some(
-            (automation) =>
-              automation.enabled &&
-              automation.workspaceMode === 'existing' &&
-              automation.workspaceId &&
-              worktreeIdsEqual(automation.workspaceId, target.id)
+    const authorizeBase = () =>
+      authorizeManagedWorktreeRecycleBase({
+        getStore: () => this.requireStore(),
+        repoId,
+        repo,
+        directory,
+        target,
+        request: args,
+        hasLiveTerminals: async () =>
+          Boolean(
+            (await this.listTerminals(`id:${target.id}`, 1, { requireFreshPtyLiveness: true }))
+              .totalCount
           )
-      ) {
-        throw new Error('An enabled automation still uses this workspace.')
-      }
-      assertNoPendingWorktreeRemovalConflict(repo.path, { worktreePath: target.path })
-      const terminals = await this.listTerminals(`id:${target.id}`, 1, {
-        requireFreshPtyLiveness: true
       })
-      if (
-        terminals.totalCount ||
-        listStructuredSessionsForWorktree(target.id, {}).live.length > 0
-      ) {
-        throw new Error('Sleep this workspace before recycling. It still has running sessions.')
-      }
-      await assertHostRecyclePathUnusedWithGrace(target.path)
-      assertNoRecycleScopedWorkspaceAction(target.id, target.path)
-    }
+    const { authorizeOccupancy, terminateApprovedOccupancy } =
+      createManagedWorktreeRecycleOccupancyGuards({ target, request: args })
     return withProjectWorktreeCreate(repo, async () => {
-      await authorize()
+      await authorizeBase()
       const root = await computeWorkspaceRootAsync(
         repo.path,
         getWorktreePathSettings(repo, store.getSettings(), getWorktreeMirrorDistro(store, repo))
@@ -200,6 +166,7 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
       if (!baseRef) {
         throw new Error('Set a project base ref before recycling workspaces.')
       }
+      let enteredJournal = false
       try {
         const result = await parkWorkspaceForRecycle({
           directory,
@@ -212,10 +179,17 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
           orcaCreatedAt: initialMeta?.orcaCreatedAt,
           approvedRuleHash: args.approvedRuleHash,
           expectedRuleHash: args.expectedRuleHash,
-          authorize,
+          authorize: authorizeBase,
+          authorizeBase,
           assertUnused: async (checkoutPath) => {
             assertNoRecycleScopedWorkspaceAction(target.id, checkoutPath)
             await assertHostRecyclePathUnused(checkoutPath)
+          },
+          assertMountBoundary: (checkout) => assertHostRecycleMountBoundary(checkout.path),
+          authorizeOccupancy,
+          terminateApprovedOccupancy,
+          onEnterJournal: () => {
+            enteredJournal = true
           },
           isReservedPath: (candidatePath, aliasPath) =>
             isWorktreePathReserved(store, repo, candidatePath) ||
@@ -245,7 +219,9 @@ export abstract class RuntimeWorkspaceRecycle extends RuntimeWorkspaceArchive {
         })
         return { worktreeId: target.id, ...result }
       } finally {
-        this.publishWorktreeRemovalChange(repoId)
+        if (enteredJournal) {
+          this.publishWorktreeRemovalChange(repoId)
+        }
       }
     })
   }

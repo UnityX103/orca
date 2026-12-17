@@ -15,8 +15,37 @@ function isPairedDesktopPerson(context: RpcContext): boolean {
     context.callerScope?.kind === 'runtime-paired' &&
     !context.callerScope.browser &&
     context.caller?.kind === 'paired-device' &&
+    context.clientKind !== 'mobile' &&
+    context.orchestrationCaller === undefined &&
     isPersonCaller(context) &&
     !context.plugin
+  )
+}
+
+function requireRecycleTerminationPerson(context: RpcContext): void {
+  if (
+    context.plugin ||
+    context.orchestrationCaller !== undefined ||
+    context.clientKind === 'mobile' ||
+    context.callerScope?.kind === 'mobile'
+  ) {
+    throw Object.assign(
+      new Error('Only a desktop user can approve closing host processes during recycling.'),
+      { code: 'forbidden' }
+    )
+  }
+  if (isPairedDesktopPerson(context)) {
+    return
+  }
+  if (
+    context.caller?.kind === 'desktop' &&
+    (!context.callerScope || context.callerScope.kind === 'owner')
+  ) {
+    return
+  }
+  throw Object.assign(
+    new Error('Only a desktop user can approve closing host processes during recycling.'),
+    { code: 'forbidden' }
   )
 }
 
@@ -41,7 +70,11 @@ export const WORKTREE_RECYCLE_METHODS = [
     share: 'not-shared',
     params: WorktreeRecycle,
     handler: (params, context) => {
-      requireRecycleOwner(context)
+      if (params.terminateOccupancyApproval !== undefined) {
+        requireRecycleTerminationPerson(context)
+      } else {
+        requireRecycleOwner(context)
+      }
       const { runtime } = context
       return runtime.recycleManagedWorktree({
         ...params,
