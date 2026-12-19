@@ -8,10 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import { RpcIncompatibleReplyError } from '../../transport/rpc/rpc-incompatible-reply-error'
-import {
-  startHostWorktreeRefresh,
-  type BotsChangeScope
-} from '../../worktree/execution-hosts/host-worktree-refresh'
+import { startHostWorktreeRefresh } from '../../worktree/execution-hosts/host-worktree-refresh'
 import type { HostSidebarFeedTriggers } from '../sidebar-feed/host-sidebar-feed-connection'
 import { areWorktreeListsEqual } from '../../worktree/catalog/worktree-list-snapshot'
 import {
@@ -20,6 +17,12 @@ import {
 } from '../../worktree/row-presentation/worktree-host-row-identity'
 import { savePinnedIds } from '../../storage/preferences'
 import type { HostScreenState } from '../use-host-screen-state'
+import { relaysToServers } from '../../worktree/execution-hosts/execution-host-scoped-rpc-client'
+import {
+  listedServerWorkspaces,
+  NO_SERVER_WORKSPACES
+} from '../../worktree/execution-hosts/server-workspaces'
+import { relayHostsFeed } from '../../worktree/execution-hosts/relay-hosts-feed'
 import { WorktreeCatalogReadError } from '../../worktree/catalog/worktree-catalog-snapshot-client'
 import { useHostQuery } from '../../query/host-query'
 import { hostReadClient } from '../../query/host-read-client'
@@ -27,10 +30,12 @@ import { hostScopeKey } from '../../query/host-query-key'
 import { isHostNotConnectedError } from '../../query/host-query-errors'
 import { refetchHostQueryAfterInFlight } from '../../query/host-event-router'
 import { useHostCatalogPollIntervals } from './host-list-poll-interval'
-import { useHostServerWorkspacesCatalog } from './use-host-server-workspaces-catalog'
+import { useHostCatalogDiscovery } from './use-host-catalog-discovery'
 import {
   isHostListQuery,
   HOST_LIST_TARGET,
+  hostServerWorkspacesInput,
+  hostServerWorkspacesQuery,
   hostWorktreeCatalogKey,
   hostWorktreeCatalogQuery,
   NO_HOST_LIST_INPUT
@@ -62,7 +67,6 @@ export function useHostWorktreeCatalog(args: {
   sidebarFeed: HostSidebarFeedTriggers | null
   state: HostScreenState
   syncViewSettingsFromDesktop: (options?: { resend?: boolean }) => Promise<void>
-  onBotsChanged?: (scope: BotsChangeScope) => void
 }) {
   const {
     client,
@@ -76,19 +80,9 @@ export function useHostWorktreeCatalog(args: {
     excludeRemoteHosts = false,
     sidebarFeed,
     state,
-    syncViewSettingsFromDesktop,
-    onBotsChanged
+    syncViewSettingsFromDesktop
   } = args
-  const {
-    clientRef,
-    setCatalogError,
-    setLastKnownWorktrees,
-    setOptimisticActiveWorktreeIdentity,
-    setPinnedIds,
-    setSleptIds,
-    setWorktrees,
-    showNewWorktree
-  } = state
+  const { clientRef, setSleptIds, setWorktrees, showNewWorktree } = state
   const queryClient = useQueryClient()
   // Embedded sidebars never receive route focus; a routed list reads only while it is on top.
   const [focused, setFocused] = useState(true)
@@ -119,16 +113,19 @@ export function useHostWorktreeCatalog(args: {
     NO_HOST_LIST_INPUT,
     { enabled: !!hostId, subscribed, refetchInterval: catalogPollMs }
   )
-  useHostServerWorkspacesCatalog({
-    client,
-    hostId,
-    hostCapabilities,
-    hostStatusReadable,
-    excludeRemoteHosts,
-    subscribed,
-    serversPollMs,
-    state
-  })
+  // An older desktop or shell lists no server rows, rather than rows that could not open.
+  const relays = client !== null && relaysToServers(client, hostCapabilities)
+  // Until the host's status is read, stored server rows paint and nothing reads them.
+  const relaysRuledOut = hostStatusReadable && !relays
+  const servers = useHostQuery(
+    hostServerWorkspacesQuery,
+    host,
+    HOST_LIST_TARGET,
+    hostServerWorkspacesInput(hostStatusReadable ? hostCapabilities : null),
+    { enabled: !!hostId && relays, subscribed, refetchInterval: serversPollMs }
+  )
+  const [refreshing, setRefreshing] = useState(false)
+  const discovery = useHostCatalogDiscovery(args, subscribed, relays, refreshing, catalog, servers)
 
   // Set by a read the new-workspace sheet asked for; other reads wait for the sheet to close.
   const applyDuringModalRef = useRef(false)
@@ -148,7 +145,7 @@ export function useHostWorktreeCatalog(args: {
     const confirmed = [...confirmedSnapshot.worktrees]
     // Confirmed rows may keep the first page's array; a later failed read must not clear them.
     firstPageRef.current = null
-    setCatalogError(null)
+    state.setCatalogError(null)
     // A confirmed catalog proves a transient action failure is no longer current.
     state.setActionError('')
     // Reuse identical snapshot arrays to avoid rebuilding SectionList/sorts on the tap path; compare once.
@@ -156,12 +153,12 @@ export function useHostWorktreeCatalog(args: {
     setWorktrees((current) =>
       areWorktreeListsEqual(current, confirmed) ? (nextRows = current) : confirmed
     )
-    setLastKnownWorktrees((current) =>
+    state.setLastKnownWorktrees((current) =>
       current === nextRows || areWorktreeListsEqual(current, nextRows) ? current : nextRows
     )
     state.setWorktreesLoaded(true)
     // Drop the optimistic active override once the host reports it active, so later desktop changes win.
-    setOptimisticActiveWorktreeIdentity((pending) =>
+    state.setOptimisticActiveWorktreeIdentity((pending) =>
       clearConfirmedActiveWorktreeIdentity(pending, confirmed)
     )
     // Clear optimistic sleep overrides once the server confirms inactive (liveTerminalCount === 0).
@@ -169,7 +166,7 @@ export function useHostWorktreeCatalog(args: {
     // Sync server pins only without the feed; feed-built lists keep no local pin cache.
     if (!ORCA_SIDEBAR_INPUTS_IS_MAIN) {
       const serverPinned = new Set(confirmed.filter((w) => w.isPinned).map((w) => w.worktreeId))
-      setPinnedIds((prev) => {
+      state.setPinnedIds((prev) => {
         if (serverPinned.size === prev.size && [...serverPinned].every((id) => prev.has(id))) {
           return prev
         }
@@ -212,11 +209,40 @@ export function useHostWorktreeCatalog(args: {
     if (code === null) {
       return
     }
-    setCatalogError(code)
+    state.setCatalogError(code)
     // A failed full read must not leave the first page looking like the whole host.
     setWorktrees((shown) => (shown === firstPageRef.current ? [] : shown))
   }, [catalog.status, catalog.errorUpdatedAt])
 
+  useEffect(() => {
+    if (servers.data && !relaysRuledOut) {
+      // The read just refreshed the feed, which knows which servers this phone pairs with directly.
+      const listed = client ? relayHostsFeed(client).getSnapshot() : null
+      state.setServerWorkspaces(listedServerWorkspaces(servers.data, listed, excludeRemoteHosts))
+      setSleptIds((prev) => retainLiveSleptWorktreeIdentities(prev, servers.data.worktrees, true))
+    } else if (!relays) {
+      // Also drops a previous host's rows when the sidebar switches to one with none stored.
+      state.setServerWorkspaces(NO_SERVER_WORKSPACES)
+    }
+    // An unchanged reply keeps its reference, but still confirms which slept rows woke.
+  }, [
+    client,
+    excludeRemoteHosts,
+    discovery.relayHostsSnapshot,
+    relays,
+    relaysRuledOut,
+    servers.data,
+    servers.dataUpdatedAt
+  ])
+
+  const prevExcludeRef = useRef(excludeRemoteHosts)
+  useEffect(() => {
+    const turnedOff = prevExcludeRef.current && !excludeRemoteHosts
+    prevExcludeRef.current = excludeRemoteHosts
+    if (turnedOff && relays && subscribed) {
+      void servers.refetch()
+    }
+  }, [excludeRemoteHosts, relays, subscribed, servers.refetch])
   const fetchWorktrees = useCallback(
     async (options: { allowDuringModal?: boolean } = {}) => {
       if (!hostId) {
@@ -244,10 +270,9 @@ export function useHostWorktreeCatalog(args: {
       refreshWorktrees: () => void fetchWorktrees(),
       syncViewSettings: syncViewSettingsFromDesktop,
       sidebarFeed,
-      appState: AppState,
-      onBotsChanged
+      appState: AppState
     })
-  }, [client, connState, fetchWorktrees, syncViewSettingsFromDesktop, sidebarFeed, onBotsChanged])
+  }, [client, connState, fetchWorktrees, syncViewSettingsFromDesktop, sidebarFeed])
 
   useFocusEffect(
     useCallback(
@@ -276,7 +301,6 @@ export function useHostWorktreeCatalog(args: {
       .then(() => queryClient.invalidateQueries({ ...hostList, refetchType: 'active' }))
   }, [client, hostId, queryClient])
 
-  const [refreshing, setRefreshing] = useState(false)
   const [refreshGeneration, setRefreshGeneration] = useState(0)
   const onRefresh = useCallback(async () => {
     if (!hostId || connState !== 'connected') {
@@ -309,7 +333,8 @@ export function useHostWorktreeCatalog(args: {
     // The first read after the list painted from memory; polls and pull-to-refresh show nothing here.
     revalidating: catalog.isRefetching && !catalog.isFetchedAfterMount,
     // When the shown rows were read, possibly at an earlier launch.
-    readAt: catalog.data ? catalog.dataUpdatedAt : null
+    readAt: catalog.data ? catalog.dataUpdatedAt : null,
+    ...discovery
   }
 }
 

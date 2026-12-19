@@ -51,6 +51,19 @@ export function moveNativeChatNoteMark(
   }
 }
 
+// Clamping a box to 1 - width can round its original edge by a few floating-point steps.
+const sameCoordinate = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9
+
+export function nativeChatSameNoteMark(a: NativeChatNoteMark, b: NativeChatNoteMark): boolean {
+  if (!sameCoordinate(a.x, b.x) || !sameCoordinate(a.y, b.y)) {
+    return false
+  }
+  if (a.kind === 'box' && b.kind === 'box') {
+    return sameCoordinate(a.width, b.width) && sameCoordinate(a.height, b.height)
+  }
+  return a.kind === b.kind
+}
+
 export function renumberNativeChatNotes<T extends NativeChatMediaNote>(
   notes: readonly T[],
   offset = 0

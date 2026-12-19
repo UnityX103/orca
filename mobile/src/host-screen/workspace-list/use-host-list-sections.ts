@@ -54,6 +54,10 @@ export type HostListSectionsInputs = {
   state: HostScreenState
   /** Each host's bots, which lead the list in place of their folder rows. */
   bots: readonly HostBotListing[]
+  /** First bot reads or relay discovery are still in flight for this screen. */
+  botsLoading?: boolean
+  /** Relay discovery completed with no fresh snapshot for this connection. */
+  botsDiscoveryFailed?: boolean
   /** A phone's list caps its Bots section so workspaces start on screen one; a sidebar lists every bot. */
   capBots: boolean
   /** Incremented by pull-to-refresh so failed repo icons retry immediately. */
@@ -143,19 +147,10 @@ function useLegacyHostListSections({
 const NO_SECTIONS: Section[] = []
 const PHONE_FEED_LINEAGE = { acceptLegacyLineage: true }
 
-function useFeedHostListSections({
-  client,
-  feed,
-  displayWorktrees,
-  hostContextOf,
-  hostPlatform,
-  excludeRemoteHosts = false,
-  state,
-  botListedIdentities,
-  lastVisited,
-  refreshGeneration,
-  hidden = false
-}: BaseListInputs): HostListSections {
+function useFeedHostListSections(inputs: BaseListInputs): HostListSections {
+  const { client, feed, displayWorktrees, hostContextOf, hostPlatform } = inputs
+  const { excludeRemoteHosts = false, state, botListedIdentities, lastVisited } = inputs
+  const { refreshGeneration, hidden = false } = inputs
   const collapsedGroups = useCollapsedGroups(state)
   const domains = feed?.kind === 'ready' ? feed.domains : null
   // The catalog installed with the rows; a desktop that predates it answers mobileRelay.projectSections.
@@ -281,6 +276,8 @@ export function useHostListSections(inputs: HostListSectionsInputs): HostListSec
     hostId: inputs.hostId,
     hostCapabilities: inputs.hostCapabilities,
     listings: bots,
+    loading: inputs.botsLoading,
+    discoveryFailed: inputs.botsDiscoveryFailed,
     rows: displayWorktrees,
     collapsedGroups,
     repoHostIdByRepoId: state.repoHostIdByRepoId,
@@ -293,13 +290,12 @@ export function useHostListSections(inputs: HostListSectionsInputs): HostListSec
   const shownAll = useHostBotsShownAll(inputs.hostId)
   const { search } = state
   const showPausedBots = useCallback(() => setShowPausedFor(search), [search])
-  // Left out before the list is planned, as the desktop's are, so counts and empty sections follow its rules.
   const listRows = useMemo(
     () =>
       botSections.listedIdentities.size === 0
         ? displayWorktrees
-        : displayWorktrees.filter((row) =>
-            isProjectListRow(row, botSections.listedIdentities, state.repoHostIdByRepoId)
+        : displayWorktrees.filter((r) =>
+            isProjectListRow(r, botSections.listedIdentities, state.repoHostIdByRepoId)
           ),
     [displayWorktrees, botSections, state.repoHostIdByRepoId]
   )
@@ -310,20 +306,22 @@ export function useHostListSections(inputs: HostListSectionsInputs): HostListSec
     botListedIdentities: botSections.listedIdentities,
     lastVisited
   })
-  return useMemo(() => {
-    const paused = botSections.pausedMatches
-      ? { pausedBotMatches: botSections.pausedMatches, showPausedBots }
-      : {}
-    if (botSections.sections.length === 0) {
-      return { ...base, ...paused }
-    }
-    // Only what the list draws is capped; the full section keeps its counts and statuses.
-    const drawn = drawnHostBotSections(botSections, inputs.capBots, shownAll)
-    return {
-      ...base,
-      ...paused,
-      sections: [...drawn, ...base.sections],
-      rawSections: [...botSections.sections, ...base.rawSections]
-    }
-  }, [base, botSections, showPausedBots, inputs.capBots, shownAll])
+  const paused = botSections.pausedMatches
+    ? { pausedBotMatches: botSections.pausedMatches, showPausedBots }
+    : {}
+  return useMemo(
+    () =>
+      botSections.sections.length === 0
+        ? { ...base, ...paused }
+        : {
+            ...base,
+            ...paused,
+            sections: [
+              ...drawnHostBotSections(botSections, inputs.capBots, shownAll),
+              ...base.sections
+            ],
+            rawSections: [...botSections.sections, ...base.rawSections]
+          },
+    [base, botSections, showPausedBots, inputs.capBots, shownAll]
+  )
 }

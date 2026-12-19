@@ -35,6 +35,7 @@ type GallerySession = {
   opener: Element
   root: Element
   fence: string
+  direction?: 'previous' | 'next'
   closedBy?: NativeChatGalleryCloseReason
 }
 
@@ -177,6 +178,7 @@ export function NativeChatImageGallery({
     setSession({
       ...session,
       index: to,
+      direction: to < session.index ? 'previous' : 'next',
       announcement: stepAnnouncement(t, live, to, session.entries[to].image.title)
     })
   }
@@ -221,6 +223,30 @@ export function NativeChatImageGallery({
           onSelect={select}
           announcement={session.announcement}
           fileLinkContext={nativeChatImageFileLinkContext(owner)}
+          onBlocked={() => {
+            // A changed local file can fail validation after this gallery was captured.
+            const previous = live.lastIndexOf(true, session.index - 1)
+            const next = live.indexOf(true, session.index + 1)
+            const preferPrevious = session.direction === 'previous'
+            const to = preferPrevious && previous !== -1 ? previous : next !== -1 ? next : previous
+            if (to === -1) {
+              close('image')
+              return
+            }
+            const remaining = session.entries.filter((_, at) => at !== session.index)
+            const index = to > session.index ? to - 1 : to
+            setSession({
+              ...session,
+              entries: remaining,
+              index,
+              announcement: stepAnnouncement(
+                t,
+                live.filter((_, at) => at !== session.index),
+                index,
+                remaining[index].image.title
+              )
+            })
+          }}
           onClose={close}
           onCloseAutoFocus={(event) => {
             event.preventDefault()

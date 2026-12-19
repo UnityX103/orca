@@ -1,16 +1,13 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore
-} from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { AgentSessionRewindSurface } from '../../../../../../src/shared/agent-session/lifecycle/rewind/agent-session-rewind-request'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import { triggerMediumImpact } from '../../../../platform/haptics/haptics'
 import { MobileImageViewer } from '../../../../files/media/presentation/MobileImageViewer'
 import { MobileImageViewerActions } from '../../visual/MobileImageViewerActions'
+import {
+  createMobileNativeChatImageSet,
+  type MobileNativeChatImageSet
+} from './mobile-native-chat-image-set'
 import { MobileNativeChatMessageActionsSheet } from './MobileNativeChatMessageActionsSheet'
 import { MobileLinkActionSheet } from '../../../../browser/link-open/MobileLinkActionSheet'
 import { openMobileWebLink } from '../../../../browser/link-open/mobile-web-link-open'
@@ -21,8 +18,6 @@ import {
   type MobileNativeChatRowActionsOptions,
   type MobileNativeChatViewedImage
 } from './mobile-native-chat-row-overlays'
-import { MobileViewerImageSet, type RegisteredViewerImage } from './mobile-native-chat-image-set'
-import { recomputeOn } from '../../../../hooks/recompute-on'
 import {
   useMobileNativeChatConversationState,
   type MobileNativeChatConversation
@@ -34,6 +29,7 @@ import {
 } from './mobile-native-chat-rewind-context'
 import { useHostUpdateToast } from '../../../../host-update-notice/HostUpdateNotice'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
+import { recomputeOn } from '../../../../hooks/recompute-on'
 import { sayMobileNativeChatRewind } from '../../history/mobile-native-chat-rewind-copy'
 import { useMobileNativeChatRewindDialog } from './use-mobile-native-chat-rewind-dialog'
 import { MobileNativeChatRewindDialog } from './MobileNativeChatRewindDialog'
@@ -77,18 +73,27 @@ export function MobileNativeChatRowOverlaysHost({
     dialog,
     close: closeRewind
   } = useMobileNativeChatRewindDialog(rewind, unavailableLine)
-  const [imageSet] = useState(() => new MobileViewerImageSet())
   // Keep pressed message text with its conversation so streaming cannot rewrite an open sheet.
   const [shown, setShown] = useMobileNativeChatConversationState<{
     image?: MobileNativeChatViewedImage
     actionsFor?: { message: NativeChatMessage; rewindable?: true }
     link?: string
   }>(conversation)
+  const images = useMemo(() => createMobileNativeChatImageSet(), [])
+  // Why a ref: every markdown block reads openLink, so a reconnect must not change its identity.
+  const linkRouteRef = useRef({ linkOpenMode, onOpenUrlInOrca })
+  useLayoutEffect(() => {
+    linkRouteRef.current = { linkOpenMode, onOpenUrlInOrca }
+  }, [linkOpenMode, onOpenUrlInOrca])
+  const routeLink = useCallback((url: string, ask: (url: string) => void) => {
+    const route = linkRouteRef.current
+    openMobileWebLink(url, route.linkOpenMode, route.onOpenUrlInOrca, ask)
+  }, [])
   const overlays = useMemo(
     () => ({
       openImage: (image: MobileNativeChatViewedImage) => setShown({ image }),
-      registerImage: (entry: RegisteredViewerImage) => imageSet.upsert(entry),
-      unregisterImage: (id: number) => imageSet.remove(id),
+      registerImage: images.add,
+      failImage: images.fail,
       openActions: (
         message: NativeChatMessage,
         via: 'longPress' | 'press' = 'longPress',
@@ -100,32 +105,24 @@ export function MobileNativeChatRowOverlaysHost({
         setShown({ actionsFor: { message, ...(options?.rewindable ? { rewindable: true } : {}) } })
       },
       openRewind,
-      imageSource
+      imageSource,
+      routeLink,
+      openLinkInOrca: onOpenUrlInOrca
     }),
-    [imageSet, setShown, openRewind, imageSource]
+    [setShown, openRewind, imageSource, images, routeLink, onOpenUrlInOrca]
   )
-  // Why a ref: every markdown block reads openLink, so a reconnect must not change its identity.
-  const linkRouteRef = useRef({ linkOpenMode, onOpenUrlInOrca })
-  useLayoutEffect(() => {
-    linkRouteRef.current = { linkOpenMode, onOpenUrlInOrca }
-  }, [linkOpenMode, onOpenUrlInOrca])
   const openLink = useCallback(
-    (url: string) => {
-      const route = linkRouteRef.current
-      openMobileWebLink(url, route.linkOpenMode, route.onOpenUrlInOrca, (link) =>
-        setShown({ link })
-      )
-    },
-    [setShown]
+    (url: string) => routeLink(url, (link) => setShown({ link })),
+    [routeLink, setShown]
   )
   // Memoize overlay callbacks so streamed words cannot rebuild them.
   const opened = useMemo(() => {
     const close = () => setShown(null)
     return shown?.image ? (
-      <ChatImageViewerOverlay
+      <TranscriptImageViewer
+        images={images}
         image={shown.image}
-        imageSet={imageSet}
-        onSelect={(next) => setShown({ image: next })}
+        onView={(image) => setShown({ image })}
         onClose={close}
       />
     ) : shown?.actionsFor ? (
@@ -138,7 +135,7 @@ export function MobileNativeChatRowOverlaysHost({
     ) : shown?.link ? (
       <MobileLinkActionSheet url={shown.link} onClose={close} openInOrca={onOpenUrlInOrca} />
     ) : null
-  }, [imageSet, shown, setShown, onOpenUrlInOrca, unavailableLine])
+  }, [shown, setShown, images, onOpenUrlInOrca, unavailableLine])
   return (
     <MobileNativeChatRowOverlaysContext.Provider value={overlays}>
       <MobilePromptStashProvider imageSource={imageSource} scope={promptStash}>
@@ -154,52 +151,37 @@ export function MobileNativeChatRowOverlaysHost({
   )
 }
 
-function ChatImageViewerOverlay({
+// Subscribes here, not in the host, so images mounting under a streaming reply redraw only an open viewer.
+function TranscriptImageViewer({
+  images,
   image,
-  imageSet,
-  onSelect,
+  onView,
   onClose
 }: {
+  images: MobileNativeChatImageSet
   image: MobileNativeChatViewedImage
-  imageSet: MobileViewerImageSet
-  onSelect: (next: MobileNativeChatViewedImage) => void
+  onView: (image: MobileNativeChatViewedImage) => void
   onClose: () => void
 }): React.JSX.Element {
-  // Only the open viewer subscribes, so mounting new thumbnails under streaming replies never re-renders the transcript.
-  const version = useSyncExternalStore(imageSet.subscribe, imageSet.getVersion)
-  const step = useMemo(
-    () =>
-      recomputeOn([version], () =>
-        image.id !== undefined ? imageSet.neighborsOf(image.id) : null
-      ),
-    [image.id, imageSet, version]
-  )
-  const current = step?.current ?? image
-  const many = step !== null && step.total > 1
+  const version = useSyncExternalStore(images.subscribe, images.version, images.version)
+  const place = recomputeOn([version], () => images.place(image))
+  const { previous, next } = place ?? {}
+  const current = place?.current ?? images.latest(image)
   return (
     <MobileImageViewer
       uri={current.uri}
       label={current.label}
+      // A row the list dropped mid-read will never deliver its image.
+      failed={current.failed || (!place && !current.uri)}
+      occurrence={image}
+      onLoad={() => images.recover(current)}
+      onError={() => images.fail(current)}
       actions={MobileImageViewerActions}
       onClose={onClose}
-      {...(many
+      {...(previous || next
         ? {
-            onPrevious: step.previous
-              ? () =>
-                  onSelect({
-                    id: step.previous!.id,
-                    uri: step.previous!.uri,
-                    label: step.previous!.label
-                  })
-              : null,
-            onNext: step.next
-              ? () =>
-                  onSelect({
-                    id: step.next!.id,
-                    uri: step.next!.uri,
-                    label: step.next!.label
-                  })
-              : null
+            onPrevious: previous ? () => onView(previous) : null,
+            onNext: next ? () => onView(next) : null
           }
         : {})}
     />

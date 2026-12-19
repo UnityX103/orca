@@ -1,5 +1,5 @@
 import type React from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   type PanZoomInsets,
   type PanZoomPoint,
@@ -25,6 +25,8 @@ const DOUBLE_TAP_MS = 300
 const TAP_SLOP_PX = 10
 const DOUBLE_TAP_ZOOM = 2.5
 
+export type MobilePanZoomInsets = PanZoomInsets & { topCornerWidth?: number }
+
 type Geometry = {
   content: PanZoomSize
   viewport: PanZoomSize
@@ -33,6 +35,9 @@ type Geometry = {
 }
 type Pinch = { mid: PanZoomPoint; distance: number }
 type Tap = { at: number; point: PanZoomPoint }
+
+/** In a set of images: what a sideways swipe at fit steps to. Null at that end. */
+export type MobilePanZoomSwipe = MobileMediaSwipe
 
 export type MobilePanZoom = {
   setCanvas: (canvas: HTMLDivElement | null) => void
@@ -60,12 +65,12 @@ function pinchOf(points: PanZoomPoint[]): Pinch {
   }
 }
 
-/** Fit, pinch zoom at the fingers, drag to pan and double-tap to zoom, with pointer events so Android gets it too. */
+/** One pointer stream handles pinch, pan, double-tap and gallery swipes, including in Android WebView. */
 export function useMobilePanZoom(
   content: PanZoomSize | null,
   upscale: boolean,
-  insets?: PanZoomInsets,
-  swipe?: MobileMediaSwipe | null
+  insets?: MobilePanZoomInsets,
+  swipe?: MobilePanZoomSwipe | null
 ): MobilePanZoom {
   const [canvas, setCanvas] = useState<HTMLDivElement | null>(null)
   const [viewport, setViewport] = useState<PanZoomSize | null>(null)
@@ -79,11 +84,13 @@ export function useMobilePanZoom(
   const swipeTrack = useRef<PanZoomSwipeTrack | null>(null)
   const hadMultiTouch = useRef(false)
   const swipeEnabled = hasMobileMediaSwipe(swipe)
+  // Why a ref: callers pass fresh closures every render, and a step must not rebuild the handlers.
   const swipeRef = useRef(swipe)
   const isZoomedRef = useRef(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     swipeRef.current = swipe
-    isZoomedRef.current = manualView !== null && manualView.zoom !== 1
+    // A pinch can shrink past fit. Only zoomed-in images need the horizontal drag to pan.
+    isZoomedRef.current = (manualView?.zoom ?? 1) > 1
   })
 
   const [viewContent, setViewContent] = useState(content)
@@ -105,18 +112,19 @@ export function useMobilePanZoom(
     return () => observer.disconnect()
   }, [canvas])
 
-  const geometry = useMemo<Geometry | null>(
-    () =>
-      content && viewport
-        ? {
-            content,
-            viewport,
-            fitScale: getPanZoomFitScale(content, viewport, undefined, upscale),
-            insets
-          }
-        : null,
-    [content, viewport, upscale, insets]
-  )
+  const geometry = useMemo<Geometry | null>(() => {
+    if (!content || !viewport) {
+      return null
+    }
+    let fitScale = getPanZoomFitScale(content, viewport, undefined, upscale)
+    if (insets?.topCornerWidth) {
+      // A narrow image can extend between the controls. Wider images must fit below them.
+      const gap = viewport.width - insets.left - insets.right - 2 * insets.topCornerWidth
+      const below = getPanZoomFitScale(content, viewport, 0, upscale, insets)
+      fitScale = Math.min(fitScale, Math.max(below, gap / content.width))
+    }
+    return { content, viewport, fitScale, insets }
+  }, [content, viewport, upscale, insets])
   const view = geometry ? containedView(manualView, geometry) : null
 
   // While zoomed, Back returns to fit; on iOS this also stops the full-screen back swipe from eating a pan.
@@ -197,6 +205,7 @@ export function useMobilePanZoom(
     }
     return {
       onPointerDown: (event) => {
+        // An image that has not loaded has no geometry, yet must still let the reader swipe away.
         if (!geometry && !swipeEnabled) {
           return
         }
@@ -207,6 +216,7 @@ export function useMobilePanZoom(
         }
         const point = local(event)
         pointers.current.set(event.pointerId, point)
+        // A second finger turns the gesture into a pinch for good.
         if (pointers.current.size > 1) {
           hadMultiTouch.current = true
           swipeTrack.current = null
@@ -229,7 +239,7 @@ export function useMobilePanZoom(
       },
       onPointerMove: (event) => {
         const last = pointers.current.get(event.pointerId)
-        if (!last || (!geometry && !swipeEnabled)) {
+        if (!last) {
           return
         }
         const point = local(event)

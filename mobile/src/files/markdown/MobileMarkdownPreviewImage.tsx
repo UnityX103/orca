@@ -4,6 +4,7 @@ import { ImageFadeIn } from '../../components/motion/ImageFadeIn'
 import { spacing, typography, pressedStyle } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { MobileLoadErrorState } from '../../components/feedback/MobileStateView'
+import type { MarkdownImageLayout } from '../../components/markdown/blocks/mobile-markdown-blocks'
 import { MobileImageViewer } from '../media/presentation/MobileImageViewer'
 import { MobileImageViewerActions } from '../../session/native-chat/visual/MobileImageViewerActions'
 import { allocateViewerImageId } from '../../session/native-chat/transcript/message-actions/mobile-native-chat-image-set'
@@ -14,6 +15,9 @@ import { loadMarkdownPreviewImage } from './mobile-markdown-image-source'
 import { translate } from '../../i18n/mobile-i18n'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 
+/** Holds a row image's place while it loads when its HTML gave no width. */
+const INLINE_PLACEHOLDER_WIDTH = 64
+
 type Props = {
   client: MobileFilePreviewRpcSender | null
   connected?: boolean
@@ -21,6 +25,9 @@ type Props = {
   documentPath: string
   href: string
   alt: string
+  /** The HTML's `width`; otherwise the image's own, never wider than the text. */
+  width?: number
+  layout?: MarkdownImageLayout
 }
 
 export function MobileMarkdownPreviewImage({
@@ -29,7 +36,9 @@ export function MobileMarkdownPreviewImage({
   worktreeId,
   documentPath,
   href,
-  alt
+  alt,
+  width,
+  layout
 }: Props) {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
@@ -38,19 +47,21 @@ export function MobileMarkdownPreviewImage({
   const [thumbElement, setThumbElement] = useState<Element | null>(null)
   const [load, setLoad] = useState<{ uri?: string; error?: string }>({})
   const [attempt, setAttempt] = useState(0)
-  const [aspectRatio, setAspectRatio] = useState(16 / 9)
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [expanded, setExpanded] = useState(false)
+  const inline = layout?.inline === true
+  const onOpenLink = layout?.onPress
   const label = alt || t('files.markdownPreviewImage.imageLabel', 'Markdown image')
   useEffect(() => {
     if (!gallery) {
       return
     }
-    if (!load.uri) {
+    if (!load.uri || onOpenLink) {
       gallery.unregisterImage(imageId)
       return
     }
     gallery.registerImage({ id: imageId, uri: load.uri, label, element: thumbElement })
-  }, [gallery, imageId, label, load.uri, thumbElement])
+  }, [gallery, imageId, label, load.uri, onOpenLink, thumbElement])
   useEffect(() => () => gallery?.unregisterImage(imageId), [gallery, imageId])
   const setThumbRef = useCallback((node: unknown) => {
     setThumbElement(typeof Element !== 'undefined' && node instanceof Element ? node : null)
@@ -67,8 +78,9 @@ export function MobileMarkdownPreviewImage({
     setAttempt((value) => value + 1)
   })
   useEffect(() => {
-    // Skip workspace image RPCs while disconnected so they do not park and duplicate on reconnect.
-    if (!connectedRef.current && !/^https?:\/\//i.test(href)) {
+    // Skip image RPCs (remote images come through the host too) while disconnected so they do not
+    // park and duplicate on reconnect.
+    if (!connectedRef.current) {
       return
     }
     let cancelled = false
@@ -78,9 +90,9 @@ export function MobileMarkdownPreviewImage({
           setLoad({ uri })
           Image.getSize(
             uri,
-            (width, height) => {
-              if (!cancelled && width > 0 && height > 0) {
-                setAspectRatio(width / height)
+            (naturalWidth, naturalHeight) => {
+              if (!cancelled && naturalWidth > 0 && naturalHeight > 0) {
+                setSize({ width: naturalWidth, height: naturalHeight })
               }
             },
             () => {}
@@ -103,38 +115,63 @@ export function MobileMarkdownPreviewImage({
     }
   }, [worktreeId, documentPath, href, attempt])
 
+  const drawnWidth = width ?? size?.width
+  const retry = (): void => {
+    setLoad({})
+    setAttempt((value) => value + 1)
+  }
+  if (inline && load.error) {
+    // A badge that can't load reads as its alt text, as GitHub shows it; a tap opens its link or retries.
+    return (
+      <Text
+        style={[styles.caption, onOpenLink && styles.link]}
+        onPress={onOpenLink ?? retry}
+        accessibilityRole={onOpenLink ? 'link' : 'button'}
+        accessibilityHint={onOpenLink ? undefined : t('common.retry', 'Retry')}
+      >
+        {label}
+      </Text>
+    )
+  }
   return (
-    <View style={styles.frame}>
+    <View
+      style={[
+        styles.frame,
+        inline
+          ? { width: drawnWidth ?? INLINE_PLACEHOLDER_WIDTH, maxWidth: '100%' }
+          : { width: '100%', maxWidth: load.error ? undefined : drawnWidth },
+        layout?.centered && styles.centered
+      ]}
+    >
       {load.error ? (
-        <MobileLoadErrorState
-          error={load.error}
-          onRetry={() => {
-            setLoad({})
-            setAttempt((value) => value + 1)
-          }}
-        />
+        <MobileLoadErrorState error={load.error} onRetry={retry} />
       ) : (
         <Pressable
           ref={Platform.OS === 'web' ? setThumbRef : undefined}
           style={({ pressed }) => pressed && pressedStyle}
           disabled={!load.uri}
-          onPress={() => {
-            if (load.uri && gallery) {
-              gallery.openImage({ id: imageId, uri: load.uri, label })
-            } else {
-              setExpanded(true)
-            }
-          }}
-          accessibilityRole="button"
+          onPress={
+            onOpenLink ??
+            (() => {
+              if (load.uri && gallery) {
+                gallery.openImage({ id: imageId, uri: load.uri, label })
+              } else {
+                setExpanded(true)
+              }
+            })
+          }
+          accessibilityRole={onOpenLink ? 'link' : 'button'}
           accessibilityLabel={
-            alt
-              ? t('files.markdownPreviewImage.expandImage', 'Expand {{alt}}', { alt })
-              : t('files.markdownPreviewImage.expandFallback', 'Expand image')
+            onOpenLink
+              ? label
+              : alt
+                ? t('files.markdownPreviewImage.expandImage', 'Expand {{alt}}', { alt })
+                : t('files.markdownPreviewImage.expandFallback', 'Expand image')
           }
         >
           <ImageFadeIn
             uri={load.uri}
-            aspectRatio={aspectRatio}
+            aspectRatio={size ? size.width / size.height : undefined}
             accessibilityLabel={label}
             onError={() =>
               setLoad({
@@ -144,7 +181,14 @@ export function MobileMarkdownPreviewImage({
           />
         </Pressable>
       )}
-      {alt ? <Text style={styles.caption}>{alt}</Text> : null}
+      {alt && !inline ? (
+        <Text
+          style={[styles.caption, load.error && onOpenLink && styles.link]}
+          onPress={load.error ? onOpenLink : undefined}
+        >
+          {alt}
+        </Text>
+      ) : null}
       {!gallery && expanded && load.uri ? (
         <MobileImageViewer
           uri={load.uri}
@@ -159,5 +203,7 @@ export function MobileMarkdownPreviewImage({
 
 const stylesSheet = themedStyleSheet((colors) => ({
   frame: { gap: spacing.xs },
-  caption: { color: colors.textSecondary, fontSize: typography.metaSize }
+  centered: { alignSelf: 'center' },
+  caption: { color: colors.textSecondary, fontSize: typography.metaSize },
+  link: { textDecorationLine: 'underline', textDecorationColor: colors.textMuted }
 }))

@@ -9,6 +9,7 @@ import {
   type ComponentProps,
   type ReactNode
 } from 'react'
+import type { Element } from 'hast'
 import CommentMarkdown, {
   type CommentMarkdownExtension
 } from '@/components/comment-markdown/CommentMarkdown'
@@ -57,7 +58,6 @@ import { NativeChatLinkPeekContext } from '../links/previews/native-chat-link-pe
 import { useNativeChatLinkClick } from '../links/actions/native-chat-link-click-context'
 import './native-chat-markdown.css'
 
-/** Existing words stay opaque when a reply first starts growing. */
 function useWordFadeArmed(fading: boolean): boolean {
   const [armed, setArmed] = useState(false)
   useEffect(() => {
@@ -71,27 +71,23 @@ function useWordFadeArmed(fading: boolean): boolean {
   return armed && fading
 }
 
-type NativeChatMarkdownProps = Omit<
-  ComponentProps<typeof CommentMarkdown>,
+type OmittedCommentMarkdownProps =
   | 'fileLinkExists'
   | 'fileLinkWindowsHost'
   | 'fileLinkRootName'
   | 'onLinkClick'
   | 'allowFileUriLinks'
   | 'singleTildeStrikethrough'
+type NativeChatMarkdownProps = Omit<
+  ComponentProps<typeof CommentMarkdown>,
+  OmittedCommentMarkdownProps
 > & {
-  /** Underline file paths in the text that exist in the chat's workspace, when the chat can open them. */
   linkifyFilePaths?: boolean
   visualMessageId?: string
-  /** The text is still arriving: it renders block by block, so an append re-parses only its tail. */
   streaming?: boolean
-  /** The transcript row's identity, so reader choices inside the text outlive the row's mount. */
   rowKey?: string
-  /** The content is a Slack message's drawn form: its mention links draw as mentions. */
   slackMentions?: boolean
-  /** False keeps the fade's word elements (a held selection's) but animates nothing. */
   fadeAnimates?: boolean
-  /** False keeps Markdown images and embedded media as links instead of auto-loading URLs. */
   renderImages?: boolean
 }
 
@@ -171,6 +167,19 @@ function containsImage(children: ReactNode): boolean {
 const HEADING_SPACING =
   'mt-5 mb-2.5 font-semibold first:mt-0 [&+:is(div,pre,blockquote,hr,h1,h2,h3,h4,h5,h6)]:mt-2.5'
 
+// Agents often title a section with a bold-only line. A top-level one spaces like a heading once a
+// block follows it (so a streaming "**Note:**" doesn't jump) and stays tight under a heading or
+// another bold line. `:where` keeps its weight low so cards' own paragraph margins still win.
+const PARAGRAPH_SPACING = 'my-2.5 first:mt-0 last:mb-0'
+const BOLD_LINE_HEADING_SPACING = `${PARAGRAPH_SPACING} [:where(.native-chat-markdown)>&:where(:not(:first-child,:last-child,:is(h1,h2,h3,h4,h5,h6,[data-bold-line])+p))]:mt-5 [:where(.native-chat-markdown)>&+:is(div,pre,blockquote,hr,h1,h2,h3,h4,h5,h6)]:mt-2.5`
+
+function isBoldOnlyParagraph(node: Element | undefined): boolean {
+  const content = node?.children.filter(
+    (child) => child.type !== 'text' || child.value.trim() !== ''
+  )
+  return content?.length === 1 && content[0].type === 'element' && content[0].tagName === 'strong'
+}
+
 function nativeChatHeading(
   Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6',
   className = HEADING_SPACING
@@ -191,11 +200,18 @@ const NATIVE_CHAT_TEXT_BLOCK_COMPONENTS: CommentMarkdownExtension['components'] 
   h4: nativeChatHeading('h4'),
   h5: nativeChatHeading('h5'),
   h6: nativeChatHeading('h6'),
-  p: ({ node, children }) => (
-    <p dir={markdownNodeDirection(node)} className="my-2.5 first:mt-0 last:mb-0">
-      {children}
-    </p>
-  ),
+  p: ({ node, children }) => {
+    const boldLine = isBoldOnlyParagraph(node)
+    return (
+      <p
+        dir={markdownNodeDirection(node)}
+        className={boldLine ? BOLD_LINE_HEADING_SPACING : PARAGRAPH_SPACING}
+        data-bold-line={boldLine ? '' : undefined}
+      >
+        {children}
+      </p>
+    )
+  },
   ul: ({ node, children }) => (
     <MarkdownList tag="ul" node={node} className="my-2.5 ms-5 list-disc space-y-0.75">
       {children}
@@ -324,21 +340,10 @@ function createNativeChatImageExtension(
   }
 }
 
-export function NativeChatMarkdown({
-  className,
-  linkifyFilePaths = false,
-  fadeFrom,
-  visualMessageId,
-  streaming = false,
-  growing = false,
-  rowKey,
-  content,
-  variant,
-  slackMentions = false,
-  fadeAnimates = true,
-  renderImages = true,
-  ...props
-}: NativeChatMarkdownProps): React.JSX.Element {
+export function NativeChatMarkdown(allProps: NativeChatMarkdownProps): React.JSX.Element {
+  const { className, linkifyFilePaths = false, fadeFrom, visualMessageId, ...rest1 } = allProps
+  const { streaming = false, growing = false, rowKey, content, variant, ...rest2 } = rest1
+  const { slackMentions = false, fadeAnimates = true, renderImages = true, ...props } = rest2
   const onLinkClick = useNativeChatLinkClick()
   const wordFadeArmed = useWordFadeArmed(fadeFrom !== undefined && fadeAnimates)
   const visualExtension = useNativeChatVisualMarkdownExtension(visualMessageId)

@@ -121,7 +121,7 @@ export function registerFilesystemWriteHandlers(
         () =>
           replaceLocalFileBytesIfUnchanged(
             filePath,
-            (tempPath) => writeFile(tempPath, args.bytes),
+            (tempPath, options) => writeFile(tempPath, args.bytes, options),
             args.diskPrecondition ?? {}
           )
       )

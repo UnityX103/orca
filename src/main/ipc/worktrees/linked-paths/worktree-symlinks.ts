@@ -3,8 +3,11 @@ import { dirname, resolve } from 'node:path'
 import {
   ApfsCloneUnavailableError,
   canCloneWithApfs,
+  canCloneWithLinuxReflink,
   cloneWorktreePathWithApfs,
   defaultApfsCloneDeps,
+  sharedDarwinFilesystemCache,
+  tryCloneWorktreePathWithLinuxReflink,
   WorktreeLinkedPathTargetExistsError,
   type ApfsCloneDeps,
   type DarwinFilesystemCache
@@ -53,12 +56,6 @@ async function symlinkWorktreePath(
   }
 }
 
-async function copyWorktreePath(source: string, target: string): Promise<void> {
-  await mkdir(dirname(target), { recursive: true })
-  // Preserve targets created by racing processes after preflight.
-  await copyPath(source, target, { recursive: true, force: false, errorOnExist: false })
-}
-
 /** Predicted clone failed and a real-copy fallback would exceed the byte budget. */
 class WorktreeCopyBudgetFallbackError extends Error {
   constructor(target: string) {
@@ -83,7 +80,9 @@ async function createWorktreeLinkedPath(
   mode: WorktreeMaterializeMode,
   options: WorktreeLinkedPathOptions,
   apfsFilesystemCache: DarwinFilesystemCache,
-  realCopyFallbackAllowed: () => boolean
+  predictedCopyOnWrite: boolean,
+  realCopyFallbackAllowed: () => boolean,
+  worktreePath: string
 ): Promise<WorktreeLinkedPathOutcome> {
   let fellBackFromClone = false
   if (
@@ -92,35 +91,49 @@ async function createWorktreeLinkedPath(
     (!sourceIsSymbolicLink || mode === 'copy')
   ) {
     try {
-      const cloneWorktreePath =
-        options.cloneWorktreePath ??
-        ((cloneSource: string, cloneTarget: string, cloneSourceIsDirectory: boolean) =>
-          cloneWorktreePathWithApfs(
-            cloneSource,
-            cloneTarget,
-            cloneSourceIsDirectory,
+      const clone = options.cloneWorktreePath
+      await (clone
+        ? clone(copySource, target, sourceIsDirectory)
+        : cloneWorktreePathWithApfs(
+            copySource,
+            target,
+            sourceIsDirectory,
             options.apfsCloneDeps ?? defaultApfsCloneDeps,
             apfsFilesystemCache
           ))
-      await cloneWorktreePath(copySource, target, sourceIsDirectory)
       return 'cloned'
     } catch (error) {
       if (error instanceof WorktreeLinkedPathTargetExistsError) {
         return 'skipped-exists'
       }
-      // Fall back per mode on unavailable/cross-volume cloning, preserving targets created since preflight.
       if (!(error instanceof ApfsCloneUnavailableError)) {
         fellBackFromClone = true
         console.warn(`[worktree-symlinks] APFS clone-copy unavailable for "${target}":`, error)
-        // Predicted clones skipped byte charges; bill real-copy fallback before allowing it.
-        if (mode === 'copy' && !realCopyFallbackAllowed()) {
-          throw new WorktreeCopyBudgetFallbackError(target)
-        }
+      }
+      // Whenever the probe predicted CoW (skipping byte charges), bill the real-copy fallback even on ApfsCloneUnavailableError.
+      if (mode === 'copy' && predictedCopyOnWrite && !realCopyFallbackAllowed()) {
+        throw new WorktreeCopyBudgetFallbackError(target)
       }
     }
   }
+  if (
+    mode === 'copy' &&
+    options.platform === 'linux' &&
+    !options.cloneWorktreePath &&
+    predictedCopyOnWrite
+  ) {
+    if (await tryCloneWorktreePathWithLinuxReflink(copySource, target, worktreePath)) {
+      return 'cloned'
+    }
+    fellBackFromClone = true
+    if (!realCopyFallbackAllowed()) {
+      throw new WorktreeCopyBudgetFallbackError(target)
+    }
+  }
   if (mode === 'copy') {
-    await copyWorktreePath(copySource, target)
+    await mkdir(dirname(target), { recursive: true })
+    // Preserve targets created by racing processes after preflight.
+    await copyPath(copySource, target, { recursive: true, force: false, errorOnExist: false })
     return fellBackFromClone ? 'fallback-copied' : 'copied'
   }
   await symlinkWorktreePath(source, target, sourceIsDirectory, options.platform ?? process.platform)
@@ -134,29 +147,22 @@ async function copyIsCopyOnWrite(
   options: WorktreeLinkedPathOptions,
   apfsFilesystemCache: DarwinFilesystemCache
 ): Promise<boolean> {
+  if (options.platform === 'linux') {
+    return !options.cloneWorktreePath && canCloneWithLinuxReflink(source, worktreePath)
+  }
   if (options.platform !== 'darwin') {
     return false
   }
   // Injected clones avoid host-dependent filesystem probes in tests.
-  if (options.cloneWorktreePath) {
-    return true
-  }
-  return await canCloneWithApfs(
-    source,
-    worktreePath,
-    options.apfsCloneDeps ?? defaultApfsCloneDeps,
-    apfsFilesystemCache
+  return (
+    Boolean(options.cloneWorktreePath) ||
+    canCloneWithApfs(
+      source,
+      worktreePath,
+      options.apfsCloneDeps ?? defaultApfsCloneDeps,
+      apfsFilesystemCache
+    )
   )
-}
-
-async function targetExists(target: string): Promise<boolean> {
-  try {
-    // lstat preserves even broken preexisting symlinks.
-    await lstat(target)
-    return true
-  } catch {
-    return false
-  }
 }
 
 async function materializeWorktreePaths(
@@ -167,8 +173,10 @@ async function materializeWorktreePaths(
   options: WorktreeLinkedPathOptions = {}
 ): Promise<{ skipped: SkippedWorktreeCopyPath[]; metrics: WorktreeIncludeCopyMetrics }> {
   const effectiveOptions = { platform: process.platform, ...options }
-  // Share volume probes across the entire materialization.
-  const apfsFilesystemCache: DarwinFilesystemCache = new Map()
+  // Reuse the process-wide volume probe cache for default deps; isolate custom test deps.
+  const apfsFilesystemCache: DarwinFilesystemCache = options.apfsCloneDeps
+    ? new Map()
+    : sharedDarwinFilesystemCache
   const copyBudget = createWorktreeCopyBudgetTracker(options.copyBudget)
   const skipped: SkippedWorktreeCopyPath[] = []
   const metrics: WorktreeIncludeCopyMetrics = { ...EMPTY_WORKTREE_INCLUDE_COPY_METRICS }
@@ -187,14 +195,19 @@ async function materializeWorktreePaths(
     let sourceIsSymbolicLink = false
     try {
       sourceIsSymbolicLink = (await lstat(source)).isSymbolicLink()
-      const s = await stat(source)
-      sourceIsDirectory = s.isDirectory()
+      sourceIsDirectory = (await stat(source)).isDirectory()
     } catch {
       // Missing source is normal on fresh clones; do not leave a dangling link.
       continue
     }
 
-    if (await targetExists(target)) {
+    // lstat preserves even broken preexisting symlinks.
+    if (
+      await lstat(target).then(
+        () => true,
+        () => false
+      )
+    ) {
       continue
     }
 
@@ -242,19 +255,19 @@ async function materializeWorktreePaths(
         mode,
         effectiveOptions,
         apfsFilesystemCache,
-        () => bytesAreCopied || copyBudget.chargeBytes(measuredBytes)
+        !bytesAreCopied,
+        () => bytesAreCopied || copyBudget.chargeBytes(measuredBytes),
+        worktreePath
       )
-      if (mode === 'copy') {
-        if (outcome === 'cloned') {
-          metrics.clonedCount += 1
-          metrics.clonedBytes += measuredBytes
-        } else if (outcome === 'copied' || outcome === 'fallback-copied') {
-          metrics.copiedCount += 1
-          metrics.copiedBytes += measuredBytes
-          if (outcome === 'fallback-copied') {
-            metrics.fallbackCopiedCount += 1
-            metrics.fallbackCopiedBytes += measuredBytes
-          }
+      if (mode === 'copy' && outcome === 'cloned') {
+        metrics.clonedCount += 1
+        metrics.clonedBytes += measuredBytes
+      } else if (mode === 'copy' && (outcome === 'copied' || outcome === 'fallback-copied')) {
+        metrics.copiedCount += 1
+        metrics.copiedBytes += measuredBytes
+        if (outcome === 'fallback-copied') {
+          metrics.fallbackCopiedCount += 1
+          metrics.fallbackCopiedBytes += measuredBytes
         }
       }
     } catch (error) {
@@ -282,49 +295,37 @@ async function materializeWorktreePaths(
   return { skipped, metrics }
 }
 
-export async function createWorktreeLinkedPaths(
+type MaterializePathsArgs = [
   primaryPath: string,
   worktreePath: string,
   paths: readonly string[],
-  options: WorktreeLinkedPathOptions = {}
-): Promise<void> {
-  await materializeWorktreePaths(primaryPath, worktreePath, paths, 'link', options)
+  options?: WorktreeLinkedPathOptions
+]
+
+export const createWorktreeLinkedPaths = async (...a: MaterializePathsArgs): Promise<void> => {
+  await materializeWorktreePaths(a[0], a[1], a[2], 'link', a[3])
 }
 
-export async function createWorktreeCopiedPaths(
-  primaryPath: string,
-  worktreePath: string,
-  paths: readonly string[],
-  options: WorktreeLinkedPathOptions = {}
-): Promise<SkippedWorktreeCopyPath[]> {
-  return (await materializeWorktreePaths(primaryPath, worktreePath, paths, 'copy', options)).skipped
+export const createWorktreeCopiedPaths = async (
+  ...a: MaterializePathsArgs
+): Promise<SkippedWorktreeCopyPath[]> =>
+  (await materializeWorktreePaths(a[0], a[1], a[2], 'copy', a[3])).skipped
+
+export const createWorktreeCopiedPathsWithMetrics = (
+  ...a: MaterializePathsArgs
+): Promise<{ skipped: SkippedWorktreeCopyPath[]; metrics: WorktreeIncludeCopyMetrics }> =>
+  materializeWorktreePaths(a[0], a[1], a[2], 'copy', a[3])
+
+export const createWorktreeSharedPaths = async (...a: MaterializePathsArgs): Promise<void> => {
+  await materializeWorktreePaths(a[0], a[1], a[2], 'share', a[3])
 }
 
-export async function createWorktreeCopiedPathsWithMetrics(
-  primaryPath: string,
-  worktreePath: string,
-  paths: readonly string[],
-  options: WorktreeLinkedPathOptions = {}
-): Promise<{ skipped: SkippedWorktreeCopyPath[]; metrics: WorktreeIncludeCopyMetrics }> {
-  return await materializeWorktreePaths(primaryPath, worktreePath, paths, 'copy', options)
-}
-
-export async function createWorktreeSharedPaths(
-  primaryPath: string,
-  worktreePath: string,
-  paths: readonly string[],
-  options: WorktreeLinkedPathOptions = {}
-): Promise<void> {
-  await materializeWorktreePaths(primaryPath, worktreePath, paths, 'share', options)
-}
-
-export async function createWorktreeSymlinks(
+export const createWorktreeSymlinks = (
   primaryPath: string,
   worktreePath: string,
   paths: readonly string[]
-): Promise<void> {
-  await createWorktreeLinkedPaths(primaryPath, worktreePath, paths, { platform: 'linux' })
-}
+): Promise<void> =>
+  createWorktreeLinkedPaths(primaryPath, worktreePath, paths, { platform: 'linux' })
 
 export {
   removeWorktreeLinkedPaths,

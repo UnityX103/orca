@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { ChevronLeft } from 'lucide-react-native'
 import { NavBar } from '../../components/nav-bar/NavBar'
 import { NavBarButton } from '../../components/nav-bar/NavBarButton'
+import { formatAttachmentPreviewError } from './MobileChatAttachmentPreview'
 import { useWorkspaceRouteHandoff } from '../../navigation/workspace-route-handoff'
 import { useWorkspaceClient } from '../../worktree/execution-hosts/use-workspace-client'
 import { useMobileTranslation, useMobileUiLocale } from '../../i18n/use-mobile-translation'
@@ -316,10 +317,16 @@ export function MobileChatAttachmentFilePreview({
       </View>
     )
   } else if (state.status === 'error') {
+    const error =
+      state.error instanceof Error &&
+      state.error.message !== TEXT_ATTACHMENT_HOST_UPDATE_ERROR &&
+      !(state.error instanceof AttachmentOverSizeLimitError)
+        ? formatAttachmentPreviewError(state.error.message, t)
+        : state.error
     body = (
       <MobileChatAttachmentErrorBody
         hostId={params.hostId}
-        error={state.error}
+        error={error}
         swipe={swipe}
         onRetry={() => setAttempt(attempt + 1)}
       />

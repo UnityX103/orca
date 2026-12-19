@@ -6,7 +6,6 @@ import type {
   HostedReviewProvider
 } from '../../shared/source-control/hosted-review/hosted-review-contracts'
 import { cnbForgeProvider } from '../cnb/forge-provider'
-import { createGitHubPullRequest } from '../github/client/create/create-github-pull-request'
 import { getGitHubPRLookupRateLimitBlock } from '../github/client/lookup/pr-lookup-rate-limit'
 import { getPRForBranchOutcome } from '../github/client/lookup/pr-for-branch-outcome'
 import { getRepoSlug } from '../github/client/fetch/repo-slug-upstream'
@@ -77,7 +76,7 @@ const gitLabForgeProvider = {
   id: 'gitlab',
   supportsReviewCreation: true,
   resolveRepository: async (context) => {
-    const { getProjectSlug } = await import('../gitlab/merge-requests/merge-request-lookup')
+    const { getProjectSlug } = await import('../gitlab/projects/gitlab-project-slug')
     return getProjectSlug(
       context.repoPath,
       forgeConnectionId(context),
@@ -187,7 +186,10 @@ const gitHubForgeProvider = {
         : await getPRForBranchOutcome(input.repoPath, '', input.number, forgeConnectionId(input))
     return unwrapGitHubPRForBranchOutcome(outcome)
   },
-  createReview: createGitHubPullRequest
+  createReview: async (...args) =>
+    (await import('../github/client/create/create-github-pull-request')).createGitHubPullRequest(
+      ...args
+    )
 } satisfies ForgeProvider
 
 const bitbucketForgeProvider = {

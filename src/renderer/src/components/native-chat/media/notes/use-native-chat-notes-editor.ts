@@ -1,26 +1,27 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { NativeChatImageSet, NativeChatNoteImage } from './native-chat-image-notes'
 import {
-  groupNativeChatNotesByFrame,
-  NATIVE_CHAT_NOTE_MAX_FRAMES,
-  nativeChatSameNoteFrame,
+  nativeChatSameNoteMark,
   renumberNativeChatNotes,
   type NativeChatMediaNote,
   type NativeChatNoteMark
 } from './native-chat-media-notes'
+import {
+  exceedsFrameLimit,
+  notesHistoryTarget,
+  useNotesHistoryMedia,
+  type NotesSnapshot
+} from './native-chat-notes-history-media'
 
-/** What the panel's prompt asks about: an unadded note, or an unsaved change to one. */
 export type NativeChatNotesConfirm = { reason: 'close' | 'done' | 'replace' | 'cancel' | 'clear' }
 
 export type NativeChatNotesStatus =
-  | { kind: 'removed'; count: number }
+  | { kind: 'removed' }
   | { kind: 'frame-limit' }
-  /** `discard`: Close's way out when the notes can't go to the message box (closes without them);
-   *  `copy` takes their text to the clipboard first, so Discard need not lose them. */
   | { kind: 'error'; message: string; discard?: () => void; copy?: () => void }
 
-/** Undo steps kept per viewer. */
 const HISTORY_MAX = 50
+const EMPTY_DRAFT = { text: '', edited: false }
 
 let noteSequence = 0
 const nextNoteId = (): string => `note-${Date.now().toString(36)}-${(noteSequence += 1)}`
@@ -29,48 +30,51 @@ const nextNoteId = (): string => `note-${Date.now().toString(36)}-${(noteSequenc
 export function useNativeChatNotesEditor(initial: {
   notes?: readonly NativeChatMediaNote[]
   imageSet?: NativeChatImageSet
-  /** Marks already drawn into the image; new numbers continue after them. */
   offset?: number
+  imageSrc?: string
 }) {
   const [offset] = useState(initial.offset ?? 0)
   const { imageSet } = initial
   const [notes, setNotes] = useState<NativeChatMediaNote[]>(() => [...(initial.notes ?? [])])
   const [pending, setPending] = useState<NativeChatMediaNote | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [draftText, setDraftText] = useState('')
+  const [{ text: draftText, edited }, setDraft] = useState(EMPTY_DRAFT)
   const [confirm, setConfirm] = useState<NativeChatNotesConfirm | null>(null)
   const [status, setStatus] = useState<NativeChatNotesStatus | null>(null)
-  // Every change to the notes can be undone and redone, as in Orca's other annotation tools.
-  const [past, setPast] = useState<NativeChatMediaNote[][]>([])
-  const [future, setFuture] = useState<NativeChatMediaNote[][]>([])
-  // While Close prepares the marked image, the notes it draws can't change under it.
+  const [past, setPast] = useState<NotesSnapshot[]>([])
+  const [future, setFuture] = useState<NotesSnapshot[]>([])
   const lockedRef = useRef(false)
   const [locked, setLockedState] = useState(false)
   const setLocked = useCallback((next: boolean) => {
     lockedRef.current = next
     setLockedState(next)
   }, [])
-  const record = useCallback((before: NativeChatMediaNote[]) => {
-    setPast((current) => [...current.slice(1 - HISTORY_MAX), before])
+  // Empty states show the current original. Restoring marks must restore the image they were drawn on.
+  const [restoredSrc, setRestoredSrc] = useState<string>()
+  if (restoredSrc && !notes.length) {
+    setRestoredSrc(undefined)
+  }
+  const imageSrc = notes.length || pending ? (restoredSrc ?? initial.imageSrc) : undefined
+  const snapshot = useMemo(
+    () => ({ notes, imageSrc: notes.length ? imageSrc : undefined }),
+    [notes, imageSrc]
+  )
+  const record = useCallback(() => {
+    setPast((current) => [...current.slice(1 - HISTORY_MAX), snapshot])
     setFuture([])
-  }, [])
+  }, [snapshot])
 
   const editing = editingId ? (notes.find((note) => note.id === editingId) ?? null) : null
-  // Opening a note to read it is not a change; only different words are unsaved.
-  const hasUnadded = pending
-    ? draftText.trim() !== ''
-    : editing
-      ? draftText.trim() !== '' && draftText.trim() !== editing.text
-      : false
+  const text = draftText.trim()
+  const hasUnadded = edited && text !== ''
 
   const closeEditor = useCallback(() => {
     setPending(null)
     setEditingId(null)
-    setDraftText('')
+    setDraft(EMPTY_DRAFT)
     setConfirm(null)
   }, [])
 
-  /** Starts a note on a new mark; false when the user must first add or discard the open one. */
   const place = useCallback(
     (mark: NativeChatNoteMark, time?: number, image?: NativeChatNoteImage): boolean => {
       if (lockedRef.current) {
@@ -80,45 +84,41 @@ export function useNativeChatNotesEditor(initial: {
         setConfirm({ reason: 'replace' })
         return false
       }
-      const frames = groupNativeChatNotesByFrame(notes)
-      const newFrame = !frames.some((group) => nativeChatSameNoteFrame(group[0]?.time, time))
-      if (newFrame && frames.length >= NATIVE_CHAT_NOTE_MAX_FRAMES) {
-        setStatus({ kind: 'frame-limit' })
-        return false
-      }
-      setStatus(null)
-      setEditingId(null)
-      setDraftText('')
-      setPending({
+      const pin = {
         id: nextNoteId(),
         number: offset + notes.length + 1,
         text: '',
         mark,
         ...(image ? { image } : {}),
         ...(time === undefined ? {} : { time })
-      })
+      }
+      if (exceedsFrameLimit(notes, pin)) {
+        setStatus({ kind: 'frame-limit' })
+        return false
+      }
+      setStatus(null)
+      setEditingId(null)
+      setDraft(EMPTY_DRAFT)
+      setPending(pin)
       return true
     },
     [hasUnadded, notes, offset]
   )
 
-  /** Adds the open note or saves the change; false when there are no words to keep. */
   const commit = useCallback((): boolean => {
-    const text = draftText.trim()
     if (!text || lockedRef.current) {
       return false
     }
-    record(notes)
     if (pending) {
+      record()
       setNotes((current) => [...current, { ...pending, text }])
-    } else if (editingId) {
-      setNotes((current) =>
-        current.map((note) => (note.id === editingId ? { ...note, text } : note))
-      )
+    } else if (editing && editing.text.trim() !== text) {
+      record()
+      setNotes((current) => current.map((n) => (n.id === editing.id ? { ...n, text } : n)))
     }
     closeEditor()
     return true
-  }, [closeEditor, draftText, editingId, notes, pending, record])
+  }, [closeEditor, editing, pending, record, text])
 
   const selectImage = useCallback(
     (index: number): boolean => {
@@ -154,7 +154,7 @@ export function useNativeChatNotesEditor(initial: {
       }
       setPending(null)
       setEditingId(id)
-      setDraftText(note.text)
+      setDraft({ text: note.text, edited: false })
       return true
     },
     [hasUnadded, notes, imageSet, selectImage]
@@ -166,7 +166,7 @@ export function useNativeChatNotesEditor(initial: {
       if (at === -1 || lockedRef.current) {
         return
       }
-      record(notes)
+      record()
       setNotes(
         renumberNativeChatNotes(
           notes.filter((note) => note.id !== id),
@@ -177,7 +177,7 @@ export function useNativeChatNotesEditor(initial: {
       if (editingId === id) {
         closeEditor()
       }
-      setStatus({ kind: 'removed', count: 1 })
+      setStatus({ kind: 'removed' })
     },
     [closeEditor, editingId, notes, offset, record]
   )
@@ -186,58 +186,68 @@ export function useNativeChatNotesEditor(initial: {
     if (notes.length === 0 || lockedRef.current) {
       return
     }
-    // Words not yet added would be lost with no Undo: they are added or discarded first, then Clear
-    // goes on (the viewer finishes it once the answered note is settled).
     if (hasUnadded) {
       setConfirm({ reason: 'clear' })
       return
     }
-    record(notes)
+    record()
     setNotes([])
     closeEditor()
-    setStatus({ kind: 'removed', count: notes.length })
+    setStatus({ kind: 'removed' })
   }, [closeEditor, hasUnadded, notes, record])
 
-  /** Shows an earlier or later set of notes. A note being written stays open, numbered after them;
-   *  an edit of a note that isn't in that set closes. */
+  const targetState = { locked, pending, initialImageSrc: initial.imageSrc, edited, editingId }
+  const previous = notesHistoryTarget(past.at(-1), targetState)
+  const next = notesHistoryTarget(future[0], targetState)
+  const removedCount = Math.max(0, (previous?.notes.length ?? 0) - notes.length)
+
   const applyHistory = useCallback(
-    (shown: NativeChatMediaNote[]) => {
+    ({ notes: shown, imageSrc: src }: NotesSnapshot) => {
+      if (lockedRef.current) {
+        return false
+      }
+      setRestoredSrc(src)
       setNotes(shown)
       setPending((current) => (current ? { ...current, number: offset + shown.length + 1 } : null))
-      if (editingId && !shown.some((note) => note.id === editingId)) {
+      const restored = editingId && shown.find((note) => note.id === editingId)
+      if (editingId && !restored) {
         closeEditor()
+      } else if (restored) {
+        setDraft((draft) => (draft.edited ? draft : { text: restored.text, edited: false }))
       }
       setStatus(null)
+      return true
     },
     [closeEditor, editingId, offset]
   )
 
   const undo = useCallback((): boolean => {
-    const previous = past.at(-1)
-    if (!previous || lockedRef.current) {
+    if (!previous || !applyHistory(previous)) {
       return false
     }
     setPast(past.slice(0, -1))
-    setFuture((current) => [notes, ...current])
-    applyHistory(previous)
+    setFuture((current) => [snapshot, ...current])
     return true
-  }, [applyHistory, notes, past])
+  }, [applyHistory, past, previous, snapshot])
 
   const redo = useCallback((): boolean => {
-    const next = future[0]
-    if (!next || lockedRef.current) {
+    if (!next || !applyHistory(next)) {
       return false
     }
     setFuture(future.slice(1))
-    setPast((current) => [...current, notes])
-    applyHistory(next)
+    setPast((current) => [...current, snapshot])
     return true
-  }, [applyHistory, future, notes])
+  }, [applyHistory, future, next, snapshot])
 
-  /** Notes held from an earlier visit, once the viewer knows its chat. */
   const restore = useCallback(
-    (held: readonly NativeChatMediaNote[]) => setNotes(renumberNativeChatNotes([...held], offset)),
-    [offset]
+    (held: readonly NativeChatMediaNote[]) => {
+      if (exceedsFrameLimit(held, pending)) {
+        setStatus({ kind: 'frame-limit' })
+        return
+      }
+      setNotes(renumberNativeChatNotes([...held], offset))
+    },
+    [offset, pending]
   )
 
   const move = useCallback(
@@ -246,88 +256,58 @@ export function useNativeChatNotesEditor(initial: {
         return
       }
       setPending((current) => (current?.id === id ? { ...current, mark } : current))
-      if (notes.some((note) => note.id === id)) {
-        record(notes)
+      if (notes.some((note) => note.id === id && !nativeChatSameNoteMark(note.mark, mark))) {
+        record()
         setNotes((current) => current.map((note) => (note.id === id ? { ...note, mark } : note)))
       }
     },
     [notes, record]
   )
 
-  // Typing waits too: words typed after Close captured the note would be lost when it closes.
-  const typeDraftText = useCallback((text: string) => {
-    if (!lockedRef.current) {
-      setDraftText(text)
-    }
-  }, [])
+  // Only typing can revert an edit. Undo may pass through a saved version with the same words.
+  const typeDraftText = useCallback(
+    (value: string) => {
+      if (!lockedRef.current) {
+        setDraft({ text: value, edited: value.trim() !== (editing?.text.trim() ?? '') })
+      }
+    },
+    [editing?.text]
+  )
 
-  // The video frames Undo or Redo can bring notes back on: their captures are kept too.
-  const historyTimes = useMemo(
-    () => [
-      ...new Set(
-        [...past, ...future].flatMap((state) =>
-          state.flatMap((note) => (note.time === undefined ? [] : [note.time]))
-        )
-      )
-    ],
-    [future, past]
-  )
-  return useMemo(
-    () => ({
-      notes,
-      imageSet,
-      selectImage,
-      historyTimes,
-      pending,
-      editing,
-      draftText,
-      setDraftText: typeDraftText,
-      hasUnadded,
-      confirm,
-      setConfirm,
-      status,
-      setStatus,
-      canUndo: past.length > 0,
-      locked,
-      setLocked,
-      place,
-      open,
-      commit,
-      closeEditor,
-      remove,
-      clear,
-      undo,
-      redo,
-      restore,
-      move
-    }),
-    [
-      notes,
-      imageSet,
-      selectImage,
-      historyTimes,
-      pending,
-      editing,
-      draftText,
-      hasUnadded,
-      confirm,
-      status,
-      past,
-      locked,
-      setLocked,
-      typeDraftText,
-      redo,
-      restore,
-      place,
-      open,
-      commit,
-      closeEditor,
-      remove,
-      clear,
-      undo,
-      move
-    ]
-  )
+  const { imageSources, historyTimes } = useNotesHistoryMedia(past, snapshot, future)
+  return {
+    notes,
+    imageSet,
+    selectImage,
+    historyTimes,
+    imageSources,
+    imageSrc,
+    pending,
+    editing,
+    draftText,
+    setDraftText: typeDraftText,
+    hasUnadded,
+    confirm,
+    setConfirm,
+    status,
+    setStatus,
+    canUndo: past.length > 0,
+    canApplyRemovalUndo: removedCount > 0,
+    removedCount,
+    canRedo: future.length > 0,
+    locked,
+    setLocked,
+    place,
+    open,
+    commit,
+    closeEditor,
+    remove,
+    clear,
+    undo,
+    redo,
+    restore,
+    move
+  }
 }
 
 export type NativeChatNotesEditor = ReturnType<typeof useNativeChatNotesEditor>

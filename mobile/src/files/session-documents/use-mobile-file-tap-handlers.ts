@@ -7,11 +7,13 @@ import type { MobileNativeChatOpenFileOptions } from '../../session/native-chat/
 import { useCallback, useLayoutEffect, useRef, type MutableRefObject } from 'react'
 import { translate } from '../../i18n/mobile-i18n'
 import type { ParsedFileLinkLocation } from '../../../../src/shared/file-links/file-link-location'
+import type { TerminalFileTapFallback } from '../../terminal/webview/terminal-webview-contract'
 import { hostStackRouteHref } from '../../navigation/host-stack-navigation'
 import { useWorkspaceExecutionHost } from '../../navigation/workspace-execution-host'
 import { useWorkspaceRouteHandoff } from '../../navigation/workspace-route-handoff'
 import { triggerSelection } from '../../platform/haptics/haptics'
 import { openMobileFileTap, type FileTapSessionTab } from './mobile-file-tap-open'
+import { resolveTerminalFileTapFailure } from './mobile-file-tap-fallback'
 import { mobileSessionRouteTarget } from '../../session/mobile-session-route'
 import { openMobileNativeChatFileTap } from '../../session/native-chat/visual/mobile-native-chat-open-file'
 import { createClientAuthorityEpoch } from '../../transport/connection/client-authority-epoch'
@@ -34,13 +36,21 @@ type MobileFileTapHandlerOptions<T extends FileTapSessionTab> = {
   scheduleDelayedAction: (callback: () => void, delayMs: number) => unknown
   reportChatTapFailure: (message: string) => void
   getSendCompletionGeneration: () => number
+  getTerminalInteractionGeneration?: () => number
+  getLiveInteractionGeneration?: () => number
+  onUnresolvedTerminalTap?: (handle: string) => void
+  onUnresolvedTerminalClick?: (handle: string, bytes: string) => void
 }
 
 // Share stable dispatch-time handlers and activation sequence so newer terminal/chat file taps supersede in-flight opens.
 export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
   options: MobileFileTapHandlerOptions<T>
 ): {
-  handleFileTap: (handle: string, candidates: readonly ParsedFileLinkLocation[]) => void
+  handleFileTap: (
+    handle: string,
+    candidates: readonly ParsedFileLinkLocation[],
+    fallback?: TerminalFileTapFallback
+  ) => void
   handleNativeChatFileTap: (
     pathText: string,
     cwd?: string,
@@ -55,8 +65,12 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
     getActiveSessionTabType,
     getSessionTabs,
     getSendCompletionGeneration,
+    getTerminalInteractionGeneration,
+    getLiveInteractionGeneration,
     hostId,
     nativeChatSessionId,
+    onUnresolvedTerminalClick,
+    onUnresolvedTerminalTap,
     structuredAttachments,
     scheduleDelayedAction,
     reportChatTapFailure,
@@ -83,8 +97,12 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
       getActiveSessionTabType,
       getSessionTabs,
       getSendCompletionGeneration,
+      getTerminalInteractionGeneration,
+      getLiveInteractionGeneration,
       hostId,
       nativeChatSessionId,
+      onUnresolvedTerminalClick,
+      onUnresolvedTerminalTap,
       structuredAttachments,
       scheduleDelayedAction,
       reportChatTapFailure,
@@ -102,8 +120,12 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
     getActiveSessionTabType,
     getSessionTabs,
     getSendCompletionGeneration,
+    getTerminalInteractionGeneration,
+    getLiveInteractionGeneration,
     hostId,
     nativeChatSessionId,
+    onUnresolvedTerminalClick,
+    onUnresolvedTerminalTap,
     structuredAttachments,
     router,
     scheduleDelayedAction,
@@ -115,7 +137,11 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
   ])
 
   const handleFileTap = useCallback(
-    (handle: string, candidates: readonly ParsedFileLinkLocation[]) => {
+    (
+      handle: string,
+      candidates: readonly ParsedFileLinkLocation[],
+      fallback?: TerminalFileTapFallback
+    ) => {
       const current = optionsRef.current
       if (
         handle !== current.activeHandleRef.current ||
@@ -125,7 +151,10 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
         return
       }
       const activationSeq = ++activationSeqRef.current
+      const tapStartedAtMs = Date.now()
       const sourceNavigationGeneration = current.getSendCompletionGeneration()
+      const sourceTerminalInteractionGeneration = current.getTerminalInteractionGeneration?.()
+      const sourceLiveInteractionGeneration = current.getLiveInteractionGeneration?.()
       const sourceAuthority = authorityRef.current.token()
       openMobileFileTap<T>({
         client: current.client,
@@ -153,15 +182,26 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
         }),
         switchSessionTab: current.switchSessionTab,
         scheduleDelayedAction: current.scheduleDelayedAction,
-        onOpenFailed: ({ kind, message, pathText }) => {
-          if (kind === 'failed') {
-            current.reportChatTapFailure(
-              message?.trim() ||
-                translate('files.markdownFileLink.openFailed', "Couldn't open {{path}}", {
-                  path: pathText
-                })
-            )
-          }
+        onOpenFailed: (failure) => {
+          const latest = optionsRef.current
+          resolveTerminalFileTapFailure({
+            failure,
+            fallback,
+            tapStartedAtMs,
+            sourceTerminalInteractionGeneration,
+            currentTerminalInteractionGeneration: latest.getTerminalInteractionGeneration?.(),
+            sourceLiveInteractionGeneration,
+            currentLiveInteractionGeneration: latest.getLiveInteractionGeneration?.(),
+            onFallbackTap: () => latest.onUnresolvedTerminalTap?.(handle),
+            onFallbackClick: (bytes) => latest.onUnresolvedTerminalClick?.(handle, bytes),
+            onReportFailure: ({ message, pathText }) =>
+              latest.reportChatTapFailure(
+                message?.trim() ||
+                  translate('files.markdownFileLink.openFailed', "Couldn't open {{path}}", {
+                    path: pathText
+                  })
+              )
+          })
         }
       })
     },

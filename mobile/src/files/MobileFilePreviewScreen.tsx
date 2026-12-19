@@ -14,8 +14,9 @@ import { loadMobileFilePreview } from './preview/mobile-file-preview-request'
 import { MobileFilePreviewDiscardModal } from './preview/MobileFilePreviewDiscardModal'
 import { TransientToast, useTransientToast } from '../components/feedback/TransientToast'
 import { MobileFilePreviewBody } from './preview/MobileFilePreviewBody'
-import { MobileFilePreviewHeader } from './preview/MobileFilePreviewHeader'
 import { usePreviewSourceMode } from './preview/documents/MobilePreviewSourceTabs'
+import { MobileFilePreviewHeader } from './preview/MobileFilePreviewHeader'
+import { useMobileFilePreviewShare } from './preview/use-mobile-file-preview-share'
 import {
   displayNameFromPreviewPath,
   type MobileFilePreviewRouteState
@@ -270,6 +271,8 @@ function MobileFilePreviewDocument({
       ? (previewParams.absolutePath ?? '')
       : (previewParams?.relativePath ?? '')
   const title = previewParams?.name ?? displayNameFromPreviewPath(displayPath)
+  const worktreeId = previewSource?.source === 'worktree' ? previewSource.worktreeId : undefined
+  const share = useMobileFilePreviewShare(previewSourceKey, worktreeId, title, displayPath)
   const worktreeLabel = getWorktreeLabel(
     previewParams?.worktreeName,
     previewParams?.worktreeId ?? '',
@@ -305,26 +308,32 @@ function MobileFilePreviewDocument({
   return (
     <View style={styles.container}>
       <MobileFilePreviewHeader
-        previewParams={previewParams}
-        client={client}
-        previewSource={previewSource}
-        displayPath={displayPath}
         title={title}
-        worktreeLabel={worktreeLabel}
-        mediaNav={mediaNav}
+        subtitle={
+          previewParams
+            ? mediaNav
+              ? `${mediaNav.positionLabel} · ${worktreeLabel}`
+              : worktreeLabel
+            : undefined
+        }
+        params={previewParams}
+        client={client}
+        source={previewSource}
+        displayPath={displayPath}
         preview={preview}
-        previewMode={previewMode}
-        onPreviewModeChange={setPreviewMode}
+        share={share}
         editing={editing}
         canEdit={canEdit}
+        isArtifact={isArtifact}
         canSave={canSave}
         saving={saving}
         hasConflict={conflict !== null}
-        isArtifact={isArtifact}
         draftContent={draftContent}
         hasUnsavedDraft={hasUnsavedDraft}
+        previewMode={previewMode}
+        onPreviewModeChange={setPreviewMode}
         onBack={requestBack}
-        onStartEdit={() => setEditRequested(true)}
+        onEdit={() => setEditRequested(true)}
         onSave={() => void save('save')}
         showToast={showToast}
       />
@@ -332,7 +341,7 @@ function MobileFilePreviewDocument({
         preview={preview}
         client={client}
         connected={connState === 'connected'}
-        worktreeId={previewSource?.source === 'worktree' ? previewSource.worktreeId : undefined}
+        worktreeId={worktreeId}
         relativePath={displayPath}
         title={title || t('files.filePreviewScreen.fileTitle', 'File')}
         editable={editing}
@@ -350,6 +359,11 @@ function MobileFilePreviewDocument({
         }
         onRetry={retry}
         swipe={mediaNav?.swipe ?? null}
+        unavailableAction={
+          share && !share.busy && !share.failure
+            ? { label: t('files.fileExplorerRowActions.share', 'Share'), onPress: share.onPress }
+            : null
+        }
         onTerminalArtifactSourceRefreshed={(source) => {
           previewSourceRef.current = source
           setPreviewSource(source)

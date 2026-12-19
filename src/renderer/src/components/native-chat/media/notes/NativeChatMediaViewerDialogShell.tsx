@@ -1,41 +1,32 @@
 import { useCallback, useRef, useState } from 'react'
 import { DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useImagePreviewCloseShortcut } from '@/components/editor/viewer-viewport/use-image-preview-close-shortcut'
+import { useNativeChatImageFrame } from '../images/native-chat-image-original'
+import type { NativeChatMediaViewerProps, ViewerActions } from './native-chat-media-viewer-props'
 import {
   useNativeChatMediaViewerFocus,
   useNativeChatMediaViewerFocusSession
 } from './use-native-chat-media-viewer-focus'
 
-export type ViewerDialogActions = {
-  focusMedia: () => void
-  close: () => Promise<void>
-  onEscapeKeyDown: (event: KeyboardEvent) => void
-  onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void
-}
+export type ViewerDialogActions = ViewerActions
 
 export type ViewerDialogBodyState = {
   mediaKey: string
   actionsRef: React.RefObject<ViewerDialogActions | null>
-  animateSwap: boolean
+  picture: ReturnType<typeof useNativeChatImageFrame>
   frozenDockTop: number | null
   onFreezeDockTop: (top: number | null) => void
 }
 
 export function NativeChatMediaViewerDialogShell({
-  title,
+  props,
   mediaKey,
-  copySrc,
   isVideo,
-  onInteractOutside,
-  onCloseAutoFocus,
   children
 }: {
-  title: string
+  props: NativeChatMediaViewerProps
   mediaKey: string
-  copySrc?: string
   isVideo: boolean
-  onCloseAutoFocus?: (event: Event) => void
-  onInteractOutside?: React.ComponentProps<typeof DialogContent>['onInteractOutside']
   children: (state: ViewerDialogBodyState) => React.ReactNode
 }): React.JSX.Element {
   const focusSession = useNativeChatMediaViewerFocusSession()
@@ -46,12 +37,9 @@ export function NativeChatMediaViewerDialogShell({
     true,
     isVideo
   )
-  const [stepState, setStepState] = useState({ key: mediaKey, stepped: false })
+  const picture = useNativeChatImageFrame(mediaKey, props)
   // Kept on the stationary shell so repeated Next/Previous clicks never shift the dock under the pointer.
   const [frozenDockTop, setFrozenDockTop] = useState<number | null>(null)
-  if (stepState.key !== mediaKey) {
-    setStepState({ key: mediaKey, stepped: true })
-  }
   const focusMedia = useCallback(() => actionsRef.current?.focusMedia(), [])
   const focusHandlers = useNativeChatMediaViewerFocus(focusSession, focusMedia)
 
@@ -61,11 +49,11 @@ export function NativeChatMediaViewerDialogShell({
       aria-describedby={undefined}
       showCloseButton={false}
       surface="media-canvas"
-      data-native-chat-copy-image-src={copySrc}
+      data-native-chat-copy-image-src={picture.copySrc}
       {...focusHandlers}
-      onCloseAutoFocus={onCloseAutoFocus ?? focusHandlers.onCloseAutoFocus}
+      onCloseAutoFocus={props.onCloseAutoFocus ?? focusHandlers.onCloseAutoFocus}
       onInteractOutside={(event) => {
-        onInteractOutside?.(event)
+        props.onInteractOutside?.(event)
         if (!event.defaultPrevented) {
           event.preventDefault()
           if (!isVideo) {
@@ -76,11 +64,11 @@ export function NativeChatMediaViewerDialogShell({
       onEscapeKeyDown={(event) => actionsRef.current?.onEscapeKeyDown(event)}
       onKeyDown={(event) => actionsRef.current?.onKeyDown(event)}
     >
-      <DialogTitle className="sr-only">{title}</DialogTitle>
+      <DialogTitle className="sr-only">{props.title}</DialogTitle>
       {children({
         mediaKey,
         actionsRef,
-        animateSwap: stepState.stepped,
+        picture,
         frozenDockTop,
         onFreezeDockTop: setFrozenDockTop
       })}

@@ -355,6 +355,12 @@ function MediaDownload({
     return <MobileMediaPlayback key={state.uri} uri={state.uri} {...playback} />
   }
   if ('hostOutdated' in state || 'error' in state) {
+    const error =
+      'error' in state && state.error === 'File changed during download. Retry the preview'
+        ? t('files.fileMediaPreview.changed', 'File changed during download. Retry the preview')
+        : 'error' in state
+          ? state.error
+          : ''
     return (
       <MobileMediaSwipeStage swipe={swipe}>
         {'hostOutdated' in state ? (
@@ -366,7 +372,7 @@ function MediaDownload({
             )}
           />
         ) : (
-          <MobileLoadErrorState error={state.error} onRetry={() => setAttempt(attempt + 1)} />
+          <MobileLoadErrorState error={error} onRetry={() => setAttempt(attempt + 1)} />
         )}
       </MobileMediaSwipeStage>
     )

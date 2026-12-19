@@ -13,6 +13,7 @@ export {
   nativeChatOneLineName,
   nativeChatPathFileName,
   nativeChatSameNoteFrame,
+  nativeChatSameNoteMark,
   nativeChatSentNotesNumberMax,
   nativeChatUniqueNotesImageName,
   renumberNativeChatNotes,

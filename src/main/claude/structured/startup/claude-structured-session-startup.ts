@@ -46,6 +46,8 @@ import {
   readClaudeSettingsAutoDisabled,
   readClaudeSettingsBypassDisabled
 } from '../permissions/claude-full-access-refusal'
+import { syncClaudeBackgroundCompaction } from '../launch/claude-background-compaction'
+import type { StructuredAgentSessionLogger } from '../../../native-chat/agent-session-wire/host/structured-agent-session-logger'
 import type {
   ClaudeAuthDiagnostic,
   ClaudeStructuredSessionEvent
@@ -233,6 +235,8 @@ export async function openClaudeSession(input: {
   diagnose: (diagnostic: ClaudeAuthDiagnostic) => void
   onLateRefusal: (error: Error) => void
   report: (event: ClaudeStartupReport) => void
+  backgroundCompaction?: () => boolean
+  logger?: StructuredAgentSessionLogger
 }): Promise<ClaudeOpenFacts> {
   const { session } = input
   const initialized = await input.facts
@@ -277,6 +281,13 @@ async function settleClaudeStartupSettings(
     session.bypassDisabled ??= readClaudeSettingsBypassDisabled(settings)
     session.autoDisabled ??= readClaudeSettingsAutoDisabled(settings)
     syncClaudeExternalAuth(session, initialized, settings)
+    void syncClaudeBackgroundCompaction({
+      session,
+      backgroundCompaction: input.backgroundCompaction,
+      settings,
+      timeoutMs: initialized.requestTimeoutMs,
+      logger: input.logger
+    })
   }
   if (!input.isCurrent() || token.pending || session.settingsObservation !== token) {
     return

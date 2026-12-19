@@ -32,6 +32,7 @@ import {
   mainWindow
 } from '../../window/app-window-registry'
 import { abortMainProcessQuit } from '../quit/main-process-quit'
+import { freezeWindowOwnershipForQuit } from '../../window/ownership/window-ownership-quit'
 import {
   clearExpectedRendererReload,
   markExpectedRendererReload,
@@ -121,8 +122,7 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
       cancelSOrcaUpdateRestart()
     },
     onSessionEnd: () => {
-      state.core.runtime?.windowOwnership.freezeForQuit()
-      state.store?.markQuitPending()
+      freezeWindowOwnershipForQuit()
     },
     onRendererProcessGone: (details, webContentsId, liveness) => {
       recordProcessGoneCrash(
@@ -244,6 +244,8 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
       stopSyntheticTitleSpinnerTimer()
     }
   })
+  // Watch before async service setup so readiness queries never see a registered-but-unwatched window.
+  watchBrowserMainWindowReadiness(window)
   const hostInitialization = Promise.withResolvers<void>()
   if (!backendOwned) {
     try {
@@ -274,7 +276,6 @@ export async function openMainWindow(options: MainWindowOpenOptions = {}): Promi
   window.on('restore', publishResourceVisibility)
   window.on('hide', publishResourceVisibility)
   window.on('minimize', publishResourceVisibility)
-  watchBrowserMainWindowReadiness(window)
   trackBrowserExtensionMainWindowIfLoaded(window)
   window.on('show', resumeSyntheticTitleSpinnerTimer)
   window.on('restore', resumeSyntheticTitleSpinnerTimer)

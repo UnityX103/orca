@@ -2,6 +2,7 @@ import { dirname } from 'node:path'
 import type { OnboardingAgentSurfaceCohort } from '../../../../shared/telemetry/telemetry-settings-types'
 import { ProtectedSecretPersistence } from '../../../credentials/protected-secret-persistence'
 import { hydrateProfileSecretsForLoad } from '../../loading-store/profile-loading/hydrate-profile-secrets'
+import { createInitialHomeProject } from '../../loading-store/profile-loading/initial-home-workspace'
 import { Store } from '../../loading-store/store'
 import { ensureProfileStatePreMigrationBackup } from '../backup/profile-state-pre-migration-backup'
 import { runProfileStateBackupWorker } from '../backup/profile-state-backup-worker'
@@ -15,7 +16,10 @@ import {
   ProfileStateWorkerAuthority,
   type ProfileStateWorkerAuthorityOptions
 } from '../profile-state-worker-authority'
-import { openProfileStateDatabaseReadOnly } from '../database/profile-state-database'
+import {
+  openProfileStateDatabaseReadOnly,
+  ProfileStateWalSharedMemoryError
+} from '../database/profile-state-database'
 import {
   isNonCorruptProfileStateOpenError,
   ProfileStateDatabaseOpenError
@@ -26,9 +30,10 @@ import { ProfileStateWriterError } from '../writer/profile-state-writer-errors'
 // Startup waits on this copy; a stalled disk must fall back to skipping the repairs, not hang the boot.
 const STARTUP_BACKUP_TIMEOUT_MS = 30_000
 
-/** Publish state only after a worker owns its exact bootstrap revision. */
+/** Hand off the admitted revision, including when the first write opens the worker. */
 export async function createLiveProfileStateStore(
   options: ProfileStateStoreFactoryOptions & {
+    initializeHomeWorkspace?: boolean
     assignOnboardingAgentSurfaceCohort?: () => OnboardingAgentSurfaceCohort
   },
   workerOptions: ProfileStateWorkerAuthorityOptions = {}
@@ -40,16 +45,33 @@ export async function createLiveProfileStateStore(
   // Consume before retirement to preserve the bootstrap revision fence.
   const parsed = initial.takeParsedState?.()
   const serializedState = initial.serializedState
-  const authority = new ProfileStateWorkerAuthority(
-    initial.authority.retireForWorker(),
-    workerOptions
-  )
-  let workerReady = false
+  let admitted = false
+  // Before admission, the startup recovery path owns error reporting.
+  const authority = new ProfileStateWorkerAuthority(initial.authority.retireForWorker(), {
+    ...workerOptions,
+    onFailure: (error) => {
+      if (admitted) {
+        workerOptions.onFailure?.(error)
+      }
+    },
+    onSaveDelayChanged: (delayed) => {
+      if (admitted) {
+        workerOptions.onSaveDelayChanged?.(delayed)
+      }
+    }
+  })
   try {
     const { loadRecycleJournal } =
       await import('../../../workspaces/recycle/worktree-recycle-journal')
-    await Promise.all([authority.ready, loadRecycleJournal(dirname(options.dataFile))])
-    workerReady = true
+    // Newly created and migrated databases were just validated. Existing files still need
+    // the worker's off-main integrity check, schema upgrades and writable revision fence.
+    await Promise.all([
+      prepared.classification === 'sqlite-only' || prepared.classification === 'both'
+        ? authority.assertCurrentRevision()
+        : Promise.resolve(),
+      loadRecycleJournal(dirname(options.dataFile))
+    ])
+    admitted = true
     // COMPAT(profile-pre-migration-backup): profile copy before the layout repairs at load; remove one release after the window-owned path is deleted.
     const skipLayoutOwnerLoadRepairs =
       (await ensureProfileStatePreMigrationBackup(options.databaseFile, options.profileId, (job) =>
@@ -74,7 +96,12 @@ export async function createLiveProfileStateStore(
     const store = new Store({
       dataFile: options.dataFile,
       storageAuthority: options.storageAuthority,
-      initializeHomeWorkspace: options.initializeHomeWorkspace,
+      initialHomeProject:
+        options.initializeHomeWorkspace && parsed === undefined && serializedState === undefined
+          ? await createInitialHomeProject(`${options.databaseFile}.initial-home`)
+          : undefined,
+      // The loader enrolls only a profile with no stored document, minting its identity on this
+      // launch; a first boot that published its empty database but never committed counts.
       assignOnboardingAgentSurfaceCohort: options.assignOnboardingAgentSurfaceCohort,
       profileStateAuthority: authority,
       protectedSecrets,
@@ -109,7 +136,11 @@ export async function createLiveProfileStateStore(
     } catch (closeError) {
       console.error('[persistence] Failed to close a refused profile writer:', closeError)
     }
-    if (!workerReady) {
+    if (!admitted) {
+      if (error instanceof ProfileStateDatabaseOpenError && error.code === 'wal-shm-unsupported') {
+        // The writer sends only the code, message and SQLite cause. We already know its path.
+        throw new ProfileStateWalSharedMemoryError(options.databaseFile, error.cause)
+      }
       if (
         error instanceof ProfileStateDatabaseOpenError &&
         !isNonCorruptProfileStateOpenError(error)
