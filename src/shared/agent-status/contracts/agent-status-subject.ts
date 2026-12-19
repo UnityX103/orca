@@ -44,9 +44,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function hasExactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
+const OPTIONAL_SCOPE_KEYS = ['workspaceInstanceId'] as const
+
+function hasExactKeys(
+  record: Record<string, unknown>,
+  required: readonly string[],
+  optional: readonly string[] = []
+): boolean {
   const actualKeys = Object.keys(record)
-  return actualKeys.length === keys.length && actualKeys.every((key) => keys.includes(key))
+  return (
+    required.every((key) => Object.hasOwn(record, key)) &&
+    actualKeys.every((key) => required.includes(key) || optional.includes(key))
+  )
 }
 
 function isBoundedIdentity(value: unknown, maxLength: number): value is string {
@@ -70,6 +79,8 @@ function parseExecutionScope(record: Record<string, unknown>): AgentStatusExecut
     (parsedHost.kind !== 'local' && record.wslDistro !== null) ||
     (record.wslDistro !== null && !isBoundedIdentity(record.wslDistro, MAX_SCOPE_PART_LENGTH)) ||
     !isBoundedIdentity(record.workspaceId, MAX_SCOPE_PART_LENGTH) ||
+    (record.workspaceInstanceId !== undefined &&
+      !isBoundedIdentity(record.workspaceInstanceId, MAX_SCOPE_PART_LENGTH)) ||
     (record.workspaceKind !== 'git-worktree' && record.workspaceKind !== 'folder')
   ) {
     return null
@@ -85,7 +96,11 @@ function parseExecutionScope(record: Record<string, unknown>): AgentStatusExecut
 export function parseAgentStatusExecutionScope(value: unknown): AgentStatusExecutionScope | null {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, ['executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind'])
+    !hasExactKeys(
+      value,
+      ['executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind'],
+      OPTIONAL_SCOPE_KEYS
+    )
   ) {
     return null
   }
@@ -103,42 +118,33 @@ export function parseAgentStatusSubject(value: unknown): AgentStatusSubject | nu
   }
   if (
     value.kind === 'pty-run' &&
-    hasExactKeys(value, [
-      'kind',
-      'executionHostId',
-      'wslDistro',
-      'workspaceId',
-      'workspaceKind',
-      'runId'
-    ]) &&
+    hasExactKeys(
+      value,
+      ['kind', 'executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind', 'runId'],
+      OPTIONAL_SCOPE_KEYS
+    ) &&
     isAgentStatusRunId(value.runId)
   ) {
     return { ...scope, kind: 'pty-run', runId: value.runId }
   }
   if (
     value.kind === 'pty' &&
-    hasExactKeys(value, [
-      'kind',
-      'executionHostId',
-      'wslDistro',
-      'workspaceId',
-      'workspaceKind',
-      'paneKey'
-    ]) &&
+    hasExactKeys(
+      value,
+      ['kind', 'executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind', 'paneKey'],
+      OPTIONAL_SCOPE_KEYS
+    ) &&
     isBoundedIdentity(value.paneKey, MAX_PANE_KEY_LENGTH)
   ) {
     return { ...scope, kind: 'pty', paneKey: value.paneKey }
   }
   if (
     value.kind === 'structured-session' &&
-    hasExactKeys(value, [
-      'kind',
-      'executionHostId',
-      'wslDistro',
-      'workspaceId',
-      'workspaceKind',
-      'sessionId'
-    ]) &&
+    hasExactKeys(
+      value,
+      ['kind', 'executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind', 'sessionId'],
+      OPTIONAL_SCOPE_KEYS
+    ) &&
     isAgentSessionId(value.sessionId)
   ) {
     return { ...scope, kind: 'structured-session', sessionId: value.sessionId }

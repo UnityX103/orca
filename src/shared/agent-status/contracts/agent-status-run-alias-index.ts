@@ -45,9 +45,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function hasExactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
+function hasExactKeys(
+  record: Record<string, unknown>,
+  required: readonly string[],
+  optional: readonly string[] = []
+): boolean {
   const actualKeys = Object.keys(record)
-  return actualKeys.length === keys.length && actualKeys.every((key) => keys.includes(key))
+  return (
+    required.every((key) => Object.hasOwn(record, key)) &&
+    actualKeys.every((key) => required.includes(key) || optional.includes(key))
+  )
 }
 
 export function parseAgentStatusScopedProviderAlias(
@@ -55,15 +62,19 @@ export function parseAgentStatusScopedProviderAlias(
 ): AgentStatusScopedProviderAlias | null {
   if (
     !isRecord(value) ||
-    !hasExactKeys(value, [
-      'executionHostId',
-      'wslDistro',
-      'workspaceId',
-      'workspaceKind',
-      'provider',
-      'sessionKeyKind',
-      'providerId'
-    ])
+    !hasExactKeys(
+      value,
+      [
+        'executionHostId',
+        'wslDistro',
+        'workspaceId',
+        'workspaceKind',
+        'provider',
+        'sessionKeyKind',
+        'providerId'
+      ],
+      ['workspaceInstanceId']
+    )
   ) {
     return null
   }
@@ -71,7 +82,10 @@ export function parseAgentStatusScopedProviderAlias(
     executionHostId: value.executionHostId,
     wslDistro: value.wslDistro,
     workspaceId: value.workspaceId,
-    workspaceKind: value.workspaceKind
+    workspaceKind: value.workspaceKind,
+    ...(Object.hasOwn(value, 'workspaceInstanceId')
+      ? { workspaceInstanceId: value.workspaceInstanceId }
+      : {})
   })
   const alias = parseAgentStatusProviderAlias({
     provider: value.provider,
