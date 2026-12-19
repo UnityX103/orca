@@ -182,6 +182,7 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
             worktreeId: current.worktreeId,
             source: 'chatAttachment',
             absolutePath: pathText,
+            videoChapters: openOptions?.videoChapters,
             ...(mediaSiblings ? { mediaSiblings } : {})
           })
         )
@@ -202,6 +203,7 @@ export function useMobileFileTapHandlers<T extends FileTapSessionTab>(
         worktreeId: current.worktreeId,
         worktreeName: current.worktreeName,
         pathText,
+        videoChapters: openOptions?.videoChapters,
         ...(cwd ? { cwd } : {}),
         nativeChatContext:
           nativeChatSessionId && nativeChatTabId

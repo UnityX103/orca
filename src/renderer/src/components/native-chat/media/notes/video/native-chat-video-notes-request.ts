@@ -1,7 +1,9 @@
+import type { VideoChapter } from '../../../../../../../shared/native-chat/media-notes/native-chat-video-chapters'
 import { useSyncExternalStore } from 'react'
 
 /** A video a chat link asked to open in the notes viewer. */
 export type NativeChatVideoNotesRequest = {
+  chapters?: VideoChapter[]
   path: string
   title: string
   /** The chat the link is in, found when it was clicked: the viewer stays with this chat even when

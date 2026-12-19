@@ -21,6 +21,7 @@ export type MobileFilePreviewRouteParams = {
   column?: string
   name?: string
   worktreeName?: string
+  videoChapters?: string
   mediaSiblings?: string
 }
 
@@ -50,6 +51,7 @@ type RawPreviewRouteParams = {
   column?: MobileFilePreviewParamValue
   name?: MobileFilePreviewParamValue
   worktreeName?: MobileFilePreviewParamValue
+  videoChapters?: MobileFilePreviewParamValue
   mediaSiblings?: MobileFilePreviewParamValue
 }
 
@@ -70,6 +72,7 @@ export function normalizeMobileFilePreviewRouteParams(
   const relativePath = singleParam(params.relativePath)
   const source = singleParam(params.source)
   const absolutePath = singleParam(params.absolutePath)
+  const videoChapters = optionalSingleParam(params.videoChapters)
   const grantId = singleParam(params.grantId)
   if (!hostId || !worktreeId) {
     return {
@@ -86,6 +89,7 @@ export function normalizeMobileFilePreviewRouteParams(
             worktreeId,
             source,
             absolutePath,
+            videoChapters,
             name: optionalSingleParam(params.name),
             mediaSiblings: optionalSingleParam(params.mediaSiblings)
           }
@@ -110,6 +114,7 @@ export function normalizeMobileFilePreviewRouteParams(
         source,
         absolutePath,
         grantId,
+        videoChapters,
         terminal: optionalSingleParam(params.terminal),
         pathText: optionalSingleParam(params.pathText),
         cwd: optionalSingleParam(params.cwd),
@@ -136,6 +141,7 @@ export function normalizeMobileFilePreviewRouteParams(
       worktreeId,
       relativePath,
       source: 'worktree',
+      videoChapters,
       line: optionalSingleParam(params.line),
       column: optionalSingleParam(params.column),
       name: optionalSingleParam(params.name),

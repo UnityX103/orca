@@ -24152,8 +24152,7 @@
         "loading": "Bild wird geladen…",
         "loadFailed": "{{name}} konnte nicht geladen werden",
         "closedImageChanged": "Die Vorschau wurde geschlossen, weil sich ein Bild geändert hat. Eine Miniatur öffnen, um den aktuellen Satz zu erfassen.",
-        "closedChatChanged": "Die Vorschau wurde geschlossen, weil sich der Chat geändert hat. Eine Miniatur öffnen, um den aktuellen Satz zu erfassen.",
-        "annotateUnavailable": "Dieses Bild ist nicht mehr auf dem Bildschirm. Schließe die Vorschau und öffne sie erneut, um es zu kommentieren."
+        "closedChatChanged": "Die Vorschau wurde geschlossen, weil sich der Chat geändert hat. Eine Miniatur öffnen, um den aktuellen Satz zu erfassen."
       },
       "goalControl": {
         "settingsRejected": "Codex konnte das ausgewählte Modell und den Denkaufwand nicht anwenden. Diese Zieländerung wurde nicht gesendet. Die Auswahl prüfen und erneut versuchen.",
@@ -25091,7 +25090,7 @@
         "emptyBox": "Ziehen, um einen Bereich zu markieren",
         "emptyPin": "Klicken, um eine Stelle zu markieren",
         "fit": "Einpassen",
-        "frameLimit": "Höchstens 8 Videobilder pro Nachricht. Schließe zuerst, um diese Notizen hinzuzufügen, oder füge die Notiz zu einem Zeitpunkt hinzu, der schon Notizen hat.",
+        "frameLimit": "Höchstens {{max}} Videobilder pro Nachricht. Schließe zuerst, um diese Notizen hinzuzufügen, oder füge die Notiz zu einem Zeitpunkt hinzu, der schon Notizen hat.",
         "hide": "Notizen ausblenden",
         "hint": "Klicken für eine Markierung, ziehen für einen Rahmen",
         "imageIndex": "{{index}} / {{total}}",

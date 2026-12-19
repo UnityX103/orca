@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import type { NativeChatImageSet, NativeChatNoteImage } from './native-chat-image-notes'
 import {
   groupNativeChatNotesByFrame,
   NATIVE_CHAT_NOTE_MAX_FRAMES,
@@ -24,13 +25,15 @@ const HISTORY_MAX = 50
 let noteSequence = 0
 const nextNoteId = (): string => `note-${Date.now().toString(36)}-${(noteSequence += 1)}`
 
-/** The notes being made on one media item: placing, editing, removing (with Undo), and the unadded-note guard. */
+/** One preview owns the notes, draft and undo history across all its images or video frames. */
 export function useNativeChatNotesEditor(initial: {
   notes?: readonly NativeChatMediaNote[]
+  imageSet?: NativeChatImageSet
   /** Marks already drawn into the image; new numbers continue after them. */
   offset?: number
 }) {
-  const offset = initial.offset ?? 0
+  const [offset] = useState(initial.offset ?? 0)
+  const { imageSet } = initial
   const [notes, setNotes] = useState<NativeChatMediaNote[]>(() => [...(initial.notes ?? [])])
   const [pending, setPending] = useState<NativeChatMediaNote | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -69,7 +72,7 @@ export function useNativeChatNotesEditor(initial: {
 
   /** Starts a note on a new mark; false when the user must first add or discard the open one. */
   const place = useCallback(
-    (mark: NativeChatNoteMark, time?: number): boolean => {
+    (mark: NativeChatNoteMark, time?: number, image?: NativeChatNoteImage): boolean => {
       if (lockedRef.current) {
         return false
       }
@@ -91,32 +94,12 @@ export function useNativeChatNotesEditor(initial: {
         number: offset + notes.length + 1,
         text: '',
         mark,
+        ...(image ? { image } : {}),
         ...(time === undefined ? {} : { time })
       })
       return true
     },
     [hasUnadded, notes, offset]
-  )
-
-  const open = useCallback(
-    (id: string): boolean => {
-      if (lockedRef.current) {
-        return false
-      }
-      if (hasUnadded) {
-        setConfirm({ reason: 'replace' })
-        return false
-      }
-      const note = notes.find((entry) => entry.id === id)
-      if (!note) {
-        return false
-      }
-      setPending(null)
-      setEditingId(id)
-      setDraftText(note.text)
-      return true
-    },
-    [hasUnadded, notes]
   )
 
   /** Adds the open note or saves the change; false when there are no words to keep. */
@@ -136,6 +119,46 @@ export function useNativeChatNotesEditor(initial: {
     closeEditor()
     return true
   }, [closeEditor, draftText, editingId, notes, pending, record])
+
+  const selectImage = useCallback(
+    (index: number): boolean => {
+      if (!imageSet || lockedRef.current || confirm || index < 0 || index >= imageSet.keys.length) {
+        return false
+      }
+      if (hasUnadded) {
+        if (!commit()) {
+          return false
+        }
+      } else {
+        closeEditor()
+      }
+      imageSet.select(index)
+      return true
+    },
+    [imageSet, confirm, hasUnadded, commit, closeEditor]
+  )
+
+  const open = useCallback(
+    (id: string): boolean => {
+      const note = notes.find((entry) => entry.id === id)
+      if (!note || lockedRef.current) {
+        return false
+      }
+      if (note.image && imageSet && note.image.key !== imageSet.keys[imageSet.index]) {
+        if (!selectImage(imageSet.keys.indexOf(note.image.key))) {
+          return false
+        }
+      } else if (hasUnadded) {
+        setConfirm({ reason: 'replace' })
+        return false
+      }
+      setPending(null)
+      setEditingId(id)
+      setDraftText(note.text)
+      return true
+    },
+    [hasUnadded, notes, imageSet, selectImage]
+  )
 
   const remove = useCallback(
     (id: string) => {
@@ -252,6 +275,8 @@ export function useNativeChatNotesEditor(initial: {
   return useMemo(
     () => ({
       notes,
+      imageSet,
+      selectImage,
       historyTimes,
       pending,
       editing,
@@ -278,6 +303,8 @@ export function useNativeChatNotesEditor(initial: {
     }),
     [
       notes,
+      imageSet,
+      selectImage,
       historyTimes,
       pending,
       editing,

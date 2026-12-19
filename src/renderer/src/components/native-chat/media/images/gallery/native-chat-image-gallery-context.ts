@@ -53,6 +53,7 @@ export type NativeChatGalleryImageSource =
 /** How to show one image again, never a URL: a captured blob URL could already be due for revocation. */
 export type NativeChatGalleryImage = {
   title: string
+  viewOnly?: boolean
   source: NativeChatGalleryImageSource
   /** Markdown images offering File or Link actions; built from the chat's current owner when opened. */
   actions?: { href: string | undefined; isFile: boolean }
@@ -73,9 +74,7 @@ export type NativeChatGalleryRecord =
       messageId: string
       blocks: readonly NativeChatGalleryBlock[]
       images: readonly NativeChatGalleryImage[]
-      /** Opens this block in the message's own viewer with notes, ready to annotate; false when its
-       *  row is no longer mounted to take it. */
-      annotate?: (block: NativeChatGalleryBlock) => boolean
+      notesOffset?: number
     }
 
 export type NativeChatGalleryController = {

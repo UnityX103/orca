@@ -342,6 +342,7 @@ export function MobileChatAttachmentFilePreview({
         </View>
       ) : (
         <MobileMediaPlayback
+          videoChapters={params.videoChapters}
           key={state.uri ?? `stream-${attempt}`}
           uri={state.uri}
           stream={state.stream}

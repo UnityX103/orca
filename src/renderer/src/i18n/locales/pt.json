@@ -25444,8 +25444,7 @@
         "loading": "Carregando imagem…",
         "loadFailed": "Não foi possível carregar {{name}}",
         "closedImageChanged": "A pré-visualização foi fechada porque uma imagem mudou. Abra uma miniatura para capturar o conjunto atual.",
-        "closedChatChanged": "A pré-visualização foi fechada porque o chat mudou. Abra uma miniatura para capturar o conjunto atual.",
-        "annotateUnavailable": "Esta imagem não está mais na tela. Feche a visualização e abra-a de novo para anotar."
+        "closedChatChanged": "A pré-visualização foi fechada porque o chat mudou. Abra uma miniatura para capturar o conjunto atual."
       },
       "goalControl": {
         "settingsRejected": "O Codex não conseguiu aplicar o modelo e o esforço selecionados. Esta alteração de objetivo não foi enviada. Confira a seleção e tente novamente.",
@@ -26407,7 +26406,7 @@
         "emptyBox": "Arraste para enquadrar uma área",
         "emptyPin": "Clique para marcar um ponto",
         "fit": "Ajustar",
-        "frameLimit": "Até 8 quadros de vídeo por mensagem. Feche primeiro para adicionar estas notas ou adicione esta nota em um momento que já tenha notas.",
+        "frameLimit": "Até {{max}} quadros de vídeo por mensagem. Feche primeiro para adicionar estas notas ou adicione esta nota em um momento que já tenha notas.",
         "hide": "Ocultar notas",
         "hint": "Clique para marcar, arraste para enquadrar",
         "imageIndex": "{{index}} / {{total}}",

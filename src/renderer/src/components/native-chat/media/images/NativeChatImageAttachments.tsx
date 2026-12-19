@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../../../../lib/class-names'
 import { getRuntimeEnvironmentRegistration } from '../../../../runtime/rpc/environment-revisions/runtime-environment-revision'
 import { resolveImageAbsolutePath } from '../../../editor/markdown/link-routing/markdown-preview-links'
@@ -7,12 +7,8 @@ import { useNativeChatVisualOwner } from '../visuals/native-chat-visual-owner'
 import { useTranslate } from '../../../../i18n/use-translate'
 import { basename } from '../../../../lib/path'
 import type { NativeChatBlock } from '../../../../../../shared/native-chat/native-chat-types'
-import {
-  nativeChatCapturedImageIndex,
-  useNativeChatFollowedImage
-} from './native-chat-captured-image'
+import { useNativeChatFollowedImage } from './native-chat-captured-image'
 import { NativeChatMediaViewer } from '../notes/NativeChatMediaViewer'
-import { nominateNativeChatMediaViewerTile } from '../notes/use-native-chat-media-viewer-focus'
 import {
   nativeChatSentNotesNumberMax,
   type NativeChatNotesSource
@@ -75,8 +71,7 @@ export function NativeChatImageViewer({
   runtimeContext,
   stagedScope,
   opener,
-  notesOffset = 0,
-  startAnnotating = false
+  notesOffset = 0
 }: {
   blocks: readonly ImageRef[]
   /** The image shown; null when closed. */
@@ -88,8 +83,6 @@ export function NativeChatImageViewer({
   opener?: React.RefObject<Element | null>
   /** Marks already drawn into these images when they are sent marked copies; new ones follow. */
   notesOffset?: number
-  /** Opens ready to place notes, as Annotate in the chat's image set asks. */
-  startAnnotating?: boolean
 }): React.JSX.Element {
   const block = index === null ? undefined : blocks[index]
   const inStagedScope = useIsNativeChatStagedFileInScope(
@@ -115,23 +108,18 @@ export function NativeChatImageViewer({
       ? null
       : runtimeContext
   const read = useTranscriptImageSrc(block, effectiveContext, block !== undefined && !stagedExpired)
-  // The read keeps the last image's source until the next one's loads: never show it under this name.
-  const [left, setLeft] = useState<{ index: number; src: string | undefined } | null>(null)
-  const displaySrc =
-    left?.index === index && left.src === read.displaySrc ? undefined : read.displaySrc
+  const { displaySrc } = read
   const label = block ? nativeChatImageLabel(block) : ''
-  const step = (by: number) => {
-    if (index === null || blocks.length < 2) {
-      return undefined
-    }
-    const to = index + by
-    return to < 0 || to >= blocks.length
-      ? null
-      : () => {
-          setLeft({ index: to, src: read.displaySrc })
-          onIndexChange(to)
-        }
-  }
+  const counts = new Map<string, number>()
+  const keys =
+    index === null
+      ? []
+      : blocks.map((item) => {
+          const source = item.url?.trim() || item.path || ''
+          const occurrence = counts.get(source) ?? 0
+          counts.set(source, occurrence + 1)
+          return `${occurrence}:${source}`
+        })
   return (
     <NativeChatMediaViewer
       open={block !== undefined}
@@ -144,10 +132,7 @@ export function NativeChatImageViewer({
       annotatable={opener !== undefined && !read.external && !stagedNow}
       annotateHidden={stagedNow}
       offset={notesOffset}
-      startAnnotating={startAnnotating}
-      onPrevious={step(-1)}
-      onNext={step(1)}
-      position={index === null ? undefined : { index, count: blocks.length }}
+      imageSet={index === null ? undefined : { keys, index, select: onIndexChange }}
       onInteractOutside={keepPreviewOpenForChatMenu}
       copySrc={copyableNativeChatImageSrc(displaySrc)}
       fallback={<ImageLabelChip label={label} />}
@@ -270,20 +255,10 @@ export function NativeChatImageAttachments({
 }): React.JSX.Element | null {
   const enablePreview = enablePreviewProp ?? runtimeContext !== undefined
   const t = useTranslate()
-  // Opened from the chat's image set by Annotate: the viewer starts ready to place notes.
-  const [annotateOnOpen, setAnnotateOnOpen] = useState(false)
   const [loadedRemoteUrls, setLoadedRemoteUrls] = useState<ReadonlySet<string>>(() => new Set())
   const markRemoteLoaded = (url: string): void => {
     setLoadedRemoteUrls((current) => (current.has(url) ? current : new Set([...current, url])))
   }
-  // The image set can outlive this row (scrolled out of range): only a mounted row takes Annotate.
-  const mounted = useRef(false)
-  useLayoutEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
   const images = blocks.filter((block) => block.type === 'image-ref')
   const contextOf = useStoredImageContexts(images, runtimeContext, stagedScope)
   const isImageViewable = (block: ImageRef): boolean => {
@@ -298,13 +273,6 @@ export function NativeChatImageAttachments({
   const viewableImages = images.filter(isImageViewable)
   // The image open in this message's viewer, followed by identity as the message's images change.
   const [viewing, setViewing] = useNativeChatFollowedImage(viewableImages)
-  // Annotate from the image set acts on the row's images as they are when it is pressed.
-  const latestAllImages = useRef(images)
-  const latestViewableImages = useRef(viewableImages)
-  useLayoutEffect(() => {
-    latestAllImages.current = images
-    latestViewableImages.current = viewableImages
-  })
   const group = useRef<HTMLDivElement>(null)
   const galleryMessageId = useContext(NativeChatGalleryMessageContext)
   // Only images a tile can show join, so a label chip never becomes a step.
@@ -314,6 +282,12 @@ export function NativeChatImageAttachments({
         return image ? [{ block, image }] : []
       })
     : []
+  const notesOffset =
+    images.length > 0
+      ? nativeChatSentNotesNumberMax(
+          blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
+        )
+      : 0
   const gallery = useNativeChatGalleryRecord(
     group,
     galleryMessageId && shown.length > 0
@@ -321,19 +295,10 @@ export function NativeChatImageAttachments({
           kind: 'group',
           messageId: galleryMessageId,
           blocks: shown.map(({ block }) => block),
-          images: shown.map(({ image }) => image),
-          annotate: (block) => {
-            const tileAt = nativeChatCapturedImageIndex(latestAllImages.current, block)
-            const at = nativeChatCapturedImageIndex(latestViewableImages.current, block)
-            if (!mounted.current || at === -1 || tileAt === -1) {
-              return false
-            }
-            setAnnotateOnOpen(true)
-            // Esc in the viewer returns to this image's unfiltered tile position.
-            nominateNativeChatMediaViewerTile(group.current, tileAt)
-            setViewing(at, latestViewableImages.current)
-            return true
-          }
+          images: shown.map(({ image, block }) =>
+            isStagedTranscriptImage(block, stagedScope) ? { ...image, viewOnly: true } : image
+          ),
+          notesOffset
         }
       : null
   )
@@ -402,18 +367,11 @@ export function NativeChatImageAttachments({
       <NativeChatImageViewer
         blocks={viewableImages}
         index={viewing}
-        onIndexChange={(index) => {
-          setViewing(index)
-          if (index === null) {
-            setAnnotateOnOpen(false)
-          }
-        }}
+        onIndexChange={setViewing}
         runtimeContext={contextOf(viewing === null ? undefined : viewableImages[viewing])}
+        stagedScope={stagedScope}
         opener={group}
-        startAnnotating={annotateOnOpen}
-        notesOffset={nativeChatSentNotesNumberMax(
-          blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n')
-        )}
+        notesOffset={notesOffset}
       />
     </div>
   )

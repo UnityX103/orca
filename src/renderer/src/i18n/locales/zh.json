@@ -22599,8 +22599,7 @@
         "loading": "正在加载图片…",
         "loadFailed": "无法加载 {{name}}",
         "closedImageChanged": "由于图片已更改，预览已关闭。请打开缩略图以获取当前图片集",
-        "closedChatChanged": "由于聊天已切换，预览已关闭。请打开缩略图以获取当前图片集",
-        "annotateUnavailable": "这张图片已不在屏幕上。请关闭预览后重新打开再添加标注。"
+        "closedChatChanged": "由于聊天已切换，预览已关闭。请打开缩略图以获取当前图片集"
       },
       "launchPromptNotDelivered": "未送达 — 请检查终端",
       "taskList": {
@@ -24045,7 +24044,7 @@
         "emptyBox": "拖动以框选区域",
         "emptyPin": "点击以标记位置",
         "fit": "适应窗口",
-        "frameLimit": "每条消息最多包含 8 个视频帧。请先关闭以添加这些备注，或在已有备注的时间点添加此备注。",
+        "frameLimit": "每条消息最多包含 {{max}} 个视频帧。请先关闭以添加这些备注，或在已有备注的时间点添加此备注。",
         "hide": "隐藏备注",
         "hint": "点击添加标记，拖动框选区域",
         "imageIndex": "{{index}} / {{total}}",
@@ -24065,8 +24064,10 @@
         "save": "保存",
         "seek": "位置",
         "showNotes_other": "显示备注（{{count}}）",
+        "chapters": "跳转点",
+        "holdSpeed": "按住 F 以 4 倍速播放",
         "speed": "播放速度 {{speed}}×",
-        "stepBlocked": "关闭或清除备注后才能切换图片",
+        "stepBlocked": "完成当前操作后即可切换图片",
         "title": "备注",
         "undo": "撤销",
         "videoLoading": "正在加载视频…",

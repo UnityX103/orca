@@ -27,12 +27,14 @@ export function NativeChatMediaViewerDialogShell({
   copySrc,
   isVideo,
   onInteractOutside,
+  onCloseAutoFocus,
   children
 }: {
   title: string
   mediaKey: string
   copySrc?: string
   isVideo: boolean
+  onCloseAutoFocus?: (event: Event) => void
   onInteractOutside?: React.ComponentProps<typeof DialogContent>['onInteractOutside']
   children: (state: ViewerDialogBodyState) => React.ReactNode
 }): React.JSX.Element {
@@ -61,6 +63,7 @@ export function NativeChatMediaViewerDialogShell({
       surface="media-canvas"
       data-native-chat-copy-image-src={copySrc}
       {...focusHandlers}
+      onCloseAutoFocus={onCloseAutoFocus ?? focusHandlers.onCloseAutoFocus}
       onInteractOutside={(event) => {
         onInteractOutside?.(event)
         if (!event.defaultPrevented) {

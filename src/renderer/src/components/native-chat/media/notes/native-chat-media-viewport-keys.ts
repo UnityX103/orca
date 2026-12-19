@@ -23,23 +23,34 @@ export type NativeChatMediaViewerStep = {
   blockedReason: string | null
 }
 
-/** Builds gallery step actions; stepping waits while notes are in progress so none are dropped. */
 export function buildNativeChatMediaViewerStep({
   position,
   onPrevious,
   onNext,
-  canStep,
+  editor,
   blockedReason
 }: {
   position?: { index: number; count: number }
   onPrevious?: (() => void) | null
   onNext?: (() => void) | null
-  canStep: boolean
+  editor: Pick<
+    NativeChatNotesEditor,
+    'imageSet' | 'selectImage' | 'locked' | 'confirm' | 'notes' | 'pending'
+  >
   blockedReason: string
 }): NativeChatMediaViewerStep | null {
+  const { imageSet, selectImage } = editor
+  if (imageSet) {
+    const { index, keys } = imageSet
+    position = { index, count: keys.length }
+    onPrevious = index > 0 ? () => selectImage(index - 1) : null
+    onNext = index + 1 < keys.length ? () => selectImage(index + 1) : null
+  }
   if (!position || position.count <= 1 || (onPrevious === undefined && onNext === undefined)) {
     return null
   }
+  const canStep =
+    !editor.locked && !editor.confirm && (imageSet || (!editor.notes.length && !editor.pending))
   return {
     previous: canStep ? (onPrevious ?? null) : null,
     next: canStep ? (onNext ?? null) : null,
@@ -66,11 +77,13 @@ export function handleNativeChatMediaViewportKey(
     panZoom,
     annotating,
     onPlace,
+    stepping = false,
     isVideo = false
   }: {
     panZoom: Pick<PanZoomViewport, 'zoomBy' | 'fit' | 'isFitted' | 'canZoomIn' | 'canZoomOut'>
     annotating: boolean
     onPlace: (mark: NativeChatNoteMark) => void
+    stepping?: boolean
     isVideo?: boolean
   }
 ): boolean {
@@ -79,8 +92,11 @@ export function handleNativeChatMediaViewportKey(
     return false
   }
   const arrow = ARROWS[event.key]
-  // Video left/right always seeks playback rather than panning.
-  if (isVideo && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+  // Plain horizontal arrows navigate the set even when zoomed. Shift still pans.
+  if (
+    (isVideo || (stepping && !event.shiftKey)) &&
+    (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+  ) {
     return false
   }
   if (arrow && !panZoom.isFitted) {
@@ -165,6 +181,7 @@ export function handleNativeChatMediaDialogKey(
     startAnnotating,
     finishAnnotating,
     togglePanel,
+    holdSpeed,
     togglePlay = null,
     seekByKey = null
   }: {
@@ -175,6 +192,7 @@ export function handleNativeChatMediaDialogKey(
     startAnnotating: () => void
     finishAnnotating: () => void
     togglePanel: () => void
+    holdSpeed?: () => void
     /** A video's Play/Pause, for Space; null for an image. */
     togglePlay?: (() => void) | null
     /** A video's ←/→ seek, usable without focusing the slider; null for an image. */
@@ -186,6 +204,19 @@ export function handleNativeChatMediaDialogKey(
     event.target instanceof HTMLInputElement ||
     (event.target instanceof HTMLElement && event.target.isContentEditable)
   // A control inside already acted on this key (the playback bar's Space or slider arrows): acting again would undo or double-step it.
+  if (
+    !event.defaultPrevented &&
+    !event.nativeEvent?.isComposing &&
+    holdSpeed &&
+    (!typing || (event.target instanceof HTMLInputElement && event.target.type === 'range')) &&
+    keybindingMatchesInput('F', event, getShortcutPlatform())
+  ) {
+    event.preventDefault()
+    if (!event.repeat) {
+      holdSpeed()
+    }
+    return
+  }
   if (typing || event.defaultPrevented) {
     return
   }
@@ -232,7 +263,12 @@ export function handleNativeChatMediaDialogKey(
     }
     return
   }
-  if (step && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+  if (
+    step &&
+    !event.shiftKey &&
+    !event.nativeEvent?.isComposing &&
+    (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+  ) {
     const go = event.key === 'ArrowLeft' ? step.previous : step.next
     if (go && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault()

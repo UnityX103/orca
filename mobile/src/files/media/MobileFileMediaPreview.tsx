@@ -59,6 +59,7 @@ type Props = {
   client: MobileFilePreviewRpcSender | null
   connected?: boolean
   title: string
+  videoChapters?: string
   swipe?: MobileMediaSwipe | null
   refreshTerminalArtifactSource?: (
     source: MobileTerminalArtifactPreviewSource,
@@ -90,6 +91,7 @@ function MediaDownload({
   client,
   connected = client !== null,
   title,
+  videoChapters,
   swipe,
   refreshTerminalArtifactSource
 }: Props) {
@@ -320,16 +322,13 @@ function MediaDownload({
     media.source === 'terminalArtifact'
       ? null
       : { worktreeId: media.worktreeId, relativePath: media.relativePath }
+  const playback = { mimeType, title, swipe, annotationContext, videoChapters, shareTarget }
   if ('stream' in state) {
     return (
       <MobileMediaPlayback
         key={`stream-${mediaKey}-${attempt}`}
         stream={state.stream}
-        mimeType={mimeType}
-        title={title}
-        swipe={swipe}
-        annotationContext={annotationContext}
-        shareTarget={shareTarget}
+        {...playback}
         onStreamFallback={() => setFullDownloadKey(mediaKey)}
         onStreamError={(error) => setState({ error })}
         onRetry={() => setAttempt((n) => n + 1)}
@@ -353,17 +352,7 @@ function MediaDownload({
         </View>
       )
     }
-    return (
-      <MobileMediaPlayback
-        key={state.uri}
-        uri={state.uri}
-        mimeType={mimeType}
-        title={title}
-        swipe={swipe}
-        annotationContext={annotationContext}
-        shareTarget={shareTarget}
-      />
-    )
+    return <MobileMediaPlayback key={state.uri} uri={state.uri} {...playback} />
   }
   if ('hostOutdated' in state || 'error' in state) {
     return (

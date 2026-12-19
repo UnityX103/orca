@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { toast } from 'sonner'
+import { NativeChatMediaViewer } from '../../notes/NativeChatMediaViewer'
 import { MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ShortcutKeyCombo } from '@/components/ui/ShortcutKeyCombo'
@@ -43,25 +43,22 @@ function recoverFocus(content: HTMLElement, direction: StepDirection | null): vo
 export function NativeChatImageGalleryDialog({
   open,
   entry,
-  position,
-  count,
+  root,
+  entries,
+  onSelect,
   announcement,
   fileLinkContext,
-  canStep,
-  onStep,
   onClose,
   onCloseAutoFocus
 }: {
   open: boolean
   entry: NativeChatGalleryEntry
-  /** Among images whose messages are still loaded. */
-  position: number
-  count: number
+  root: Element
+  entries: NativeChatGalleryEntry[]
+  onSelect: (index: number) => void
   /** Said once per step; a count that later shrinks is not announced again. */
   announcement: string
   fileLinkContext: NativeChatFileLinkContext | null
-  canStep: Record<StepDirection, boolean>
-  onStep: (direction: StepDirection) => void
   onClose: (reason: NativeChatGalleryCloseReason) => void
   onCloseAutoFocus: (event: Event) => void
 }): React.JSX.Element {
@@ -69,8 +66,13 @@ export function NativeChatImageGalleryDialog({
   const descriptionId = useId()
   const [menuOpen, setMenuOpen] = useState(false)
   const handingOff = useRef(false)
+  const [notesOpen, setNotesOpen] = useState(false)
+  const switchingToNotes = useRef(false)
   const stepDirection = useRef<StepDirection | null>(null)
   const menuWasOpen = useRef(false)
+  const index = entries.indexOf(entry)
+  const position = index + 1
+  const count = entries.length
   const { image } = entry
   const local = image.source.kind === 'local' ? image.source : null
   const read = useLocalImageSrcResult(
@@ -135,7 +137,7 @@ export function NativeChatImageGalleryDialog({
     // Stepping back to an image remounts it: its earlier load says nothing about the new one.
     setLoaded(null)
     stepDirection.current = direction
-    onStep(direction)
+    onSelect(index + (direction === 'previous' ? -1 : 1))
   }
   const help = t(
     'components.native-chat.imageGallery.scopeHelp',
@@ -152,30 +154,41 @@ export function NativeChatImageGalleryDialog({
   )
 
   const loading = chip(t('components.native-chat.imageGallery.loading', 'Loading image…'), false)
-  // Notes need a pointer and a keyboard, so phones view images only, as in the message's own viewer.
-  const annotate =
-    entry.annotate && !window.matchMedia('(pointer: coarse)').matches ? entry.annotate : null
+  const annotate = local && !image.viewOnly && !window.matchMedia('(pointer: coarse)').matches
   const startAnnotating = (): void => {
-    if (!annotate) {
-      return
-    }
-    // The image's row takes it first; only then does this viewer close, so the image is never left
-    // with no viewer at all.
-    if (!annotate()) {
-      toast(
-        t(
-          'components.native-chat.imageGallery.annotateUnavailable',
-          'This image is no longer on screen. Close the preview and open it again to annotate.'
-        )
-      )
-      return
-    }
-    // The message's own viewer takes over: this one closes without handing focus back first.
-    handingOff.current = true
-    flushSync(() => {
-      setMenuOpen(false)
-      onClose('handoff')
-    })
+    switchingToNotes.current = true
+    setMenuOpen(false)
+    setNotesOpen(true)
+  }
+  if (notesOpen) {
+    return (
+      <NativeChatMediaViewer
+        open={open}
+        onOpenChange={(next) => !next && onClose('user')}
+        onCloseAutoFocus={onCloseAutoFocus}
+        title={image.title}
+        source={
+          image.source.kind === 'url' ? { url: image.source.url } : { path: image.source.filePath }
+        }
+        src={src ?? null}
+        opener={{ current: root }}
+        startAnnotating
+        annotatable={Boolean(annotate)}
+        annotateHidden={image.viewOnly}
+        offset={Math.max(0, ...entries.map((item) => item.notesOffset ?? 0))}
+        imageSet={{ keys: entries.map((item) => item.key), index, select: onSelect }}
+        onInteractOutside={keepPreviewOpenForChatMenu}
+        copySrc={copyableNativeChatImageSrc(src)}
+        fallback={
+          failed || src
+            ? chip(
+                t('components.native-chat.composer.imageUnavailable', 'Preview unavailable'),
+                true
+              )
+            : loading
+        }
+      />
+    )
   }
   const annotateLabel = t('components.native-chat.notes.annotate', 'Annotate')
 
@@ -208,8 +221,8 @@ export function NativeChatImageGalleryDialog({
       loadingFallback={src && /^https?:/i.test(src) ? loading : undefined}
       data-native-chat-copy-image-src={copySrc}
       onInteractOutside={keepPreviewOpenForChatMenu}
-      onPrevious={canStep.previous ? () => step('previous') : null}
-      onNext={canStep.next ? () => step('next') : null}
+      onPrevious={index > 0 ? () => step('previous') : null}
+      onNext={position < count ? () => step('next') : null}
       onKeyDown={(event) => {
         if (
           annotate &&
@@ -230,6 +243,10 @@ export function NativeChatImageGalleryDialog({
         }
       }}
       onCloseAutoFocus={(event) => {
+        if (switchingToNotes.current) {
+          event.preventDefault()
+          return
+        }
         if (handingOff.current) {
           event.preventDefault()
         }

@@ -16,6 +16,7 @@ import type { MobileMediaSwipe } from './presentation/mobile-media-swipe'
 import type { MobileProgressiveMediaStream } from './mobile-progressive-media-source'
 import type { MobileVideoAnnotationContext } from './annotations/mobile-video-notes-state'
 import { useMobileVideoAnnotator } from './annotations/use-mobile-video-annotator'
+import { MobileVideoChapters } from './annotations/MobileVideoChapters'
 import { MobileVideoMarkOverlay } from './annotations/MobileVideoMarkOverlay'
 import { MobileVideoAnnotatorPanel } from './annotations/MobileVideoAnnotatorPanel'
 
@@ -31,6 +32,7 @@ export type MobileMediaPlaybackProps = {
   title: string
   shareTarget?: MobileMediaPlaybackShareTarget | null
   swipe?: MobileMediaSwipe | null
+  videoChapters?: string
   annotationContext?: MobileVideoAnnotationContext | null
   onStreamFallback?: () => void
   onStreamError?: (message: string) => void
@@ -69,6 +71,7 @@ export function MobileMediaPlayback({
   title,
   shareTarget = null,
   swipe = null,
+  videoChapters,
   annotationContext = null,
   onStreamFallback,
   onStreamError,
@@ -356,6 +359,19 @@ export function MobileMediaPlayback({
           ) : null}
         </View>
       </MobileMediaSwipeStage>
+      {videoChapters && !annotator.annotating ? (
+        <MobileVideoChapters
+          title={videoChapters}
+          time={annotator.currentTime}
+          duration={annotator.duration}
+          onSeek={(time) => {
+            const video = mediaRef.current
+            if (video) {
+              video.currentTime = time
+            }
+          }}
+        />
+      ) : null}
       {canAnnotateVideo && annotator.annotating ? (
         <MobileVideoAnnotatorPanel
           playing={annotator.playing}

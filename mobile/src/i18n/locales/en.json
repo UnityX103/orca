@@ -2699,6 +2699,7 @@
       "saveFirst": "Save your changes first"
     },
     "filePreviewScreen": {
+      "videoChapters": "Jump points",
       "fileActions": "More file actions",
       "loading": "Loading preview...",
       "loadFailed": "Unable to load preview",

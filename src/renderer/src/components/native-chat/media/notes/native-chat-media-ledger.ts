@@ -7,7 +7,7 @@ import { GENERATED_NOTE_IMAGE_MAX_BYTES } from '../../../../../../shared/native-
 import { NATIVE_CHAT_NOTE_MAX_FRAMES } from './native-chat-media-notes'
 
 /** Clean frames kept by every open viewer in this window, together. */
-export const NATIVE_CHAT_MEDIA_FRAMES_MAX_BYTES = 48 * 1024 * 1024
+export const NATIVE_CHAT_MEDIA_FRAMES_MAX_BYTES = NATIVE_CHAT_NOTE_MAX_FRAMES * 6 * 1024 * 1024
 /** One message's marked images, drawn ahead of the first attach. */
 export const NATIVE_CHAT_MEDIA_PREPARED_MAX_BYTES =
   NATIVE_CHAT_NOTE_MAX_FRAMES * GENERATED_NOTE_IMAGE_MAX_BYTES

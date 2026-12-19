@@ -217,6 +217,7 @@ export function NativeChatMediaViewerDock({
             <Button
               type="button"
               // Not `disabled`: a disabled button shows no tooltip, and this one says why.
+              aria-keyshortcuts="ArrowLeft"
               aria-disabled={!step.previous}
               onClick={() => step.previous?.()}
               aria-label={t('auto.components.editor.PanZoomImageDialog.previous', 'Previous image')}
@@ -229,7 +230,11 @@ export function NativeChatMediaViewerDock({
             >
               <ChevronLeft className="size-4" />
             </Button>
-            <span className="min-w-9 px-1 text-center text-xs whitespace-nowrap text-media-paper-foreground/85 tabular-nums">
+            <span
+              aria-live="polite"
+              aria-atomic="true"
+              className="min-w-9 px-1 text-center text-xs whitespace-nowrap text-media-paper-foreground/85 tabular-nums"
+            >
               {t('components.native-chat.notes.imageIndex', '{{index}} / {{total}}', {
                 index: step.index + 1,
                 total: step.count
@@ -237,6 +242,7 @@ export function NativeChatMediaViewerDock({
             </span>
             <Button
               type="button"
+              aria-keyshortcuts="ArrowRight"
               aria-disabled={!step.next}
               onClick={() => step.next?.()}
               aria-label={t('auto.components.editor.PanZoomImageDialog.next', 'Next image')}

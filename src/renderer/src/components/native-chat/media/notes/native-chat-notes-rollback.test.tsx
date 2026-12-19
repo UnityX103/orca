@@ -293,3 +293,36 @@ it('rollback after a later frame settles preserves user whitespace typed before 
   ).rejects.toThrow()
   expect(draft(A)).toEqual({ text: 'please check\n', ids: [] })
 })
+
+it('keeps interleaved notes on distinct same-name images together with their stored copies', async () => {
+  let count = 0
+  const { element } = chatRoot().box(
+    A,
+    handleFor(async () => land(element, `copy-${++count}`))
+  )
+  const first = { key: 'a', title: 'screen.png', loaded: LOADED }
+  const second = { key: 'b', title: 'screen.png', loaded: LOADED }
+  const added = await attachNativeChatNotes({
+    destination: { scopeKey: A, element },
+    mediaName: 'unmarked.png',
+    notes: [
+      { ...NOTES[0], image: first },
+      { ...NOTES[0], id: 'n2', number: 2, text: 'second', image: second },
+      { ...NOTES[0], id: 'n3', number: 3, text: 'again', image: first }
+    ],
+    frame: async () => {
+      throw new Error('The displayed image has no marks')
+    }
+  })
+  expect(draft(A).ids).toEqual(['copy-1', 'copy-2'])
+  expect(added.text).toBe(
+    [
+      'Notes on screen.png (copy-1.png) (numbered marks in the attached image):',
+      '1. look here',
+      '3. again',
+      '',
+      'Notes on screen.png (copy-2.png) (numbered marks in the attached image):',
+      '2. second'
+    ].join('\n')
+  )
+})

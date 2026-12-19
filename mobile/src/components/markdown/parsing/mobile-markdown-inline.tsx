@@ -1,3 +1,5 @@
+import { parseVideoChapters } from '../../../../../src/shared/native-chat/media-notes/native-chat-video-chapters'
+import { filePreviewForPath } from '../../../../../src/shared/file-preview/file-preview-kind'
 import type { PhrasingContent } from 'mdast'
 import { Fragment, type ReactNode } from 'react'
 import type { TextProps } from 'react-native'
@@ -16,7 +18,7 @@ import { MobileMarkdownMath } from '../math/MobileMarkdownMath'
 
 export type MarkdownInlineContext = {
   // File targets call this when viewer exists; omit to keep paths plain.
-  onOpenFile?: (pathText: string) => void
+  onOpenFile?: (pathText: string, options?: { videoChapters?: string }) => void
   // `item:<n>` links call this in a bot's chat; omit to keep them words.
   onOpenItem?: (number: number) => void
   // Web links other than mail go here; the screen decides where they open.
@@ -35,7 +37,8 @@ type SpanStyle = TextProps['style']
 // Send web/mail links to system handler; desktop-compatible file:/scheme-less targets go to onOpenFile.
 export function openMarkdownHref(
   href: string,
-  ctx: Pick<MarkdownInlineContext, 'onOpenFile' | 'onOpenItem' | 'onOpenLink'>
+  ctx: Pick<MarkdownInlineContext, 'onOpenFile' | 'onOpenItem' | 'onOpenLink'>,
+  title?: string | null
 ): void {
   const route = routeMarkdownHref(href)
   if (route.kind === 'web') {
@@ -49,7 +52,15 @@ export function openMarkdownHref(
     return
   }
   if (route.kind === 'file' && ctx.onOpenFile) {
-    ctx.onOpenFile(route.pathText)
+    if (
+      title &&
+      filePreviewForPath(route.pathText)?.kind === 'video' &&
+      parseVideoChapters(title).length
+    ) {
+      ctx.onOpenFile(route.pathText, { videoChapters: title })
+    } else {
+      ctx.onOpenFile(route.pathText)
+    }
   }
   if (route.kind === 'item') {
     ctx.onOpenItem?.(route.number)
@@ -90,13 +101,14 @@ function renderLink(
   label: string,
   url: string,
   ctx: MarkdownInlineContext,
-  outer: SpanStyle
+  outer: SpanStyle,
+  title?: string | null
 ): ReactNode {
   return (
     <MarkdownText
       key={key}
       style={[outer, ctx.styles.link, ctx.tone.link]}
-      onPress={() => openMarkdownHref(url, ctx)}
+      onPress={() => openMarkdownHref(url, ctx, title)}
     >
       {label}
     </MarkdownText>
@@ -173,13 +185,13 @@ function renderPhrasing(
           only.value,
           ctx,
           outer,
-          inert ? undefined : () => openMarkdownHref(node.url, ctx)
+          inert ? undefined : () => openMarkdownHref(node.url, ctx, node.title)
         )
       }
       return inert ? (
         <Fragment key={key}>{inlineLabel(node)}</Fragment>
       ) : (
-        renderLink(key, inlineLabel(node), node.url, ctx, outer)
+        renderLink(key, inlineLabel(node), node.url, ctx, outer, node.title)
       )
     }
     case 'htmlSpan': {

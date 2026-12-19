@@ -117,6 +117,9 @@ export function useNativeChatVideoPlayer(src: string | null, focusTime: number |
     [update]
   )
 
+  const releaseSpeed = useRef<(() => void) | null>(null)
+  useEffect(() => () => releaseSpeed.current?.(), [src])
+
   const actions = useMemo(
     () => ({
       pause: (): void => videoRef.current?.pause(),
@@ -143,7 +146,36 @@ export function useNativeChatVideoPlayer(src: string | null, focusTime: number |
           moveNativeChatVideo(video, time)
         }
       },
+      holdSpeed: (): void => {
+        const video = videoRef.current
+        if (!video || releaseSpeed.current) {
+          return
+        }
+        const speed = video.playbackRate
+        const release = (): void => {
+          window.removeEventListener('keyup', onKeyUp, true)
+          window.removeEventListener('blur', release)
+          document.removeEventListener('visibilitychange', release)
+          releaseSpeed.current = null
+          video.playbackRate = speed
+          setState((previous) => (previous.src === src ? { ...previous, speed } : previous))
+        }
+        const onKeyUp = (event: KeyboardEvent): void => {
+          if (event.key.toLowerCase() === 'f' || event.code === 'KeyF') {
+            release()
+          }
+        }
+        releaseSpeed.current = release
+        window.addEventListener('keyup', onKeyUp, true)
+        window.addEventListener('blur', release)
+        document.addEventListener('visibilitychange', release)
+        video.playbackRate = 4
+        setState((previous) => ({ ...previous, speed: 4 }))
+      },
       cycleSpeed: (): void => {
+        if (releaseSpeed.current) {
+          return
+        }
         const video = videoRef.current
         if (!video) {
           return
@@ -155,7 +187,7 @@ export function useNativeChatVideoPlayer(src: string | null, focusTime: number |
         setState((previous) => ({ ...previous, speed }))
       }
     }),
-    []
+    [src]
   )
 
   return { videoRef, ...current, videoProps, ...actions }

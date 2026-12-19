@@ -102,6 +102,7 @@ export function MobileFilePreviewBody({
     return (
       <MobileFileMediaPreview
         media={preview.media}
+        videoChapters={linkParams?.videoChapters}
         client={activeClient}
         connected={options.connected}
         title={options.title}

@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { groupNativeChatNotesByFrame } from '../native-chat-media-notes'
+import {
+  NATIVE_CHAT_NOTE_MAX_FRAMES,
+  groupNativeChatNotesByFrame
+} from '../native-chat-media-notes'
 import { nativeChatMediaBytesHeld } from '../native-chat-media-ledger'
 import {
   NATIVE_CHAT_VIDEO_SNAPSHOTS_MAX_BYTES,
@@ -124,26 +127,28 @@ describe('NativeChatVideoSnapshots', () => {
 
   it('never holds more than a message’s frames plus the newest', () => {
     const frames = fresh()
-    // Eight noted frames (the editor's limit), then more captures that no note takes.
-    const used = [0, 1, 2, 3, 4, 5, 6, 7]
-    for (let time = 0; time < 12; time += 1) {
+    // Full frame limit of noted frames, then more captures that no note takes.
+    const used = Array.from({ length: NATIVE_CHAT_NOTE_MAX_FRAMES }, (_, time) => time)
+    const total = NATIVE_CHAT_NOTE_MAX_FRAMES + 4
+    for (let time = 0; time < total; time += 1) {
       frames.add(snap(time), used)
     }
-    expect(frames.size).toBe(9)
-    expect(frames.find(11)).toBeDefined()
+    expect(frames.size).toBe(NATIVE_CHAT_NOTE_MAX_FRAMES + 1)
+    expect(frames.find(total - 1)).toBeDefined()
     expect(used.every((time) => frames.find(time))).toBe(true)
   })
 
   it('keeps a new capture when Undo and Redo already hold a message’s frames and more', () => {
     const frames = fresh()
-    // Nine frames that notes in the history are on, more than one message carries.
-    const used = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    // More noted frames in history than one message carries.
+    const used = Array.from({ length: NATIVE_CHAT_NOTE_MAX_FRAMES + 1 }, (_, time) => time)
     for (const time of used) {
       frames.add(snap(time), used)
     }
+    const next = used.length
     // The new capture is the one the next note goes on: added, and still held.
-    expect(frames.add(snap(9), used)).toBe(true)
-    expect(frames.find(9)).toBeDefined()
+    expect(frames.add(snap(next), used)).toBe(true)
+    expect(frames.find(next)).toBeDefined()
     expect(used.every((time) => frames.find(time))).toBe(true)
   })
 

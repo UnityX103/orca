@@ -111,6 +111,7 @@ function phrasing(
         nodes.push({
           type: 'link',
           url: token.attrGet('href') ?? '',
+          title: token.attrGet('title'),
           children: withoutMath(inner.nodes)
         })
       } else if (

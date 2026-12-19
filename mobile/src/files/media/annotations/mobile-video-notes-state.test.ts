@@ -27,7 +27,7 @@ describe('mobile video notes state helpers', () => {
     expect(computeContainedVideoRect(0, 400, 1920, 1080)).toBeNull()
   })
 
-  it('enforces the 8-distinct-frame limit while allowing extra notes on existing frames', () => {
+  it('enforces the distinct-frame limit while allowing extra notes on existing frames', () => {
     const notes: NativeChatMediaNote[] = Array.from(
       { length: NATIVE_CHAT_NOTE_MAX_FRAMES },
       (_, i) => ({

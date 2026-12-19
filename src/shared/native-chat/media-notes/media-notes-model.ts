@@ -17,7 +17,7 @@ export type NativeChatMediaNote = {
 
 export const NATIVE_CHAT_NOTE_IMAGE_MAX_EDGE = GENERATED_NOTE_IMAGE_MAX_EDGE
 export const NATIVE_CHAT_NOTE_TEXT_MAX = 2000
-export const NATIVE_CHAT_NOTE_MAX_FRAMES = 8
+export const NATIVE_CHAT_NOTE_MAX_FRAMES = 30
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value))
 

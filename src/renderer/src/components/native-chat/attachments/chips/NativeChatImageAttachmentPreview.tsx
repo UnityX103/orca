@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileText, Image as ImageIcon, ImageOff, X } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { basename } from '@/lib/path'
-import { useLocalImageSrc } from '@/components/editor/document-images/useLocalImageSrc'
-import { localImagePathToSrc } from '@/components/editor/document-images/local-image-src-path'
 import { observeTranscriptVisibility } from '../../media/images/native-chat-image-visibility'
 import { NativeChatMediaViewer } from '../../media/notes/NativeChatMediaViewer'
 import { nativeChatSentNotesNumberMax } from '../../media/notes/native-chat-media-notes'
@@ -14,7 +12,6 @@ import {
   NativeChatUploadPendingDisc,
   NativeChatUploadProgressRing
 } from '../../files/NativeChatUploadProgressRing'
-import { useIsNativeChatStagedFileInScope } from '../../drafts/native-chat-draft-attachment-staging'
 import { retryNativeChatStagedUpload } from '../../drafts/native-chat-staged-uploads'
 import { useComposerUploadState } from '../uploads/native-chat-upload-refusal-copy'
 import {
@@ -26,13 +23,9 @@ import {
   isAgentInlineImagePath
 } from '../../../../../../shared/native-chat/input/composer/agent-inline-image-types'
 import { isNativeChatPastedImagePath } from '../../../../../../shared/native-chat/attachments/native-chat-image-label'
+import { useAttachmentImageSource } from './use-native-chat-attachment-image-source'
 import type { NativeChatComposerImageAttachment } from './native-chat-image-attachment'
-import { isAgentSessionAttachmentStorePath } from '../../../../../../shared/agent-session/agent-session-attachments'
-import { chatImageAccess } from '@/lib/files/access/local-file-access'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { listedRuntimeEnvironmentRevision } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
-import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-client-target'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { nativeChatImageNumberLabel } from '../../composer/editor/NativeChatImageReferencePill'
 
 type Props = {
@@ -192,48 +185,12 @@ function NativeChatImageThumbnail({
     failed: uploadFailed,
     failedState: uploadFailedState
   } = useComposerUploadState(attachment.path || undefined)
-  const stagedInScope = useIsNativeChatStagedFileInScope(notesScopeKey, attachment.path)
-  const isPairedClientStagedImage = Boolean(hostEnvironmentId && notesScopeKey && stagedInScope)
-  // A stored attachment is a path on the paired server, read back through that server.
-  const readEnvironmentId =
-    hostEnvironmentId &&
-    isAgentSessionAttachmentStorePath(attachment.path) &&
-    !(notesScopeKey && stagedInScope)
-      ? hostEnvironmentId
-      : undefined
-  const expectedEnvironmentPairingRevision = useAppStoreKey(
-    'runtimeEnvironments',
-    (runtimeEnvironments) => {
-      if (!readEnvironmentId) {
-        return undefined
-      }
-      const environment = runtimeEnvironments.find((entry) => entry.id === readEnvironmentId)
-      return listedRuntimeEnvironmentRevision(environment, readEnvironmentId)
-    }
-  )
-  const hostReadContext = useMemo(
-    () =>
-      readEnvironmentId
-        ? {
-            target: runtimeTargetForOwnerEnvironment(readEnvironmentId),
-            worktreeId: null,
-            worktreePath: null,
-            expectedEnvironmentPairingRevision
-          }
-        : undefined,
-    [expectedEnvironmentPairingRevision, readEnvironmentId]
-  )
-  const localSrc = useLocalImageSrc(
-    !isPending && (isNearViewport || isOpen) ? localImagePathToSrc(attachment.path) : undefined,
-    attachment.path,
-    attachment.connectionId,
-    hostReadContext,
-    // Why chat-image: a draft handed off from the host queue may carry paths a paired client chose.
-    chatImageAccess()
+  const { localSrc } = useAttachmentImageSource(
+    { attachment, hostEnvironmentId, notesScopeKey },
+    isNearViewport || isOpen
   )
   // Use the immediate clipboard preview for thumbnails and prefer the stored file for full-size viewing.
   const thumbnailSrc = attachment.previewUrl ?? localSrc
-  const fullSizeSrc = localSrc ?? attachment.previewUrl
   const filename = attachmentLabel(attachment.path, t)
   const converting =
     attachment.pendingName !== undefined && isAgentConvertibleImagePath(attachment.pendingName)
@@ -318,46 +275,92 @@ function NativeChatImageThumbnail({
         {uploadFailed ? null : <ImageNumberBadge number={number} />}
         {onRemove ? <RemoveAttachmentButton onRemove={() => onRemove(attachment.id)} /> : null}
       </div>
-      <NativeChatMediaViewer
-        open={isOpen}
-        onOpenChange={setIsOpen}
-        src={fullSizeSrc ?? null}
-        title={label}
-        source={{
-          path: attachment.path,
-          ...(attachment.connectionId ? { connectionId: attachment.connectionId } : {})
-        }}
-        opener={thumbnailRef}
-        // Notes go into this chat's message box as a marked copy and text; paired staged images stay view-only.
-        annotatable={Boolean(onRemove && notesScopeKey) && !isPairedClientStagedImage}
-        annotateHidden={isPairedClientStagedImage}
-        // Numbering goes on after the notes already in the message, as it does for a sent message.
-        offset={
-          isOpen && notesScopeKey
-            ? nativeChatSentNotesNumberMax(readNativeChatComposerDraft(notesScopeKey).text)
-            : 0
-        }
-        onInteractOutside={keepPreviewOpenForChatMenu}
-        copySrc={copySrc}
-        fallback={
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            {isPending ? (
-              <>
-                <LoadingSpinner className="size-4" />
-                {pendingLabel}
-              </>
-            ) : (
-              <>
-                <ImageIcon className="size-4" />
-                {t(
-                  'components.native-chat.composer.imagePreviewUnavailable',
-                  'Preview unavailable'
-                )}
-              </>
-            )}
-          </div>
-        }
-      />
+      {isOpen && (
+        <AttachmentViewer
+          attachment={attachment}
+          hostEnvironmentId={hostEnvironmentId}
+          notesScopeKey={notesScopeKey}
+          onRemove={onRemove}
+          opener={thumbnailRef}
+          label={label}
+          pendingLabel={pendingLabel}
+          onOpenChange={setIsOpen}
+        />
+      )}
     </>
+  )
+}
+
+function AttachmentViewer({
+  attachment: original,
+  hostEnvironmentId,
+  notesScopeKey,
+  onRemove,
+  opener,
+  label,
+  pendingLabel,
+  onOpenChange
+}: Props & {
+  opener: React.RefObject<Element | null>
+  label: string
+  pendingLabel: string
+  onOpenChange: (open: boolean) => void
+}): React.JSX.Element {
+  const t = useTranslate()
+  // Capture once so adding marked copies to this draft never extends the open gallery.
+  const [{ images, offset }] = useState(() => {
+    const draft = notesScopeKey ? readNativeChatComposerDraft(notesScopeKey) : null
+    const ready =
+      draft?.images.filter((image) => image.unavailableName === undefined && image.path) ?? []
+    return {
+      images: ready.some((image) => image.id === original.id) ? ready : [original],
+      offset: nativeChatSentNotesNumberMax(draft?.text ?? '')
+    }
+  })
+  const [index, setIndex] = useState(() => images.findIndex((image) => image.id === original.id))
+  const attachment: NativeChatComposerImageAttachment =
+    images[index].id === original.id ? original : images[index]
+  const { localSrc, isPairedClientStagedImage } = useAttachmentImageSource(
+    { attachment, hostEnvironmentId, notesScopeKey },
+    true
+  )
+  return (
+    <NativeChatMediaViewer
+      open
+      onOpenChange={onOpenChange}
+      src={localSrc ?? attachment.previewUrl ?? null}
+      title={attachment.id === original.id ? label : attachmentLabel(attachment.path, t)}
+      source={{
+        path: attachment.path,
+        ...(attachment.connectionId ? { connectionId: attachment.connectionId } : {})
+      }}
+      opener={opener}
+      // Notes go into this chat's message box as a marked copy and text; paired staged images stay view-only.
+      annotatable={Boolean(onRemove && notesScopeKey) && !isPairedClientStagedImage}
+      annotateHidden={isPairedClientStagedImage}
+      offset={offset}
+      imageSet={
+        images.length > 1
+          ? { keys: images.map((image) => image.id), index, select: setIndex }
+          : undefined
+      }
+      onInteractOutside={keepPreviewOpenForChatMenu}
+      copySrc={copyableNativeChatImageSrc(localSrc)}
+      fallback={
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          {attachment.pending ? (
+            <>
+              <LoadingSpinner className="size-4" />
+              {pendingLabel}
+            </>
+          ) : (
+            <>
+              <ImageIcon className="size-4" />
+              {t('components.native-chat.composer.imagePreviewUnavailable', 'Preview unavailable')}
+            </>
+          )}
+        </div>
+      }
+    />
   )
 }

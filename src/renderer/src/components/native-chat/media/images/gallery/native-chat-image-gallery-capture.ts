@@ -12,17 +12,14 @@ export type NativeChatGalleryEntry = {
   image: NativeChatGalleryImage
   /** The control that opens this image in the chat, for returning focus near it on close. */
   trigger: Element
-  /** Hands this image to its message's viewer with notes; false when nothing on screen took it.
-   *  Absent for images notes can't be drawn on. */
-  annotate?: () => boolean
+  notesOffset?: number
 }
 
 export type NativeChatGalleryCapture = { entries: NativeChatGalleryEntry[]; index: number }
 
 let nextEntryKey = 0
 
-/** The images near the open chat, in transcript order, when they span more than one message. One
- *  message's images keep its own viewer; a lone image keeps the single preview. */
+/** Capture nearby images in transcript order. A single attachment strip owns its own viewer. */
 export function captureNativeChatGallery(
   root: Element,
   records: WeakMap<Element, NativeChatGalleryRecord>,
@@ -64,24 +61,18 @@ export function captureNativeChatGallery(
       continue
     }
     const clickedAt = element === clicked && clickedBlock ? record.blocks.indexOf(clickedBlock) : -1
-    const { annotate } = record
     record.images.forEach((image, at) => {
       if (at === clickedAt) {
         index = entries.length
       }
-      const block = record.blocks[at]
       entries.push({
         key: `${nextEntryKey++}`,
         messageId: record.messageId,
         image,
         trigger: element,
-        // Web images would need a cross-origin read to draw, so only local ones take notes.
-        ...(annotate && block && image.source.kind === 'local'
-          ? { annotate: () => annotate(block) }
-          : {})
+        notesOffset: record.notesOffset
       })
     })
   }
-  const messages = new Set(entries.map(({ messageId }) => messageId))
-  return index < 0 || entries.length < 2 || messages.size < 2 ? null : { entries, index }
+  return index < 0 || entries.length < 2 || members.length < 2 ? null : { entries, index }
 }

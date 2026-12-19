@@ -14,6 +14,7 @@ import {
 } from '../../drafts/native-chat-composer-draft-store'
 import { removeImageWithReferences } from '../../composer/editor/native-chat-composer-image-references'
 import type { NativeChatComposerHandle } from '../../composer/native-chat-composer-types'
+import { nativeChatDeliveryGroups } from './native-chat-image-notes'
 import { drawNativeChatNotesImage } from './native-chat-media-notes-draw'
 import {
   NATIVE_CHAT_MEDIA_PREPARED_MAX_BYTES,
@@ -29,7 +30,6 @@ import {
   type NativeChatNotesBlocked
 } from './native-chat-notes-reasons'
 import {
-  groupNativeChatNotesByFrame,
   nativeChatNoteTimeDigits,
   nativeChatNotesImageName,
   nativeChatNotesNumberedAfter,
@@ -151,14 +151,12 @@ export async function attachNativeChatNotes(args: {
   const { destination } = args
   const before = readNativeChatComposerDraft(destination.scopeKey)
   const beforeText = before.text
-  // A video's notes number on after any the message holds now, not only when the viewer opened:
-  // another pass over the video since then may have added some. An image's keep the numbers its
-  // marked copy was opened with, as they always have.
-  const video = args.notes.some((note) => note.time !== undefined)
-  const notes = video
+  // Other previews may have already added notes to this draft since opening the set.
+  const continueNumbering = args.notes.some((note) => note.time !== undefined || note.image)
+  const notes = continueNumbering
     ? nativeChatNotesNumberedAfter(args.notes, nativeChatSentNotesNumberMax(beforeText))
     : [...args.notes]
-  const groups = groupNativeChatNotesByFrame(notes)
+  const groups = nativeChatDeliveryGroups(notes)
   // Names the message's images already have: a frame added again gets its own.
   const taken = new Set(
     before.images.flatMap(({ path }) => (path ? [nativeChatPathFileName(path)] : []))
@@ -285,7 +283,8 @@ async function prepareNotesImage(
   taken: ReadonlySet<string>
 ): Promise<PreparedNotesImage> {
   const time = group[0]?.time
-  const drawable = await args.frame(time)
+  const source = group[0]?.image
+  const drawable = await (source?.loaded.frame ?? args.frame)(time)
   try {
     if (drawable.width * drawable.height > NATIVE_CHAT_NOTES_MAX_SOURCE_PIXELS) {
       throw new NativeChatNotesTooLargeError()
@@ -294,7 +293,7 @@ async function prepareNotesImage(
     return {
       png: new Uint8Array(await image.arrayBuffer()),
       fileName: nativeChatUniqueNotesImageName(
-        nativeChatNotesImageName(args.mediaName, time, digits),
+        nativeChatNotesImageName(source?.title ?? args.mediaName, time, digits),
         taken
       )
     }

@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 
 export type MobileNativeChatOpenFileOptions = {
+  videoChapters?: string
   mediaSiblings?: readonly string[]
 }
 

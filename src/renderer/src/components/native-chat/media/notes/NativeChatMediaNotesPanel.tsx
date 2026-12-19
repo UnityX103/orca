@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
+import { NoteNumber, NoteRow } from './NativeChatMediaNoteRow'
 import { cn } from '@/lib/class-names'
 import { Button } from '@/components/ui/button'
 import { isImeCompositionKeyDown } from '@/lib/text-input/ime/ime-composition-keyboard-event'
@@ -11,6 +12,7 @@ import { isMacPlatform } from '@/components/native-chat/pane/routing/native-chat
 import { useTranslate } from '@/i18n/use-translate'
 import {
   formatNativeChatNoteTime,
+  NATIVE_CHAT_NOTE_MAX_FRAMES,
   NATIVE_CHAT_NOTE_TEXT_MAX,
   type NativeChatMediaNote,
   type NativeChatNoteTimeDigits
@@ -44,12 +46,26 @@ export function NativeChatMediaNotesPanel({
 }): React.JSX.Element {
   const t = useTranslate()
   const { notes, pending, editing, confirm, status } = editor
-  const timeOf = (note: NativeChatMediaNote): string | null =>
-    note.time === undefined
+  const locationOf = (note: NativeChatMediaNote): string | null => {
+    if (note.image && editor.imageSet) {
+      const index = editor.imageSet.keys.indexOf(note.image.key)
+      if (index === -1) {
+        return note.image.title
+      }
+      if (editor.imageSet.keys.length === 1) {
+        return null
+      }
+      const label = t('components.native-chat.composer.imageNumber', 'Image #{{number}}', {
+        number: index + 1
+      })
+      return note.image.title ? `${label} · ${note.image.title}` : label
+    }
+    return note.time === undefined
       ? null
       : t('components.native-chat.notes.atTime', 'at {{time}}', {
           time: formatNativeChatNoteTime(note.time, timeDigits)
         })
+  }
   return (
     <section
       aria-label={t('components.native-chat.notes.title', 'Notes')}
@@ -102,18 +118,18 @@ export function NativeChatMediaNotesPanel({
               key={note.id}
               editor={editor}
               note={note}
-              time={timeOf(note)}
+              location={locationOf(note)}
               onClosed={onEditorClosed}
             />
           ) : (
-            <NoteRow key={note.id} note={note} time={timeOf(note)} editor={editor} />
+            <NoteRow key={note.id} note={note} location={locationOf(note)} editor={editor} />
           )
         )}
         {pending ? (
           <NoteEditor
             editor={editor}
             note={pending}
-            time={timeOf(pending)}
+            location={locationOf(pending)}
             onClosed={onEditorClosed}
           />
         ) : null}
@@ -140,7 +156,8 @@ export function NativeChatMediaNotesPanel({
               : status.kind === 'frame-limit'
                 ? t(
                     'components.native-chat.notes.frameLimit',
-                    'Up to 8 video frames per message. Close to add these notes first, or add this note at a time that already has notes.'
+                    'Up to {{max}} video frames per message. Close to add these notes first, or add this note at a time that already has notes.',
+                    { max: NATIVE_CHAT_NOTE_MAX_FRAMES }
                   )
                 : status.message}
           </span>
@@ -191,68 +208,15 @@ export function NativeChatMediaNotesPanel({
   )
 }
 
-function NoteRow({
-  note,
-  time,
-  editor
-}: {
-  note: NativeChatMediaNote
-  time: string | null
-  editor: NativeChatNotesEditor
-}): React.JSX.Element {
-  const t = useTranslate()
-  return (
-    <div className="group/note relative flex items-start gap-2 rounded-md p-1.5 hover:bg-media-paper-hover focus-within:bg-media-paper-hover">
-      <NoteNumber number={note.number} />
-      <div className="min-w-0 flex-1">
-        <button
-          type="button"
-          onClick={() => editor.open(note.id)}
-          aria-label={t('components.native-chat.notes.editNote', 'Edit note {{number}}: {{text}}', {
-            number: note.number,
-            text: note.text
-          })}
-          className="block w-full rounded text-left text-sm whitespace-pre-wrap break-words focus-visible:outline-2 focus-visible:outline-media-note"
-        >
-          {note.text}
-        </button>
-        {time ? <div className="text-xs text-media-paper-muted">{time}</div> : null}
-      </div>
-      {/* Laid over the row's end, so the note text keeps the full width until it is needed. */}
-      <span className="absolute top-1 right-1 opacity-0 group-hover/note:opacity-100 group-focus-within/note:opacity-100">
-        <Button
-          type="button"
-          variant="media-paper"
-          size="xs"
-          onClick={() => editor.remove(note.id)}
-          aria-label={t('components.native-chat.notes.removeNote', 'Remove note {{number}}', {
-            number: note.number
-          })}
-        >
-          {t('components.native-chat.notes.remove', 'Remove')}
-        </Button>
-      </span>
-    </div>
-  )
-}
-
-function NoteNumber({ number }: { number: number }): React.JSX.Element {
-  return (
-    <span className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-media-note text-2xs font-semibold text-media-note-foreground">
-      {number}
-    </span>
-  )
-}
-
 function NoteEditor({
   editor,
   note,
-  time,
+  location,
   onClosed
 }: {
   editor: NativeChatNotesEditor
   note: NativeChatMediaNote
-  time: string | null
+  location: string | null
   onClosed: () => void
 }): React.JSX.Element {
   const t = useTranslate()
@@ -285,7 +249,9 @@ function NoteEditor({
     >
       <div className="mb-1 flex items-center gap-1.5 text-xs text-media-paper-muted">
         <NoteNumber number={note.number} />
-        <span>{time ? `${heading} ${time}` : heading}</span>
+        <span className="truncate" title={location ?? undefined}>
+          {location ? `${heading} · ${location}` : heading}
+        </span>
         <span className="flex-1" />
         <Button
           type="button"

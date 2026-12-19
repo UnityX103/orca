@@ -2780,6 +2780,7 @@
       "unknownSize": "大小不明"
     },
     "filePreviewScreen": {
+      "videoChapters": "跳轉點",
       "backToFiles": "返回檔案",
       "discard": "放棄",
       "discardMessage": "未儲存的編輯內容將會遺失。",

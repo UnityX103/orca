@@ -121,6 +121,7 @@ export function NativeChatVideoTransport({
         aria-label={t('components.native-chat.notes.speed', 'Playback speed {{speed}}×', {
           speed
         })}
+        title={t('components.native-chat.notes.holdSpeed', 'Hold F for 4× playback')}
         onClick={player.cycleSpeed}
       >
         <span className="tabular-nums">{speed}×</span>

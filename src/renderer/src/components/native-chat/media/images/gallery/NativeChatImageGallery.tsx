@@ -80,7 +80,7 @@ function shown(owner: NativeChatMarkdownImageOwner | null, root: Element | null)
   return owner?.isVisible !== false && root !== null && !root.closest('[inert]')
 }
 
-/** Steps a tab chat's settled images across messages; one message keeps its own viewer. The rows
+/** Steps through nearby settled images, including images in different messages. The rows
  *  it wraps mark their root with `NATIVE_CHAT_GALLERY_ROOT_ATTRIBUTE`. */
 export function NativeChatImageGallery({
   loadedMessageIds,
@@ -168,8 +168,18 @@ export function NativeChatImageGallery({
     () => entries?.map((entry) => loadedMessageIds.has(entry.messageId)) ?? [],
     [entries, loadedMessageIds]
   )
-  const previous = session && session.index > 0 ? live.lastIndexOf(true, session.index - 1) : -1
-  const next = session ? live.indexOf(true, session.index + 1) : -1
+  const liveEntries = session?.entries.filter((_, index) => live[index]) ?? []
+  const select = (at: number): void => {
+    if (!session || !liveEntries[at]) {
+      return
+    }
+    const to = session.entries.indexOf(liveEntries[at])
+    setSession({
+      ...session,
+      index: to,
+      announcement: stepAnnouncement(t, live, to, session.entries[to].image.title)
+    })
+  }
 
   const restoreFocus = (current: GallerySession): void => {
     if (current.closedBy === 'handoff') {
@@ -206,21 +216,11 @@ export function NativeChatImageGallery({
         <NativeChatImageGalleryDialog
           open={session.open}
           entry={session.entries[session.index]}
-          position={live.slice(0, session.index + 1).filter(Boolean).length}
-          count={live.filter(Boolean).length}
+          root={session.root}
+          entries={liveEntries}
+          onSelect={select}
           announcement={session.announcement}
           fileLinkContext={nativeChatImageFileLinkContext(owner)}
-          onStep={(direction) => {
-            const to = direction === 'previous' ? previous : next
-            if (to >= 0) {
-              setSession({
-                ...session,
-                index: to,
-                announcement: stepAnnouncement(t, live, to, session.entries[to].image.title)
-              })
-            }
-          }}
-          canStep={{ previous: previous >= 0, next: next >= 0 }}
           onClose={close}
           onCloseAutoFocus={(event) => {
             event.preventDefault()

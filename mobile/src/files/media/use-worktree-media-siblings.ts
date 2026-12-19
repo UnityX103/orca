@@ -108,6 +108,10 @@ export function useWorktreePreviewMediaNavigation(
       params: {
         ...route.params,
         relativePath: activeSwipe.relativePath,
+        videoChapters:
+          activeSwipe.relativePath === route.params.relativePath
+            ? route.params.videoChapters
+            : undefined,
         name: activeSwipe.name,
         line: undefined,
         column: undefined

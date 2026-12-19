@@ -6,6 +6,7 @@ import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/wo
 import type { WorktreeRuntimeOwnerState } from '@/lib/workspace/ownership/worktree-runtime-owner-state'
 import { filePreviewForPath } from '../../../../../../../shared/file-preview/file-preview-kind'
 import { isChatAttachmentStorePath } from '../../../../../../../shared/native-chat/attachments/native-chat-text-attachment-references'
+import { parseVideoChapters } from '../../../../../../../shared/native-chat/media-notes/native-chat-video-chapters'
 import { openNativeChatVideoNotes } from './native-chat-video-notes-request'
 
 /** How a chat link to a video opens: in the notes viewer when the file is provably on this
@@ -122,6 +123,7 @@ export function openNativeChatVideoLink(args: {
   if (args.route === 'notes' && root) {
     openNativeChatVideoNotes({
       path: args.absolutePath,
+      chapters: parseVideoChapters(args.anchor.dataset.videoChapters),
       title: basename(args.absolutePath),
       root,
       opener: args.anchor,

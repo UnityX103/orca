@@ -24155,8 +24155,7 @@
         "loading": "正在載入圖片…",
         "loadFailed": "無法載入 {{name}}",
         "closedImageChanged": "預覽已關閉，因為有圖片變更。請開啟縮圖以擷取目前的圖片集。",
-        "closedChatChanged": "預覽已關閉，因為聊天已變更。請開啟縮圖以擷取目前的圖片集。",
-        "annotateUnavailable": "這張圖片已不在螢幕上。請關閉預覽後重新開啟再加上標註。"
+        "closedChatChanged": "預覽已關閉，因為聊天已變更。請開啟縮圖以擷取目前的圖片集。"
       },
       "goalControl": {
         "settingsRejected": "Codex 無法套用所選的模型與推理強度。此次目標變更未送出。請檢查選項後再試一次。",
@@ -25094,7 +25093,7 @@
         "emptyBox": "拖曳以框選區域",
         "emptyPin": "點按以標記位置",
         "fit": "符合視窗",
-        "frameLimit": "每則訊息最多包含 8 個影片影格。請先關閉以加入這些備註，或在已有備註的時間點新增此備註。",
+        "frameLimit": "每則訊息最多包含 {{max}} 個影片影格。請先關閉以加入這些備註，或在已有備註的時間點新增此備註。",
         "hide": "隱藏備註",
         "hint": "點按新增標記，拖曳框選區域",
         "imageIndex": "{{index}} / {{total}}",
@@ -25114,8 +25113,10 @@
         "save": "儲存",
         "seek": "位置",
         "showNotes_other": "顯示備註（{{count}}）",
+        "chapters": "跳轉點",
+        "holdSpeed": "按住 F 以 4 倍速播放",
         "speed": "播放速度 {{speed}}×",
-        "stepBlocked": "關閉或清除備註後才能切換圖片",
+        "stepBlocked": "完成目前的操作後即可切換圖片",
         "title": "備註",
         "undo": "復原",
         "videoLoading": "正在載入影片…",

@@ -78,8 +78,13 @@ export function NativeChatMediaViewerPicture({
         transform: `translate(${view.offset.x}px, ${view.offset.y}px)`
       }
     : { width: 1, height: 1, visibility: 'hidden' }
-  const { notes, pending } = editor
-  const shownPending = pending && (!isVideo || onShownFrame([pending]).length > 0) ? pending : null
+  const { notes, pending, imageSet } = editor
+  const key = imageSet?.keys[imageSet.index]
+  const imageNotes = imageSet ? notes.filter((note) => note.image?.key === key) : notes
+  const shownPending =
+    pending && (isVideo ? onShownFrame([pending]).length > 0 : pending.image?.key === key)
+      ? pending
+      : null
   return (
     <>
       {/* A video's element reads its own size, so it is mounted (unseen) before it is laid out. */}
@@ -106,7 +111,7 @@ export function NativeChatMediaViewerPicture({
           <div ref={layerRef} className="absolute inset-0">
             {laidOut && !capturing ? (
               <NativeChatMediaMarks
-                notes={isVideo ? onShownFrame(notes) : notes}
+                notes={isVideo ? onShownFrame(notes) : imageNotes}
                 pending={shownPending}
                 selectedId={editor.editing?.id ?? pending?.id ?? null}
                 annotating={annotating}

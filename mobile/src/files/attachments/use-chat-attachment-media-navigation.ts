@@ -23,7 +23,10 @@ export function useChatAttachmentMediaNavigation(params: MobileFilePreviewRouteP
   const path = siblings.length > 1 && siblings.includes(activePath) ? activePath : initialPath
   const activeIndex = siblings.indexOf(path)
   const effectiveParams = useMemo(
-    () => (path === initialPath ? params : { ...params, absolutePath: path, name: undefined }),
+    () =>
+      path === initialPath
+        ? params
+        : { ...params, absolutePath: path, name: undefined, videoChapters: undefined },
     [initialPath, params, path]
   )
   const nav = useMemo<{ swipe: MobileMediaSwipe; positionLabel: string } | null>(() => {

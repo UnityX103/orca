@@ -56,6 +56,7 @@ export function NativeChatVideoNotesHost({
       kind="video"
       src={failed ? null : src}
       title={request.title}
+      chapters={request.chapters}
       source={{ path: request.path }}
       opener={opener}
       offset={offset}

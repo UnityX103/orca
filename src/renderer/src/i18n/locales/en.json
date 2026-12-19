@@ -24335,8 +24335,7 @@
         "loading": "Loading image…",
         "loadFailed": "Couldn't load {{name}}",
         "closedImageChanged": "Preview closed because an image changed. Open a thumbnail to capture the current set.",
-        "closedChatChanged": "Preview closed because the chat changed. Open a thumbnail to capture the current set.",
-        "annotateUnavailable": "This image is no longer on screen. Close the preview and open it again to annotate."
+        "closedChatChanged": "Preview closed because the chat changed. Open a thumbnail to capture the current set."
       },
       "goalControl": {
         "settingsRejected": "Codex could not apply the selected model and effort. This goal change was not sent. Check the selection and try again.",
@@ -25335,7 +25334,7 @@
         "emptyBox": "Drag to box an area",
         "emptyPin": "Click to pin a spot",
         "fit": "Fit",
-        "frameLimit": "Up to 8 video frames per message. Close to add these notes first, or add this note at a time that already has notes.",
+        "frameLimit": "Up to {{max}} video frames per message. Close to add these notes first, or add this note at a time that already has notes.",
         "hide": "Hide notes",
         "hint": "Click to pin, drag to box",
         "imageIndex": "{{index}} / {{total}}",
@@ -25357,7 +25356,7 @@
         "showNotes": "Show notes ({{count}})",
         "showNotes_one": "Show notes ({{count}})",
         "showNotes_other": "Show notes ({{count}})",
-        "stepBlocked": "Close or clear notes to move between images",
+        "stepBlocked": "Finish the current action to switch images",
         "title": "Notes",
         "undo": "Undo",
         "zoomIn": "Zoom in",
@@ -25381,6 +25380,8 @@
         "pause": "Pause",
         "play": "Play",
         "seek": "Position",
+        "chapters": "Jump points",
+        "holdSpeed": "Hold F for 4× playback",
         "speed": "Playback speed {{speed}}×",
         "noLength": "Notes need a video with a known length.",
         "videoControls": "Video controls",

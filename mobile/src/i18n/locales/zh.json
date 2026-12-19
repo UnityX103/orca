@@ -2809,6 +2809,7 @@
       "unknownSize": "大小未知"
     },
     "filePreviewScreen": {
+      "videoChapters": "跳转点",
       "backToFiles": "返回文件列表",
       "discard": "放弃",
       "discardMessage": "未保存的更改将丢失",

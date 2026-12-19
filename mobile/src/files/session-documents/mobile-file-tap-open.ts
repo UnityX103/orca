@@ -37,6 +37,7 @@ export type OpenMobileFileTapOptions<T extends FileTapSessionTab> = {
   hostId: string
   worktreeId: string
   worktreeName?: string
+  videoChapters?: string
   terminalHandle?: string | null
   cwd?: string | null
   nativeChatContext?: RuntimeNativeChatFileContext | null
@@ -234,6 +235,7 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
         hostId: options.hostId,
         worktreeId: resolvedWorktreeId,
         source: 'terminalArtifact',
+        videoChapters: options.videoChapters,
         absolutePath: resolved.openTarget.absolutePath,
         grantId: resolved.openTarget.grantId,
         pathText: target.pathText,
@@ -271,6 +273,7 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
         hostId: options.hostId,
         worktreeId: resolvedWorktreeId,
         source: 'worktree',
+        videoChapters: options.videoChapters,
         relativePath: openedPath,
         name: displayNameFromPath(openedPath),
         ...(target.line !== null ? { line: String(target.line) } : {}),
@@ -278,7 +281,12 @@ async function openResolvedMobileFileTap<T extends FileTapSessionTab>(
         ...(resolvedWorktreeName ? { worktreeName: resolvedWorktreeName } : {})
       })
     )
-  if (resolvedWorktreeId !== options.worktreeId || target.line !== null || target.column !== null) {
+  if (
+    options.videoChapters ||
+    resolvedWorktreeId !== options.worktreeId ||
+    target.line !== null ||
+    target.column !== null
+  ) {
     pushWorktreePreview()
     return
   }

@@ -260,7 +260,7 @@ export function createDocumentCommentMarkdownComponents(
         {children}
       </p>
     ),
-    a: ({ node, href, children }) =>
+    a: ({ node, href, children, title }) =>
       embedMedia && isGitHubUserAttachmentVideoLink(href, children) ? (
         // GitHub APIs return uploaded videos as links; embed them as GitHub’s renderer does.
         <GitHubUserAttachmentVideo href={href} onLinkClick={onLinkClick}>
@@ -270,6 +270,7 @@ export function createDocumentCommentMarkdownComponents(
         <a
           dir={markdownNodeDirection(node)}
           href={href || undefined}
+          data-video-chapters={title?.startsWith('orca-video:') ? title : undefined}
           target="_blank"
           rel="noreferrer"
           className="break-all text-primary underline underline-offset-2 hover:text-primary/80"
