@@ -210,6 +210,9 @@ export function createFileApi(): NonNullable<Partial<PreloadApi>['fs']> {
     watchWorktree: () => Promise.resolve(undefined),
     unwatchWorktree: () => Promise.resolve(undefined),
     onFsChanged: () => noopUnsubscribe,
+    watchFile: () => Promise.resolve({ status: 'unsupported' }),
+    unwatchFile: () => Promise.resolve(),
+    onFileChanged: () => noopUnsubscribe,
     onWatchPaused: () => noopUnsubscribe
   }
 }

@@ -11,8 +11,10 @@ import {
   isExcludedEntityRowSync,
   isExcludedRepoRowSync,
   isExcludedWorkspaceSync,
+  isHostQualifiedRepoKeyExcluded,
   type SyncHostExclusionCheck
 } from './device-remote-host-sidebar-filter'
+import { projectUiObjectForExcludedRemoteHosts } from './device-remote-host-settings-projection'
 
 type Row = Record<string, unknown>
 
@@ -163,4 +165,61 @@ export function filterPairedServerRowsForRemoteHosts(
     )
   }
   return next
+}
+
+export function filterSidebarDomainEntityMapForRemoteHosts(
+  domainName: string,
+  entities: Record<string, unknown>,
+  index: ExcludedStoreIndex,
+  isExcludedHost: SyncHostExclusionCheck
+): Record<string, unknown> {
+  switch (domainName) {
+    case 'pairedServerHosts':
+      return Object.fromEntries(
+        Object.entries(entities).filter(([hostId, value]) => {
+          if (isRecordRow(value) && isRecordRow(value.host) && 'wsl' in value.host) {
+            return value.host.wsl !== undefined
+          }
+          return !isExcludedHost(hostId)
+        })
+      )
+    case 'pairedServerRows':
+    case 'workspaces':
+    case 'activity':
+    case 'review':
+    case 'detected':
+    case 'liveContent':
+    case 'inProgress':
+    case 'creations':
+      return Object.fromEntries(
+        Object.entries(entities).filter(([key, value]) => {
+          const keyHost = getExecutionHostIdFromWorktreeHostIdentity(key)
+          if (isExcludedWorkspaceSync(key, index, isExcludedHost)) {
+            return false
+          }
+          return (
+            !isRecordRow(value) ||
+            !isExcludedEntityRowSync(value, index, isExcludedHost, keyHost ?? undefined)
+          )
+        })
+      )
+    case 'repoIcons':
+      return Object.fromEntries(
+        Object.entries(entities).filter(
+          ([key]) => !isHostQualifiedRepoKeyExcluded(key, index, isExcludedHost)
+        )
+      )
+    case 'desktop': {
+      const next = filterDesktopSidebarFactsForRemoteHosts(entities, index, isExcludedHost)
+      return isRecordRow(next) ? next : entities
+    }
+    case 'projectCatalog': {
+      const next = filterProjectSectionsCatalogForRemoteHosts(entities, index, isExcludedHost)
+      return isRecordRow(next) ? next : entities
+    }
+    case 'view':
+      return projectUiObjectForExcludedRemoteHosts(entities, index, isExcludedHost)
+    default:
+      return entities
+  }
 }

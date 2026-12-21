@@ -1,4 +1,5 @@
 import { CodexTurnOrdinals } from './codex-turn-ordinals'
+import { CodexOpenTextItems } from './codex-open-text-items'
 import { writeMcpAppRow } from '../../../native-chat/mcp-apps/mcp-app-row-write'
 import type { AgentJournalItemIdentity } from '../../../../shared/agent-session/journal/agent-session-journal-identity'
 import { codexJournalItem } from '../items/codex-structured-item-translation'
@@ -9,6 +10,7 @@ import {
   codexTurnItemKey
 } from '../items/codex-thread-item-identity'
 import { createCodexStructuredItemStreams } from '../items/codex-structured-item-streams'
+import { readCodexItemStreamRecord } from '../items/codex-structured-item-stream-events'
 import type { CodexHelperName } from '../items/codex-collab-agent-item-translation'
 import {
   boundStreamItem,
@@ -24,20 +26,16 @@ import {
   CODEX_JOURNAL_ADMITTED
 } from './codex-structured-journal-contracts'
 import {
-  MAX_CODEX_ACTIVE_ITEMS,
   MAX_CODEX_DETAIL_BYTES,
   MAX_CODEX_DETAIL_ENTRIES,
   MAX_CODEX_IDENTITY_ENTRIES
 } from './codex-structured-journal-limits'
-import {
-  appendCodexLifecycleItem,
-  appendCodexTranslatedItem,
-  publishCodexLifecycle
-} from './codex-structured-journal-sink'
+import { appendCodexTranslatedItem } from './codex-structured-journal-sink'
 import { readCodexJournalString } from './codex-structured-journal-translation-values'
 import { readCodexTurnId } from '../../app-server/codex-structured-thread-facts'
 import { readCodexDispatchEcho } from '../turns/codex-dispatch-receipt-correlation'
-import { codexCompletedItem, interruptedCodexItemBody } from '../items/codex-unfinished-item-body'
+import { codexCompletedItem } from '../items/codex-unfinished-item-body'
+import { trimCodexActiveItems } from './codex-active-item-eviction'
 import {
   endedJournalReasoning,
   withJournalReasoningLifecycle,
@@ -46,13 +44,13 @@ import {
 import type { CodexRowAttribution } from '../background-work/codex-subagent-linkage'
 import { codexFileChangeApprovalDetail } from '../prompts/codex-file-change-approval-detail'
 import { CodexJournalCitations } from './codex-journal-citations'
-import { readRecord } from '../../app-server/codex-item-field-readers'
 
 export class CodexJournalItems {
   readonly ordinals = new CodexTurnOrdinals()
   readonly activeItems = new Map<string, CodexActiveJournalItem>()
   readonly streams
   readonly citations: CodexJournalCitations
+  readonly openText: CodexOpenTextItems
   /** Each item's row: live by `codexStructuredItemKey`; imported or seeded by `codexTurnItemKey`. */
   readonly identities = new Map<string, AgentJournalItemIdentity>()
   private readonly details = new Map<string, string>()
@@ -80,9 +78,15 @@ export class CodexJournalItems {
       maxRetainedBytes: deps.maxRetainedBytes,
       schedule: deps.schedule,
       turnIdFor: (threadId, params) => readCodexTurnId(params) ?? this.activeTurn(threadId),
-      identityFor: (threadId, turnId, item) => this.identityFor(threadId, turnId, item),
-      attributionFor: deps.attributionFor
+      identityFor: (threadId, turnId, item) => {
+        const identity = this.identityFor(threadId, turnId, item)
+        this.openText.note(threadId, turnId, item, identity, false)
+        return identity
+      },
+      attributionFor: deps.attributionFor,
+      onPersisted: (threadId, itemId) => this.openText.markPersisted(threadId, itemId)
     })
+    this.openText = new CodexOpenTextItems(this, deps.sink, activeTurn, deps.historyImport)
   }
 
   detailFor(threadId: string, itemId: string): string | null {
@@ -97,7 +101,8 @@ export class CodexJournalItems {
     event: CodexJournalItemNotification,
     source: 'live' | 'history' = 'live'
   ): CodexItemTranslation {
-    const rawItem = readCodexThreadItem(readRecord(event.params).item)
+    const params = readCodexItemStreamRecord(event.params)
+    const rawItem = readCodexThreadItem(params.item)
     if (!rawItem) {
       return { handled: false }
     }
@@ -143,15 +148,16 @@ export class CodexJournalItems {
     )
     const command = readCodexJournalString(item, 'command')
     if (command) {
-      const boundedCommand = Buffer.from(command, 'utf8')
-        .subarray(0, MAX_CODEX_DETAIL_BYTES)
-        .toString('utf8')
-      this.details.set(itemKey, boundedCommand)
+      this.details.set(
+        itemKey,
+        Buffer.from(command, 'utf8').subarray(0, MAX_CODEX_DETAIL_BYTES).toString('utf8')
+      )
     }
     if (!translated.body) {
       if (event.method === 'item/completed') {
         this.streams.forget(event.threadId, item.id)
         this.activeItems.delete(itemKey)
+        this.openText.delete(event.threadId, item.id)
       } else {
         const admission = this.trimActiveState(this.growsActiveSet(itemKey, item))
         if (!admission.accepted) {
@@ -184,8 +190,12 @@ export class CodexJournalItems {
     if (source === 'live' && identity.provider === 'orca') {
       this.deps.mcpApps?.observe(event.threadId, turnId, item, (mcpApp) => {
         if (body?.kind === 'tool-call') {
-          const options = this.deps.attributionFor(event.threadId, turnId)
-          writeMcpAppRow(this.deps.sink, identity, { ...body, mcpApp }, options)
+          writeMcpAppRow(
+            this.deps.sink,
+            identity,
+            { ...body, mcpApp },
+            this.deps.attributionFor(event.threadId, turnId)
+          )
         }
       })
     }
@@ -193,18 +203,20 @@ export class CodexJournalItems {
       citation?.commit(identity, attribution)
       this.streams.forget(event.threadId, item.id)
       this.activeItems.delete(itemKey)
+      this.openText.delete(event.threadId, item.id)
     } else {
       const trimAdmission = this.trimActiveState(this.growsActiveSet(itemKey, item))
       if (!trimAdmission.accepted) {
         return { handled: true, admission: trimAdmission }
       }
-      this.track(event.threadId, turnId, item, identity, receivedAt)
+      this.track(event.threadId, turnId, item, identity, receivedAt, true)
     }
     return { handled: true, admission: CODEX_JOURNAL_ADMITTED }
   }
 
   dispose(): void {
     this.streams.dispose()
+    this.openText.clear()
     this.identities.clear()
     this.details.clear()
     this.activeItems.clear()
@@ -220,12 +232,14 @@ export class CodexJournalItems {
     turnId: string | null,
     item: CodexThreadItem,
     identity: AgentJournalItemIdentity,
-    startedAt?: number
+    startedAt?: number,
+    persisted = false
   ): AgentJournalItemIdentity {
     const retainedItem = codexCommandOutlivesTurn(item)
       ? (boundStreamItem(item) as CodexThreadItem)
       : item
     this.streams.track(threadId, turnId, retainedItem, identity, startedAt)
+    this.openText.note(threadId, turnId, retainedItem, identity, persisted)
     this.activeItems.set(codexStructuredItemKey(threadId, item.id), {
       threadId,
       turnId,
@@ -274,38 +288,19 @@ export class CodexJournalItems {
     return !this.activeItems.has(itemKey) && !codexCommandOutlivesTurn(item)
   }
 
-  /** Evict before tracking so stream bounds cannot discard text needed to settle the evictee. */
   private trimActiveState(incoming: boolean): CodexJournalTranslationAdmission {
-    const room = MAX_CODEX_ACTIVE_ITEMS - (incoming ? 1 : 0)
-    while (this.activeItems.size - this.streams.persistentCount > room) {
-      const oldest = [...this.activeItems].find(
-        ([, active]) => !codexCommandOutlivesTurn(active.item)
-      )?.[0]
-      if (typeof oldest !== 'string') {
-        break
-      }
-      const evicted = this.activeItems.get(oldest)
-      if (evicted) {
-        const body = interruptedCodexItemBody(evicted, this.streams)
-        if (body) {
-          const admission = appendCodexLifecycleItem(this.deps.sink, evicted.identity, body, {
-            ...this.deps.attributionFor(evicted.threadId, evicted.turnId),
-            ...(evicted.startedAt === undefined ? {} : { observedAt: evicted.startedAt })
-          })
-          if (!admission.accepted) {
-            return admission
-          }
-          const published = publishCodexLifecycle(this.deps.sink)
-          if (!published.accepted) {
-            return published
-          }
-        }
+    return trimCodexActiveItems({
+      incoming,
+      activeItems: this.activeItems,
+      streams: this.streams,
+      sink: this.deps.sink,
+      attributionFor: this.deps.attributionFor,
+      onEvicted: (evicted) => {
         this.streams.forget(evicted.threadId, evicted.item.id)
+        this.openText.delete(evicted.threadId, evicted.item.id)
         this.suppress(evicted.threadId, evicted.turnId ?? 'outside-turn')
       }
-      this.activeItems.delete(oldest)
-    }
-    return CODEX_JOURNAL_ADMITTED
+    })
   }
 }
 

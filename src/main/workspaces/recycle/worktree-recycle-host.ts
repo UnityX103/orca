@@ -2,10 +2,8 @@ import type { Repo } from '../../../shared/repository/repo-types'
 import type { CreateWorktreeArgs } from '../../../shared/worktree/create-types'
 import {
   getRepoExecutionHostId,
-  getRepoRoutingConnectionId,
   LOCAL_EXECUTION_HOST_ID
 } from '../../../shared/execution-host/execution-host'
-import { isFolderRepo } from '../../../shared/repository/repo-kind'
 import { isWslUncPath } from '../../../shared/file-access/wsl-paths'
 import {
   worktreeRecycleSettings,
@@ -29,16 +27,14 @@ import { selectIdleRecycleEntries } from './worktree-recycle-pool'
 import { assertHostRecyclePathUnused } from './worktree-recycle-occupancy'
 import type { WorktreeMeta } from '../../../shared/worktree/meta-types'
 import { isWorktreePathMissing } from '../removal/worktree-removal-safety'
-import {
-  nativeWorktreeRecycleHostStatus,
-  type RecycleHostSettings
-} from './worktree-recycle-host-setting'
+import { nativeRecycleHostGate, type RecycleHostSettings } from './worktree-recycle-host-setting'
 
 import {
   hasLocalWorktreeMetaAtPath,
   hasLocalWorktreeMetaAtPathAsync
 } from './worktree-recycle-instance'
 
+export { nativeRecycleHostGate } from './worktree-recycle-host-setting'
 export { normalizeHostIdleRecycleSlots } from './worktree-recycle-slot-normalize'
 export {
   assertRecycleInstance,
@@ -48,23 +44,6 @@ export {
   recycleRequestInstance,
   requiresRecycledWorkspaceInstance
 } from './worktree-recycle-instance'
-
-export function nativeRecycleHostGate(
-  repo: Repo,
-  options: GitWorktreeExecOptions,
-  settings: RecycleHostSettings
-): WorktreeRecycleAvailability['hostGate'] {
-  if (
-    getRepoExecutionHostId(repo) !== LOCAL_EXECUTION_HOST_ID ||
-    getRepoRoutingConnectionId(repo) ||
-    isFolderRepo(repo) ||
-    options.wslDistro ||
-    isWslUncPath(repo.path)
-  ) {
-    return 'unsupported'
-  }
-  return nativeWorktreeRecycleHostStatus(settings).gate
-}
 
 export function describeRecycleAvailability({
   repo,

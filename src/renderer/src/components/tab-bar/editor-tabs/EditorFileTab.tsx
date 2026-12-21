@@ -198,6 +198,7 @@ export default function EditorFileTab({
     }
   }, [menuOpen])
 
+  const middleClickCloses = !isPinned && !isRenaming
   const dragListeners = isRenaming ? undefined : listeners
   const { onPointerDown, retirePendingActivation, onKeyDown } = useTabStripActivation({
     onActivate,
@@ -213,6 +214,7 @@ export default function EditorFileTab({
       data-unified-tab-id={dragData.unifiedTabId}
       data-tab-worktree-id={dragData.worktreeId}
       data-active={isActive ? 'true' : 'false'}
+      data-closes-on-middle-click={middleClickCloses}
       data-pinned={isPinned ? 'true' : 'false'}
       {...attributes}
       {...dragListeners}
@@ -240,10 +242,9 @@ export default function EditorFileTab({
         if (e.button === 1) {
           e.preventDefault()
           e.stopPropagation()
-          if (isPinned) {
-            return
+          if (middleClickCloses) {
+            onClose()
           }
-          onClose()
         }
       }}
     >

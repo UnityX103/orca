@@ -85,6 +85,27 @@ export function seekNativeChatVideoByKey(args: {
   return true
 }
 
+export function createNativeChatVideoKeySeeker(
+  player: {
+    videoRef: { current: HTMLMediaElement | null }
+    time: number
+    duration: number
+    seek: (to: number) => void
+  },
+  canMove: () => boolean
+): (key: string, shift: boolean) => boolean {
+  return (key, shift) =>
+    seekNativeChatVideoByKey({
+      key,
+      shift,
+      videoTime: player.videoRef.current?.currentTime,
+      shownTime: player.time,
+      duration: player.duration,
+      canMove,
+      seek: player.seek
+    })
+}
+
 /** Where a tick sits: on the thumb's centre at that time. */
 export function nativeChatVideoTickLeft(at: number, duration: number): string {
   const fraction = Math.min(1, Math.max(0, at / duration))

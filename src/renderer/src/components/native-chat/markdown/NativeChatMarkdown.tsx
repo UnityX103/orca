@@ -9,7 +9,6 @@ import {
   type ComponentProps,
   type ReactNode
 } from 'react'
-import type { Element } from 'hast'
 import CommentMarkdown, {
   type CommentMarkdownExtension
 } from '@/components/comment-markdown/CommentMarkdown'
@@ -42,9 +41,10 @@ import {
   NATIVE_CHAT_PREVIEWED_LINK_PROPERTY,
   remarkNativeChatFileDestinations
 } from './native-chat-markdown-file-destinations'
+import { isBoldOnlyParagraph } from './native-chat-bold-paragraph'
 import { remarkNativeChatListItemNumbers } from './native-chat-markdown-list-item-numbers'
 import { createNativeChatItemLinkExtension } from './native-chat-markdown-item-links'
-import { createNativeChatTabLinkExtension } from './native-chat-markdown-tab-links'
+import { withNativeChatTabLinks } from './native-chat-markdown-tab-links'
 import { NativeChatLinkPeek } from '../links/previews/NativeChatLinkPeek'
 import {
   createNativeChatMentionExtension,
@@ -118,14 +118,12 @@ function withFileDestinations(
   const items = createNativeChatItemLinkExtension(
     mentions?.components.span ?? visualExtension?.components.span
   )
-  const tabs = createNativeChatTabLinkExtension(items.components.span)
-  return {
+  return withNativeChatTabLinks({
     remarkPlugins: [
       ...(visualExtension?.remarkPlugins ?? []),
       remarkNativeChatFileDestinations,
       ...(mentions?.remarkPlugins ?? []),
-      ...items.remarkPlugins,
-      ...tabs.remarkPlugins
+      ...items.remarkPlugins
     ],
     extraFlowSyntaxMarkers: visualExtension?.remarkPlugins.length
       ? visualExtension.extraFlowSyntaxMarkers
@@ -137,17 +135,11 @@ function withFileDestinations(
       span: [
         ...(visualExtension?.sanitizeAttributes.span ?? []),
         ...(mentions?.sanitizeAttributes.span ?? []),
-        ...(items.sanitizeAttributes.span ?? []),
-        ...(tabs.sanitizeAttributes.span ?? [])
+        ...(items.sanitizeAttributes.span ?? [])
       ]
     },
-    components: {
-      ...visualExtension?.components,
-      ...mentions?.components,
-      ...items.components,
-      ...tabs.components
-    }
-  }
+    components: { ...visualExtension?.components, ...mentions?.components, ...items.components }
+  })
 }
 
 type MarkdownElementProps = { node?: { tagName: string }; children?: ReactNode }
@@ -172,13 +164,6 @@ const HEADING_SPACING =
 // another bold line. `:where` keeps its weight low so cards' own paragraph margins still win.
 const PARAGRAPH_SPACING = 'my-2.5 first:mt-0 last:mb-0'
 const BOLD_LINE_HEADING_SPACING = `${PARAGRAPH_SPACING} [:where(.native-chat-markdown)>&:where(:not(:first-child,:last-child,:is(h1,h2,h3,h4,h5,h6,[data-bold-line])+p))]:mt-5 [:where(.native-chat-markdown)>&+:is(div,pre,blockquote,hr,h1,h2,h3,h4,h5,h6)]:mt-2.5`
-
-function isBoldOnlyParagraph(node: Element | undefined): boolean {
-  const content = node?.children.filter(
-    (child) => child.type !== 'text' || child.value.trim() !== ''
-  )
-  return content?.length === 1 && content[0].type === 'element' && content[0].tagName === 'strong'
-}
 
 function nativeChatHeading(
   Tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6',
@@ -340,10 +325,21 @@ function createNativeChatImageExtension(
   }
 }
 
-export function NativeChatMarkdown(allProps: NativeChatMarkdownProps): React.JSX.Element {
-  const { className, linkifyFilePaths = false, fadeFrom, visualMessageId, ...rest1 } = allProps
-  const { streaming = false, growing = false, rowKey, content, variant, ...rest2 } = rest1
-  const { slackMentions = false, fadeAnimates = true, renderImages = true, ...props } = rest2
+export function NativeChatMarkdown({
+  className,
+  linkifyFilePaths = false,
+  fadeFrom,
+  visualMessageId,
+  streaming = false,
+  growing = false,
+  rowKey,
+  content,
+  variant,
+  slackMentions = false,
+  fadeAnimates = true,
+  renderImages = true,
+  ...props
+}: NativeChatMarkdownProps): React.JSX.Element {
   const onLinkClick = useNativeChatLinkClick()
   const wordFadeArmed = useWordFadeArmed(fadeFrom !== undefined && fadeAnimates)
   const visualExtension = useNativeChatVisualMarkdownExtension(visualMessageId)

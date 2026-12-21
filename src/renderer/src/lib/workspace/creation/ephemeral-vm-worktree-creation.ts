@@ -1,5 +1,6 @@
 import { toast } from 'sonner'
 import { useAppStore } from '@/store/index'
+import { selectWorktreesByRepo } from '@/store/workspaces/catalog/workspace-record-fields'
 import { prepareEphemeralVmWorkspaceTarget } from '@/runtime/ephemeral-vm/ephemeral-vm-workspace-target'
 import type { WorktreeCreationRequest } from '@/lib/workspace/creation/pending-worktree-creation'
 import {
@@ -69,7 +70,7 @@ async function prepareEphemeralVmRecipeRequest(
     const resolved = await resolveProvisionedRootBranch({
       request,
       sourceRepoId: recipe.sourceRepoId,
-      worktreesByRepo: store.worktreesByRepo ?? {}
+      worktreesByRepo: selectWorktreesByRepo(store) ?? {}
     })
     if (!resolved.ok) {
       store.updatePendingWorktreeCreation(creationId, { status: 'error', error: resolved.error })

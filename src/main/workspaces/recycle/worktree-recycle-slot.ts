@@ -14,7 +14,8 @@ import {
   assertWorktreeDoesNotContainRegisteredWorktree,
   isWorktreePathMissing
 } from '../removal/worktree-removal-safety'
-import { recycleGit, repinMovedRecycleCheckout } from './worktree-recycle-git'
+import { recycleGit } from './worktree-recycle-git'
+import { repinMovedRecycleCheckout } from './worktree-recycle-move-verify'
 import {
   readRecycleEntries,
   recycleEntryMatchesPath,
@@ -256,9 +257,3 @@ export async function moveRecycleCheckoutToStandardSlotLocked(args: {
     sourceClaim.release()
   }
 }
-
-export {
-  normalizeIdleRecycleSlotNames,
-  normalizeIdleRecycleSlotNamesLocked,
-  type NormalizeIdleSlotsOptions
-} from './worktree-recycle-slot-normalize'

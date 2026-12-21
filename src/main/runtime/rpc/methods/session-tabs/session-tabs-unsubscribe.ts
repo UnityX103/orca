@@ -1,6 +1,10 @@
-import { defineMethod } from '../../core'
+import { defineMethod, defineStreamingMethod } from '../../core'
 import { SessionTabsUnsubscribe } from '../../../../../shared/rpc-contract/session-tabs/session-tabs-schemas-params'
-import { SessionTabsUnsubscribeAllParams } from '../../../../../shared/rpc-contract/session-tabs/session-tabs-params'
+import {
+  SessionTabsSubscribeAllParams,
+  SessionTabsUnsubscribeAllParams
+} from '../../../../../shared/rpc-contract/session-tabs/session-tabs-params'
+import { subscribeSessionTabsInventory } from './session-tabs-inventory'
 import { getExplicitWorktreeIdSelector } from '../../../workspaces/catalog/runtime-worktree-selection'
 import { worktreeIdentityKey } from '../../../../../shared/worktree/id'
 
@@ -31,6 +35,14 @@ export const SESSION_TABS_UNSUBSCRIBE_METHOD = defineMethod({
     runtime.cleanupSubscriptionsByPrefix(`${cleanupPrefix}:`, subscriptionRegistrationVersion)
     return { unsubscribed: true }
   }
+})
+
+export const SESSION_TABS_SUBSCRIBE_ALL_METHOD = defineStreamingMethod({
+  name: 'session.tabs.subscribeAll',
+  permission: 'workspace',
+  share: 'not-shared',
+  params: SessionTabsSubscribeAllParams,
+  handler: (params, context, emit) => subscribeSessionTabsInventory(context, emit, params?.scope)
 })
 
 export const SESSION_TABS_UNSUBSCRIBE_ALL_METHOD = defineMethod({

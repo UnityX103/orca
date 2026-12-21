@@ -4,14 +4,9 @@ import { getExplicitWorktreeIdSelector } from '../../../workspaces/catalog/runti
 import { worktreeIdentityKey, worktreeIdsEqual } from '../../../../../shared/worktree/id'
 import { defineMethod, defineStreamingMethod } from '../../core'
 import { SessionTabListRead } from '../../../../../shared/rpc-contract/session-tabs/session-tabs-schemas-params'
-import { SessionTabsSubscribeAllParams } from '../../../../../shared/rpc-contract/session-tabs/session-tabs-params'
 import { unreadVerdictClient } from '../../../../bots/team-share/teammate-rules'
 import { SESSION_TAB_CLOSE_METHODS } from './session-tab-close-methods'
-import {
-  listSessionTabsInventory,
-  projectSessionTabsForClient,
-  subscribeSessionTabsInventory
-} from './session-tabs-inventory'
+import { listSessionTabsInventory, projectSessionTabsForClient } from './session-tabs-inventory'
 import { SESSION_TAB_MARKDOWN_METHODS } from './session-tab-markdown-methods'
 import { SESSION_TAB_MUTATION_METHODS } from './session-tab-mutation-methods'
 import { SESSION_TAB_SHELL_CHOICE_METHODS } from './session-tab-shell-choice-methods'
@@ -20,15 +15,12 @@ import { SESSION_TAB_LIST_METHOD } from './session-tab-list-method'
 import { createSessionTabsRetirementProofDelta } from './session-tabs-retirement-proof-delta'
 import { createSessionTabsSenderDelta } from './session-tabs-sender-delta'
 import { MOBILE_BRIDGE_STREAM_EVENT_PAYLOAD_BUDGET_BYTES } from '../../../../../shared/mobile-bridge/mobile-bridge-frame-bytes'
-import {
-  projectSessionTabUnreadForClient,
-  sessionTabsShowAnyPane,
-  sessionTabUnreadMarks
-} from './session-tab-unread-projection'
+import { resolveSessionTabUnread, sessionTabsShowAnyPane } from './session-tab-unread-projection'
 import { prepareStructuredTabsIfSupported } from './structured-session-tab-restore'
 import '../../../../../shared/remote-runtime/protocol/protocol-version'
 import { createSessionTabsTabDeltaEncoder } from '../../../../../shared/remote-runtime/session-graph/session-tabs-tab-delta'
 import {
+  SESSION_TABS_SUBSCRIBE_ALL_METHOD,
   SESSION_TABS_UNSUBSCRIBE_METHOD,
   SESSION_TABS_UNSUBSCRIBE_ALL_METHOD
 } from './session-tabs-unsubscribe'
@@ -133,26 +125,32 @@ export const SESSION_TAB_METHODS = [
         clientKind === 'mobile' ? MOBILE_BRIDGE_STREAM_EVENT_PAYLOAD_BUDGET_BYTES : undefined
       )
       const tabDelta = createSessionTabsTabDeltaEncoder(clientCapabilities)
+      const projectBase = (
+        snapshot: NonNullable<typeof currentSnapshot>,
+        capabilities = capabilitySource?.current ?? clientCapabilities
+      ) => projectSessionTabsForClient(snapshot, clientKind, capabilities, runtime, !!watching)
       const project = (
         snapshot: NonNullable<typeof currentSnapshot>,
         capabilities = capabilitySource?.current ?? clientCapabilities
-      ) =>
-        projectSessionTabUnreadForClient(
-          runtime,
-          projectSessionTabsForClient(snapshot, clientKind, capabilities, runtime, !!watching),
-          unreadClient
-        )
+      ) => {
+        const resolved = resolveSessionTabUnread(runtime, snapshot, unreadClient)
+        return {
+          snapshot: resolved.apply(projectBase(snapshot, capabilities)),
+          unreadMarks: resolved.unreadMarks
+        }
+      }
       let sentUnreadMarks = ''
       const emitSnapshot = (
-        projected: NonNullable<typeof currentSnapshot>,
+        {
+          snapshot: projected,
+          unreadMarks
+        }: { snapshot: NonNullable<typeof currentSnapshot>; unreadMarks: string },
         type: 'snapshot' | 'updated'
       ): void => {
         if (released) {
           return
         }
-        sentUnreadMarks = currentSnapshot
-          ? sessionTabUnreadMarks(runtime, currentSnapshot, unreadClient)
-          : ''
+        sentUnreadMarks = unreadMarks
         const launch = readCreatedWorkspaceLaunch(runtime, projected.worktree)
         const launchAware = launch ? { ...projected, initialSurfaceLaunch: launch } : projected
         const encoded =
@@ -169,7 +167,9 @@ export const SESSION_TAB_METHODS = [
           if (!released && currentSnapshot) {
             const projected = project(currentSnapshot)
             // The last frame was projected with the previous set; a change it ignores sends nothing.
-            if (!isDeepStrictEqual(projected, project(currentSnapshot, previous))) {
+            if (
+              !isDeepStrictEqual(projected.snapshot, project(currentSnapshot, previous).snapshot)
+            ) {
               emitSnapshot(projected, 'updated')
             }
           }
@@ -179,12 +179,21 @@ export const SESSION_TAB_METHODS = [
         unreadClient === 'mobile'
           ? runtime.onAgentListChanged((paneKeys) => {
               if (
-                !released &&
-                currentSnapshot &&
-                (paneKeys === null || sessionTabsShowAnyPane(currentSnapshot, paneKeys)) &&
-                sessionTabUnreadMarks(runtime, currentSnapshot, unreadClient) !== sentUnreadMarks
+                released ||
+                !currentSnapshot ||
+                (paneKeys !== null && !sessionTabsShowAnyPane(currentSnapshot, paneKeys))
               ) {
-                emitSnapshot(project(currentSnapshot), 'updated')
+                return
+              }
+              const resolved = resolveSessionTabUnread(runtime, currentSnapshot, unreadClient)
+              if (resolved.unreadMarks !== sentUnreadMarks) {
+                emitSnapshot(
+                  {
+                    snapshot: resolved.apply(projectBase(currentSnapshot)),
+                    unreadMarks: resolved.unreadMarks
+                  },
+                  'updated'
+                )
               }
             })
           : () => {}
@@ -295,13 +304,7 @@ export const SESSION_TAB_METHODS = [
     }
   }),
   SESSION_TABS_UNSUBSCRIBE_METHOD,
-  defineStreamingMethod({
-    name: 'session.tabs.subscribeAll',
-    permission: 'workspace',
-    share: 'not-shared',
-    params: SessionTabsSubscribeAllParams,
-    handler: (params, context, emit) => subscribeSessionTabsInventory(context, emit, params?.scope)
-  }),
+  SESSION_TABS_SUBSCRIBE_ALL_METHOD,
   SESSION_TABS_UNSUBSCRIBE_ALL_METHOD,
   ...SESSION_TAB_MARKDOWN_METHODS
 ]

@@ -18,11 +18,6 @@ import {
 import type { FolderCatalog } from '../../workspaces/catalog/workspace-selector-candidates'
 import { runtimePathsEqual } from '../../workspaces/catalog/runtime-worktree-path-identity'
 
-export {
-  buildSyncExcludedStoreIndex,
-  collectExcludedStoreIndex
-} from './device-remote-host-store-index'
-
 export type OwnWslHostLookup = (environmentId: string) => Promise<boolean>
 
 export type ExcludedStoreIndex = {

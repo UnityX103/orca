@@ -1,4 +1,5 @@
 import '@/lib/workspace/display/workspace-emoji-shortcodes'
+import { loadWorkspaceEmojiShortcodeDataset } from '@/lib/workspace/display/workspace-emoji-shortcode-dataset'
 import type { WorktreeCreationRequest } from '@/lib/workspace/creation/pending-worktree-creation'
 import {
   normalizeSuggestedName,
@@ -58,6 +59,9 @@ export async function resolveProvisionedRootBranch(args: {
       hasLinkedReview &&
       Boolean(request.branchNameOverride) &&
       request.pushTarget?.branchName === request.branchNameOverride)
+  if (!request.branchNameOverride && containsNonAscii(request.name)) {
+    await loadWorkspaceEmojiShortcodeDataset()
+  }
   const rawCheckValue = request.branchNameOverride ?? replaceKnownEmojiWithShortcodes(request.name)
   if (
     !isExistingBranchFlow &&

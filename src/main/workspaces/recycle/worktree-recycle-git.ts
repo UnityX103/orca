@@ -159,8 +159,6 @@ export async function verifyRecycleCheckout(
   }
 }
 
-export { repinMovedRecycleCheckout } from './worktree-recycle-move-verify'
-
 export function isRecycleCheckoutMarkerStampStale(
   stamp: { isFile: () => boolean; birthtimeMs: number; ctimeMs: number; mtimeMs: number },
   orcaCreatedAt: number,

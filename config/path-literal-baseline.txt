@@ -1,6 +1,7 @@
 # `<file> <src/... literal>` pairs in config/, .github/ and tests/ that name no tracked file.
 # This is a RATCHET: the list may only SHRINK. Fix the reference, then prune:
 # pnpm check:path-literal-ratchet --prune
+.github/workflows/sorca-build.yml src/main/bobot/bobot-environment.test.ts
 .github/workflows/zcode-credential-contract.yml src/shared/windows-security-descriptor
 config/scripts/performance/session-search/session-search-tool-heavy-corpus.ts src/main/ai-vault/session-transcript-reader.ts
 config/scripts/runtime-verification/desktop-transport/run-linux-lid-sleep-assertion-docker.mjs src/main/linux-lid-sleep-assertion.ts

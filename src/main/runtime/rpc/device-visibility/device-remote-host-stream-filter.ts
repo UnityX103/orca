@@ -3,7 +3,6 @@ import { isWslHookRelayConnectionId } from '../../../../shared/agent-hook-listen
 import { onWslHostStatusesChanged } from '../../../wsl/host-lifecycle/wsl-host-service-instance'
 import type { DeviceVisibilityRuntime } from './device-visibility-scope'
 import {
-  collectExcludedStoreIndex,
   isExcludedConnectionId,
   isExcludedRemoteHostId,
   isExcludedWorkspaceId,
@@ -13,6 +12,7 @@ import {
   type ExcludedStoreIndex,
   type OwnWslHostLookup
 } from './device-remote-host-index'
+import { collectExcludedStoreIndex } from './device-remote-host-store-index'
 import {
   filterRemoteHostClientEvent,
   filterRemoteHostSessionStatusEvent

@@ -9,7 +9,7 @@ import {
   type BroadcastableWindow
 } from '../../host/full-window-broadcast-port'
 import { existsSync } from 'node:fs'
-import { rmdir } from 'node:fs/promises'
+import { access, rmdir } from 'node:fs/promises'
 import { join as joinPath } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -169,6 +169,7 @@ import {
   remoteAlreadyMatchesUrl,
   restoreUpstreamAfterMaterialize
 } from '../../git/remotes/worktree-push-target-setup'
+import { pushTargetWithLocalBranch } from '../../git/remotes/worktree-push-target-ownership'
 import {
   buildNarrowForkFetchRefspec,
   ensureRemoteTracksBranchNarrowly,
@@ -804,7 +805,7 @@ export async function materializeWorktreePushTargetRemote(
   )
     .then((prepared) => restoreUpstreamAfterMaterialize(execGit, repoPath, prepared))
     .then((prepared) => {
-      persistMaterializedPushTargetIfCreated(store, worktree, prepared)
+      persistMaterializedPushTargetIfChanged(store, worktree, prepared, target.remoteName)
       return prepared
     })
     .finally(() => {
@@ -850,7 +851,7 @@ async function adoptExistingForkRemoteForBranch(
     // SAFETY: Legacy null keeps this branch's original failure rather than introducing a fallback.
     isPushTargetRemoteCreatedByKnownWorktree(store!, restored, ownerRepoId, worktree?.hostId)
   const adopted = owned ? { ...restored, remoteCreated: true } : restored
-  persistMaterializedPushTargetIfCreated(store, worktree, adopted)
+  persistMaterializedPushTargetIfChanged(store, worktree, adopted, target.remoteName)
   return adopted
 }
 
@@ -878,13 +879,15 @@ function runForkRemoteAdoption<T>(
   return next
 }
 
-// Deferred creation bypasses create-time metadata writes; persist ownership for orphan cleanup and older SSH hosts.
-function persistMaterializedPushTargetIfCreated(
+// Deferred creation bypasses create-time metadata writes; persist ownership or reused remote names for cleanup and status.
+function persistMaterializedPushTargetIfChanged(
   store: WorktreePushTargetStore | null | undefined,
   worktree: HostWorktreeTarget | undefined,
-  target: GitPushTarget
+  target: GitPushTarget,
+  originalRemoteName?: string
 ): void {
-  if (!target.remoteCreated || !worktree || !store?.setWorktreeMeta) {
+  const remoteRenamed = originalRemoteName !== undefined && target.remoteName !== originalRemoteName
+  if ((!target.remoteCreated && !remoteRenamed) || !worktree || !store?.setWorktreeMeta) {
     return
   }
   const repoId = getRepoIdFromWorktreeId(worktree.id)
@@ -2017,7 +2020,11 @@ async function performLocalWorktreeCreate(
       ? await exactNameLateCollision(error, {
           branchName,
           worktreePath,
-          pathExists: async (path) => existsSync(path)
+          pathExists: async (path) =>
+            access(path).then(
+              () => true,
+              () => false
+            )
         })
       : error
   }
@@ -2119,7 +2126,9 @@ async function performLocalWorktreeCreate(
     ...(checkoutExistingBranch || args.branchIntent === 'open-existing-v2'
       ? { preserveBranchOnDelete: true }
       : {}),
-    ...(configuredPushTarget ? { pushTarget: configuredPushTarget } : {}),
+    ...(configuredPushTarget
+      ? { pushTarget: pushTargetWithLocalBranch(configuredPushTarget, branchName) }
+      : {}),
     ...resolveWorktreeCreateDisplayNameMeta(
       requestedDisplayName,
       branchName,

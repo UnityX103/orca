@@ -40,10 +40,8 @@ import {
   resolveReuseBaselineMetrics,
   type ReuseCheckoutMetrics
 } from './worktree-recycle-pool-state'
-import {
-  isStandardRecycledSlotName,
-  normalizeIdleRecycleSlotNamesLocked
-} from './worktree-recycle-slot'
+import { isStandardRecycledSlotName } from './worktree-recycle-slot'
+import { normalizeIdleRecycleSlotNamesLocked } from './worktree-recycle-slot-normalize'
 
 export type RecycledCheckoutClaim = {
   path: string

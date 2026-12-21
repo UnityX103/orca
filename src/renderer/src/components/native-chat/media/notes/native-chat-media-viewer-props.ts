@@ -1,3 +1,5 @@
+import type { EditorTabViewStateOwner } from '@/components/editor/model-lifetime/retention/editor-view-state-cache'
+import type { useNativeChatImageFrame } from '../images/native-chat-image-original'
 import type { DialogContent } from '@/components/ui/dialog'
 import type { NativeChatMediaNote, NativeChatNotesSource } from './native-chat-media-notes'
 import type { NativeChatImageSet } from './native-chat-image-notes'
@@ -36,6 +38,13 @@ export type NativeChatMediaViewerProps = {
   chapters?: VideoChapter[]
   /** A video: played under its frame, with each note on the frame it was made on. */
   kind?: 'image' | 'video'
+  videoTab?: {
+    worktreeId: string
+    filePath: string
+    owner: EditorTabViewStateOwner
+    player: HTMLMediaElement
+    onDraft: (notes: readonly NativeChatMediaNote[]) => void
+  }
   /** A video opened from a link: its editor tab, reached through Close so no note is dropped. */
   onOpenInEditor?: () => void
 }
@@ -45,4 +54,11 @@ export type ViewerActions = {
   close: () => Promise<void>
   onEscapeKeyDown: (event: KeyboardEvent) => void
   onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void
+}
+
+export type ViewerBodyProps = NativeChatMediaViewerProps & {
+  actionsRef: React.RefObject<ViewerActions | null>
+  picture: ReturnType<typeof useNativeChatImageFrame>
+  frozenDockTop: number | null
+  onFreezeDockTop: (top: number | null) => void
 }

@@ -11,6 +11,7 @@ import {
 import { adoptFromEndpoint } from '../../../host-catalog/endpoint-catalog-adoption'
 import type { WorktreeSlice } from '../worktree-slice-contract'
 import type { AppState } from '../../../types'
+import { selectWorktreesByRepo } from '@/store/workspaces/catalog/workspace-record-fields'
 import type { WorktreeSliceGet, WorktreeSliceSet } from '../listing/worktree-slice-types'
 import { pickClientWorktreeCreateSettings } from './client-worktree-create-settings'
 import {
@@ -166,11 +167,10 @@ export function createCreateWorktree(
       )
       let warnedParentDropped = false
       const warnParentDroppedOnce = (): void => {
-        if (warnedParentDropped) {
-          return
+        if (!warnedParentDropped) {
+          warnedParentDropped = true
+          notifyWorktreeParentDropped(get(), parent)
         }
-        warnedParentDropped = true
-        notifyWorktreeParentDropped(get(), parent)
       }
       if (parent.staleBeforeCreate) {
         warnParentDroppedOnce()
@@ -224,7 +224,7 @@ export function createCreateWorktree(
               .listRetiredNames({ repoId })
               .catch(() => EMPTY_RETIRED_NAME_REGISTRY)
             retryBaseName = getSuggestedCreatureName(
-              get().worktreesByRepo ?? {},
+              selectWorktreesByRepo(get()) ?? {},
               undefined,
               retired
             )

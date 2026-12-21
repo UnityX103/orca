@@ -7,7 +7,6 @@ import type { OrcaRuntimeService } from '../../orca-runtime'
 import { getPairedServerAsk } from '../../orchestration/db/federation/paired-server-asks-store'
 import type { DeviceVisibilityRuntime } from './device-visibility-scope'
 import {
-  collectExcludedStoreIndex,
   forbiddenRemoteHostError,
   isExcludedConnectionId,
   isExcludedRemoteHostId,
@@ -19,6 +18,7 @@ import {
   type ExcludedStoreIndex,
   type OwnWslHostLookup
 } from './device-remote-host-index'
+import { collectExcludedStoreIndex } from './device-remote-host-store-index'
 import {
   assertRepoSelectorAllowed,
   assertRunContextAndTargetsAllowed,
@@ -26,8 +26,8 @@ import {
 } from './device-remote-host-selectors'
 import { assertTerminalTargetAllowed } from './device-remote-host-terminal-admission'
 
+export { collectExcludedStoreIndex } from './device-remote-host-store-index'
 export {
-  collectExcludedStoreIndex,
   forbiddenRemoteHostError,
   isExcludedConnectionId,
   isExcludedRemoteHostId,

@@ -9,8 +9,11 @@ import type { RuntimeStore } from '../../runtime/construction/runtime-store-cont
 import { isWorktreePathReserved } from '../creation/reserved-worktree-path'
 import { getLocalProjectWorktreeGitOptions } from '../execution-host/project-runtime-git-options'
 import type { RecycleScope } from './worktree-recycle-git'
-import { hasLocalWorktreeMetaAtPathAsync, nativeRecycleHostGate } from './worktree-recycle-host'
-import { nativeWorktreeRecycleHostStatus } from './worktree-recycle-host-setting'
+import { hasLocalWorktreeMetaAtPathAsync } from './worktree-recycle-instance'
+import {
+  nativeRecycleHostGate,
+  nativeWorktreeRecycleHostStatus
+} from './worktree-recycle-host-setting'
 import {
   entryScopeKey,
   readRecycleEntries,

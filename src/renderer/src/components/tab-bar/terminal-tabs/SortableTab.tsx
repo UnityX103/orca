@@ -198,6 +198,7 @@ export default function SortableTab({
       data-unified-tab-id={unifiedTabId}
       data-tab-worktree-id={dragData.worktreeId}
       data-tab-title={tabTitle}
+      data-closes-on-middle-click={middleClickCloses && !isEditing}
       data-pinned={isPinned ? 'true' : 'false'}
       // Expose rendered selection so E2E catches visual regressions missed by store-only assertions.
       data-active={isActive ? 'true' : 'false'}

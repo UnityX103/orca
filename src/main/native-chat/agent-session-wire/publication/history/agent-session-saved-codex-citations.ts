@@ -24,7 +24,7 @@ export async function withSavedCodexCitations(
   page: AgentSessionHistoryPage,
   reader: HistoryReader
 ): Promise<AgentSessionHistoryPage> {
-  const handle = journal.identity.providerHandle
+  const handle = journal.identity?.providerHandle
   if (handle?.transport !== 'codex-app-server') {
     return page
   }

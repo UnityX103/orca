@@ -82,7 +82,7 @@ export function useNewWorkspaceRepositories(args: {
   /** True once a repo is picked, or repo discovery settled with nothing left to auto-select. */
   selectionSettled: boolean
   setSelectedRepo: (repo: MobileWorkspaceRepo | null) => void
-  /** Prevents a late desktop default-host reply from replacing the current selection. */
+  /** Keep the user's target through late default-host replies and gaps in its listing. */
   lockAutoSelection: () => void
   /** Wraps a user action so invoking it locks out late default-host auto-swaps first. */
   lockWith: <Args extends unknown[]>(fn: (...args: Args) => void) => (...args: Args) => void
@@ -118,24 +118,27 @@ export function useNewWorkspaceRepositories(args: {
   // Outlives `admitted`: a project the host already had hidden stays pickable once its row lists.
   const [admittedId, setAdmittedId] = useState<string | null>(null)
   const [pickedRepo, setPickedRepo] = useState<MobileWorkspaceRepo | null>(null)
-  const autoSelectionLockedRef = useRef(false)
+  const selectionLockRef = useRef<'user' | 'fallback' | null>(null)
   const lockAutoSelection = useCallback(() => {
-    autoSelectionLockedRef.current = true
+    selectionLockRef.current = 'user'
   }, [])
   const lockWith = useCallback(
     <Args extends unknown[]>(fn: (...args: Args) => void) =>
       (...args: Args) => {
-        autoSelectionLockedRef.current = true
+        lockAutoSelection()
         fn(...args)
       },
-    []
+    [lockAutoSelection]
   )
-  const setSelectedRepo = useCallback((repo: MobileWorkspaceRepo | null) => {
-    if (repo != null) {
-      autoSelectionLockedRef.current = true
-    }
-    setPickedRepo(repo)
-  }, [])
+  const setSelectedRepo = useCallback(
+    (repo: MobileWorkspaceRepo | null) => {
+      if (repo != null) {
+        lockAutoSelection()
+      }
+      setPickedRepo(repo)
+    },
+    [lockAutoSelection]
+  )
   const [loading, setLoading] = useState(initialRepos == null)
   // Null until a read fails; an empty string is a refusal with no reason to show.
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -213,19 +216,22 @@ export function useNewWorkspaceRepositories(args: {
   }, [relayWaitTimedOut, waitingForRelayServers])
 
   useEffect(() => {
-    if (!visible || selectedRepo || !initialMatch) {
+    // An edited form must wait for the same host and repo or an explicit new pick.
+    if (!visible || (pickedRepo && selectionLockRef.current === 'user')) {
       return
     }
-    setPickedRepo(initialMatch)
-  }, [initialMatch, selectedRepo, visible])
-
-  useEffect(() => {
-    if (!visible || initialRepoId || !lastVisitedRepo.loaded || repos.length === 0) {
+    if (initialRepoId) {
+      if (!selectedRepo && initialMatch) {
+        setPickedRepo(initialMatch)
+      }
+      return
+    }
+    if (!lastVisitedRepo.loaded || repos.length === 0) {
       return
     }
     const needsDefaultHostUpgrade =
       selectedRepo != null &&
-      !autoSelectionLockedRef.current &&
+      selectionLockRef.current == null &&
       normalizedDefaultHostId != null &&
       canonicalExecutionHostId(getRepoExecutionHostId(selectedRepo)) !== normalizedDefaultHostId
     if (selectedRepo && !needsDefaultHostUpgrade) {
@@ -245,11 +251,12 @@ export function useNewWorkspaceRepositories(args: {
     ) {
       // Re-seeding after a previously selected row vanished locks out a later server reconnect swap.
       if (pickedRepo != null && selectedRepo == null) {
-        autoSelectionLockedRef.current = true
+        selectionLockRef.current = 'fallback'
       }
       setPickedRepo(preferredRepo)
     }
   }, [
+    initialMatch,
     initialRepoId,
     lastVisitedRepo.loaded,
     lastVisitedRepo.repoId,
@@ -269,14 +276,13 @@ export function useNewWorkspaceRepositories(args: {
     setLoadError(null)
     void listHostRepos<MobileWorkspaceRepo>(client)
       .then((listed) => {
-        if (stale) {
-          return
+        if (!stale) {
+          if (listed) {
+            setDesktopRepos(listed)
+          } else {
+            setLoadError('')
+          }
         }
-        if (!listed) {
-          setLoadError('')
-          return
-        }
-        setDesktopRepos(listed)
       })
       .catch((err: unknown) => {
         if (!stale) {
@@ -294,13 +300,8 @@ export function useNewWorkspaceRepositories(args: {
     }
   }, [visible, client, hostId, loadAttempt])
 
-  function relist(executionHost?: ExecutionHostId): void {
-    if (executionHost) {
-      setServerGeneration((generation) => generation + 1)
-    } else {
-      setLoadAttempt((attempt) => attempt + 1)
-    }
-  }
+  const relist = (executionHost?: ExecutionHostId): void =>
+    executionHost ? setServerGeneration((g) => g + 1) : setLoadAttempt((a) => a + 1)
 
   return {
     repos,
@@ -318,8 +319,7 @@ export function useNewWorkspaceRepositories(args: {
       const stamped = executionHost ? { ...repo, executionHostId: executionHost } : repo
       setAdmitted(stamped)
       setAdmittedId(stamped.id)
-      autoSelectionLockedRef.current = true
-      setPickedRepo(stamped)
+      setSelectedRepo(stamped)
       relist(executionHost)
       return stamped
     },

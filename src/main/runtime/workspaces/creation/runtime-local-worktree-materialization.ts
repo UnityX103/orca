@@ -31,6 +31,7 @@ import { hostWorktreeTargetForRepo } from '../../../persistence/host-qualified-w
 import type { RecycledCheckoutClaim } from '../../../workspaces/recycle/worktree-recycle-claim'
 import { createdRecycleCheckoutProof } from '../../../workspaces/recycle/worktree-recycle-host'
 import { removeWorktree } from '../../../git/worktrees/removal/worktree-removal'
+import { pushTargetWithLocalBranch } from '../../../git/remotes/worktree-push-target-ownership'
 import {
   cleanupCompanionMembersForWorktree,
   materializeCompanionMembersForWorktree,
@@ -153,7 +154,9 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
         ...(checkoutExistingBranch || request.branchIntent === 'open-existing-v2'
           ? { preserveBranchOnDelete: true }
           : {}),
-        ...(configuredPushTarget ? { pushTarget: configuredPushTarget } : {}),
+        ...(configuredPushTarget
+          ? { pushTarget: pushTargetWithLocalBranch(configuredPushTarget, branchName) }
+          : {}),
         ...(sparseDirectories.length > 0
           ? {
               sparseDirectories,

@@ -306,22 +306,20 @@ export function useHostListSections(inputs: HostListSectionsInputs): HostListSec
     botListedIdentities: botSections.listedIdentities,
     lastVisited
   })
-  const paused = botSections.pausedMatches
-    ? { pausedBotMatches: botSections.pausedMatches, showPausedBots }
-    : {}
-  return useMemo(
-    () =>
-      botSections.sections.length === 0
-        ? { ...base, ...paused }
-        : {
-            ...base,
-            ...paused,
-            sections: [
-              ...drawnHostBotSections(botSections, inputs.capBots, shownAll),
-              ...base.sections
-            ],
-            rawSections: [...botSections.sections, ...base.rawSections]
-          },
-    [base, botSections, showPausedBots, inputs.capBots, shownAll]
-  )
+  return useMemo(() => {
+    const paused = botSections.pausedMatches
+      ? { pausedBotMatches: botSections.pausedMatches, showPausedBots }
+      : {}
+    return botSections.sections.length === 0
+      ? { ...base, ...paused }
+      : {
+          ...base,
+          ...paused,
+          sections: [
+            ...drawnHostBotSections(botSections, inputs.capBots, shownAll),
+            ...base.sections
+          ],
+          rawSections: [...botSections.sections, ...base.rawSections]
+        }
+  }, [base, botSections, showPausedBots, inputs.capBots, shownAll])
 }

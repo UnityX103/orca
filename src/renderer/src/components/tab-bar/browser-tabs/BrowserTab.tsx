@@ -142,6 +142,7 @@ export default function BrowserTab({
       data-unified-tab-id={dragData.unifiedTabId}
       data-tab-worktree-id={dragData.worktreeId}
       data-active={isActive ? 'true' : 'false'}
+      data-closes-on-middle-click={!isPinned}
       data-pinned={isPinned ? 'true' : 'false'}
       {...attributes}
       {...listeners}

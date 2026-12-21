@@ -7,7 +7,6 @@ import { ptyWorkspaceOf } from '../../terminal/records/pty-audience'
 import type { RuntimeWorktreeRemovalTarget } from '../../workspaces/catalog/runtime-worktree-selection'
 import type { DeviceVisibilityRuntime } from './device-visibility-scope'
 import {
-  collectExcludedStoreIndex,
   forbiddenRemoteHostError,
   isExcludedRemoteHostId,
   isExcludedWorkspaceId,
@@ -16,11 +15,7 @@ import {
   type ExcludedStoreIndex,
   type OwnWslHostLookup
 } from './device-remote-host-index'
-
-export {
-  assertSessionTabsSubscriptionAllowed,
-  createOrderedSessionTabsUpdateDeliverer
-} from './device-remote-host-session-tabs-guard'
+import { collectExcludedStoreIndex } from './device-remote-host-store-index'
 
 export type TerminalAdmissionRuntime = DeviceVisibilityRuntime &
   Partial<

@@ -13,15 +13,13 @@ import {
 } from '../../../wsl/host-lifecycle/wsl-host-service-instance'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import {
-  buildSyncExcludedStoreIndex,
   isExcludedConnectionId,
   isRecordRow,
   nonEmptyText
 } from '../../rpc/device-visibility/device-remote-host-index'
-import {
-  createSyncHostExclusionCheck,
-  filterSidebarDomainEntityMapForRemoteHosts
-} from '../../rpc/device-visibility/device-remote-host-sidebar-filter'
+import { buildSyncExcludedStoreIndex } from '../../rpc/device-visibility/device-remote-host-store-index'
+import { createSyncHostExclusionCheck } from '../../rpc/device-visibility/device-remote-host-sidebar-filter'
+import { filterSidebarDomainEntityMapForRemoteHosts } from '../../rpc/device-visibility/device-remote-host-catalog-filter'
 import type { OwnWslEnvironmentListLookup } from '../../rpc/device-visibility/device-remote-host-stream-filter'
 import {
   collectDeviceWorkspaceScope,

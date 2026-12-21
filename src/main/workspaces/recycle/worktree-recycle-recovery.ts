@@ -10,9 +10,9 @@ import {
   recycleLockAbsent,
   recycleLockMatches,
   releaseRecycleLock,
-  repinMovedRecycleCheckout,
   verifyRecycleCheckout
 } from './worktree-recycle-git'
+import { repinMovedRecycleCheckout } from './worktree-recycle-move-verify'
 import {
   readRecycleEntries,
   withRecycleJournal,

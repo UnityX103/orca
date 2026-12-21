@@ -13,7 +13,7 @@ import {
   type DeviceWorkspaceScope
 } from './device-visibility-scope'
 import type { OwnWslHostLookup, RemoteHostAdmissionRuntime } from './device-remote-host-admission'
-import { collectExcludedStoreIndex } from './device-remote-host-index'
+import { collectExcludedStoreIndex } from './device-remote-host-store-index'
 import { filterRemoteHostsUnaryResult } from './device-remote-host-policy'
 import {
   collectAllowedRepoIconIds,

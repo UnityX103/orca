@@ -1,8 +1,7 @@
 import { MobileFileMediaPreview } from '../media/MobileFileMediaPreview'
 import type { MobileFilePreviewRpcSender } from '../preview/mobile-file-preview-operations'
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { FlatList, View, Text, Pressable, Platform, type ListRenderItem } from 'react-native'
-import { Copy, MessageSquare, Send } from 'lucide-react-native'
+import { FlatList, View, Platform, type ListRenderItem } from 'react-native'
 import { MobileMediaSwipeStage } from '../media/presentation/MobileMediaSwipeStage'
 import {
   MobileSessionSiblingMediaBar,
@@ -10,21 +9,23 @@ import {
   useSessionFileMediaNavigation,
   type MobileSessionFileMediaContext
 } from './MobileSessionSiblingMediaBar'
+import { MobileFileReaderDiffToolbar } from './MobileFileReaderDiffToolbar'
 import {
   buildPlainMobileDiffSyntaxLines,
   highlightMobileDiffLines,
   resolveMobileSyntaxLanguage
 } from './mobile-file-syntax'
 import { MobileHtmlPreview } from '../preview/documents/MobileHtmlPreview'
+import { MobileFilePreviewShareStatus } from '../preview/MobileFilePreviewShareStatus'
 import { MobileFilePreviewSourceText } from '../preview/MobileFilePreviewSourceText'
+import { useMobileFilePreviewShare } from '../preview/use-mobile-file-preview-share'
 import { MobilePanZoomImage } from '../media/presentation/MobilePanZoomImage'
 import { MobileSvgPreview } from '../preview/documents/MobileSvgPreview'
 import {
   MobilePreviewSourceTabs,
   type MobilePreviewMode
 } from '../preview/documents/MobilePreviewSourceTabs'
-import { pressedStyle } from '../../theme/mobile-theme'
-import { useMobileColors } from '../../theme/use-mobile-color-scheme'
+import { useMobileCopyResult } from '../../platform/clipboard/use-mobile-copy-feedback'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { stylesSheet } from '../../session/mobile-session-styles'
 import type { DiffComment } from '../../../../src/shared/file-review/diff-comment-types'
@@ -43,6 +44,7 @@ import { useThemedStyles } from '../../theme/themed-styles'
 type FileReaderProps = {
   doc: FileDocState | undefined
   client?: MobileFilePreviewRpcSender | null
+  worktreeId?: string
   title: string
   relativePath: string
   documentId?: string
@@ -62,16 +64,26 @@ export function FileReader(props: FileReaderProps) {
 function FileReaderDocument({
   doc,
   client = null,
+  worktreeId,
   title,
   relativePath,
+  documentId,
   language,
   diffCommentActions,
   noteDraftKey,
   mediaSession
 }: FileReaderProps) {
-  const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
+  const share = useMobileFilePreviewShare(
+    documentId ?? null,
+    worktreeId,
+    title,
+    doc?.status === 'error' ? (doc.sharePath ?? '') : ''
+  )
+  const { runCopy, copiedKey, copiedLabel, copyAnnouncement } = useMobileCopyResult(
+    t('session.useDiffComments.notesCopied', 'Notes copied')
+  )
   const diffLanguage = useMemo(
     () =>
       doc?.status === 'ready' && doc.kind === 'diff'
@@ -80,6 +92,9 @@ function FileReaderDocument({
     [doc, language, relativePath, title]
   )
   const [diffSyntax, setDiffSyntax] = useState<DiffSyntaxState | null>(null)
+  const [noteAnnouncement, setNoteAnnouncement] = useState<{ id: number; text: string } | null>(
+    null
+  )
   const [activeCommentLine, setActiveCommentLine] = useState<number | null>(null)
   const [previewMode, setPreviewMode] = useState<MobilePreviewMode>('preview')
   const {
@@ -128,13 +143,17 @@ function FileReaderDocument({
         return
       }
       const note = commentDraft
-      void diffCommentActions.onAdd(relativePath, lineNumber, note).then((added) => {
-        if (added) {
-          setActiveCommentLine(null)
-          // Only the saved text; a note typed since in a reopened reader stays.
-          setCommentDraft((current) => (current === note ? '' : current))
-        }
-      })
+      void diffCommentActions
+        .onAdd(relativePath, lineNumber, note, (text) => {
+          setNoteAnnouncement((previous) => ({ id: (previous?.id ?? 0) + 1, text }))
+        })
+        .then((added) => {
+          if (added) {
+            setActiveCommentLine(null)
+            // Only the saved text; a note typed since in a reopened reader stays.
+            setCommentDraft((current) => (current === note ? '' : current))
+          }
+        })
     },
     [commentDraft, diffCommentActions, relativePath]
   )
@@ -221,7 +240,20 @@ function FileReaderDocument({
   if (doc.status === 'error') {
     return (
       <MobileMediaSwipeStage swipe={mediaSwipe}>
-        <MobileLoadErrorState error={doc.message} />
+        <View style={styles.markdownEditor}>
+          {share ? <MobileFilePreviewShareStatus {...share} /> : null}
+          <MobileLoadErrorState
+            error={doc.message}
+            action={
+              share && !share.busy && !share.failure
+                ? {
+                    label: t('files.fileExplorerRowActions.share', 'Share'),
+                    onPress: share.onPress
+                  }
+                : null
+            }
+          />
+        </View>
       </MobileMediaSwipeStage>
     )
   }
@@ -238,57 +270,22 @@ function FileReaderDocument({
       : 0
     const commentsBusy = diffCommentActions?.busy === true
     const canCopyNotes = count > 0 && !commentsBusy
+    const copied = copiedKey === relativePath
     const canSendNotes = unsentCommentCount > 0 && !commentsBusy
     return (
       <View style={styles.markdownEditor}>
         {diffCommentActions ? (
-          <View style={styles.diffNotesToolbar}>
-            <View style={styles.diffNotesTitleRow}>
-              <MessageSquare size={14} color={colors.textSecondary} strokeWidth={2.2} />
-              <Text style={styles.diffNotesTitle}>
-                {count === 0
-                  ? t('session.fileReader.noReviewNotes', 'No review notes')
-                  : count === 1
-                    ? t('session.fileReader.reviewNotes_one', '{{count}} review note', { count })
-                    : t('session.fileReader.reviewNotes_other', '{{count}} review notes', {
-                        count
-                      })}
-              </Text>
-            </View>
-            <View style={styles.diffNotesActions}>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.diffNotesActionButton,
-                  !canCopyNotes && styles.diffCommentButtonDisabled,
-                  pressed && pressedStyle
-                ]}
-                disabled={!canCopyNotes}
-                onPress={() => void diffCommentActions.onCopyAll()}
-                accessibilityLabel={t('session.fileReader.copyReviewNotes', 'Copy review notes')}
-              >
-                <Copy size={13} color={colors.textSecondary} strokeWidth={2.2} />
-                <Text style={styles.diffNotesActionText}>{t('common.copy', 'Copy')}</Text>
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.diffNotesActionButton,
-                  !canSendNotes && styles.diffCommentButtonDisabled,
-                  pressed && pressedStyle
-                ]}
-                disabled={!canSendNotes}
-                onPress={diffCommentActions.onSendAll}
-                accessibilityLabel={t(
-                  'session.fileReader.sendReviewNotes',
-                  'Send review notes to AI'
-                )}
-              >
-                <Send size={13} color={colors.textSecondary} strokeWidth={2.2} />
-                <Text style={styles.diffNotesActionText}>
-                  {t('session.fileReader.send', 'Send')}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
+          <MobileFileReaderDiffToolbar
+            count={count}
+            canCopyNotes={canCopyNotes}
+            copied={copied}
+            copiedLabel={copiedLabel}
+            canSendNotes={canSendNotes}
+            copyAnnouncement={copyAnnouncement}
+            noteAnnouncement={noteAnnouncement}
+            onCopyAll={() => void runCopy(relativePath, diffCommentActions.onCopyAll)}
+            onSendAll={diffCommentActions.onSendAll}
+          />
         ) : null}
         <FlatList
           data={activeDiffSyntax ?? plainDiffLines}

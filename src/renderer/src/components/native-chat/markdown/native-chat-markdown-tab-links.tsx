@@ -87,3 +87,16 @@ export function createNativeChatTabLinkExtension(
     components: { span: TabLinkSpan }
   }
 }
+
+export function withNativeChatTabLinks(base: CommentMarkdownExtension): CommentMarkdownExtension {
+  const tabs = createNativeChatTabLinkExtension(base.components.span)
+  return {
+    ...base,
+    remarkPlugins: [...base.remarkPlugins, ...tabs.remarkPlugins],
+    sanitizeAttributes: {
+      ...base.sanitizeAttributes,
+      span: [...(base.sanitizeAttributes.span ?? []), ...(tabs.sanitizeAttributes.span ?? [])]
+    },
+    components: { ...base.components, ...tabs.components }
+  }
+}

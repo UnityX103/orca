@@ -1,19 +1,19 @@
-import {
-  collectExcludedStoreIndex,
-  isRecordRow,
-  nonEmptyText,
-  type OwnWslHostLookup
-} from './device-remote-host-index'
+import { isRecordRow, nonEmptyText, type OwnWslHostLookup } from './device-remote-host-index'
+import { collectExcludedStoreIndex } from './device-remote-host-store-index'
 import type { RemoteHostAdmissionRuntime } from './device-remote-host-admission'
 import {
   filterDesktopSidebarFactsForRemoteHosts,
   filterPairedServerRowsForRemoteHosts,
-  filterProjectSectionsCatalogForRemoteHosts,
+  filterProjectSectionsCatalogForRemoteHosts
+} from './device-remote-host-catalog-filter'
+import {
+  projectSettingsForExcludedRemoteHosts,
+  projectUiStateForExcludedRemoteHosts
+} from './device-remote-host-settings-projection'
+import {
   isExcludedRepoRowSync,
   isExcludedWorkspaceSync,
   isHostQualifiedRepoKeyExcluded,
-  projectSettingsForExcludedRemoteHosts,
-  projectUiStateForExcludedRemoteHosts,
   type SyncHostExclusionCheck
 } from './device-remote-host-sidebar-filter'
 import {

@@ -9,7 +9,6 @@ import type { OrcaRuntimeService } from '../../orca-runtime'
 import { ptyWorkspaceOf } from '../../terminal/records/pty-audience'
 import { parseExactWorktreeIdSelector } from '../../workspaces/catalog/runtime-worktree-selection'
 import {
-  collectExcludedStoreIndex,
   forbiddenRemoteHostError,
   isExcludedRemoteHostId,
   isExcludedWorkspaceId,
@@ -20,6 +19,7 @@ import {
   type ExcludedStoreIndex,
   type OwnWslHostLookup
 } from './device-remote-host-index'
+import { collectExcludedStoreIndex } from './device-remote-host-store-index'
 import {
   findExactAllowedWorktreeMeta,
   matchResolvedWorktrees,
@@ -228,10 +228,13 @@ export async function assertSessionTabsSubscriptionAllowed(
   }
 }
 
+type ProjectedTabsLike = { tabs: readonly unknown[] } | { snapshot: { tabs: readonly unknown[] } }
+const projectedTabsOf = (p: ProjectedTabsLike) => ('tabs' in p ? p.tabs : p.snapshot.tabs)
+
 /** Verifies both raw and projected tabs of an initial snapshot before registration/emit. */
 export async function verifySessionTabsSnapshot<
   TSnapshot extends { worktree: string; tabs: readonly unknown[] },
-  TProjected extends { tabs: readonly unknown[] }
+  TProjected extends ProjectedTabsLike
 >(
   context: SessionTabsGuardContext,
   snapshot: TSnapshot,
@@ -240,8 +243,9 @@ export async function verifySessionTabsSnapshot<
 ): Promise<TProjected> {
   await assertSessionTabsSubscriptionAllowed(context, snapshot.worktree, params, snapshot.tabs)
   const projected = projectSnapshot(snapshot)
-  if (projected.tabs !== snapshot.tabs) {
-    await assertSessionTabsSubscriptionAllowed(context, snapshot.worktree, params, projected.tabs)
+  const projectedTabs = projectedTabsOf(projected)
+  if (projectedTabs !== snapshot.tabs) {
+    await assertSessionTabsSubscriptionAllowed(context, snapshot.worktree, params, projectedTabs)
   }
   return projected
 }
@@ -249,7 +253,7 @@ export async function verifySessionTabsSnapshot<
 /** Serializes post-snapshot updates so raw and projected tabs are re-verified in order before caching/emitting. */
 export function createOrderedSessionTabsUpdateDeliverer<
   TSnapshot extends { worktree: string; tabs: readonly unknown[] },
-  TProjected extends { tabs: readonly unknown[] }
+  TProjected extends ProjectedTabsLike
 >(args: {
   context: SessionTabsGuardContext
   params: unknown
@@ -288,12 +292,13 @@ export function createOrderedSessionTabsUpdateDeliverer<
           return
         }
         projected = projectSnapshot(snapshot)
-        if (projected.tabs !== snapshot.tabs) {
+        const projectedTabs = projectedTabsOf(projected)
+        if (projectedTabs !== snapshot.tabs) {
           await assertSessionTabsSubscriptionAllowed(
             context,
             snapshot.worktree,
             params,
-            projected.tabs
+            projectedTabs
           )
         }
       } catch {

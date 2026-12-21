@@ -46,10 +46,8 @@ import {
   verifyIdleRecycleEntry
 } from './worktree-recycle-pool-state'
 import { runRecycleRule } from './worktree-recycle-rule'
-import {
-  moveRecycleCheckoutToStandardSlotLocked,
-  normalizeIdleRecycleSlotNamesLocked
-} from './worktree-recycle-slot'
+import { moveRecycleCheckoutToStandardSlotLocked } from './worktree-recycle-slot'
+import { normalizeIdleRecycleSlotNamesLocked } from './worktree-recycle-slot-normalize'
 
 export {
   quarantineRecycleEntry,

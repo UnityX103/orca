@@ -131,7 +131,13 @@ export function WorktreeRecycleOccupancyDialog({
                 >
                   <span className="truncate font-medium text-foreground">{proc.name}</span>
                   <span className="shrink-0 font-mono text-xs text-muted-foreground">
-                    PID {proc.pid}
+                    {t(
+                      'components.settings.repository.recycle.occupancyProcessPid',
+                      'PID {{pid}}',
+                      {
+                        pid: proc.pid
+                      }
+                    )}
                   </span>
                 </li>
               ))}

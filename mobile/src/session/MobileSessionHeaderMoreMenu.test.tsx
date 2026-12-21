@@ -62,6 +62,7 @@ vi.mock('../worktree/execution-hosts/use-route-capability', () => ({
 
 vi.mock('./tabs/mobile-worker-auto-close', () => ({
   useMobileAllowAutoCloseActions: () => [],
+  useMobileWorkerKeepOpenActions: () => [],
   workerSubjectOf: () => null
 }))
 

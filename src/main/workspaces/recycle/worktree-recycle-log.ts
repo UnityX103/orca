@@ -1,14 +1,9 @@
-import { mkdirSync } from 'node:fs'
+import { appendFile, mkdir, rename, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import {
-  createBoundedLogFileWriter,
-  type BoundedLogFileWriter
-} from '../../observability/bounded-log-file-writer'
 import { getLogsDirectory } from '../../observability/logs-directory'
 
 const RECYCLE_LOG_MAX_BYTES = 5 * 1024 * 1024
 const RECYCLE_LOG_MAX_FILES = 5
-const RECYCLE_LOG_BATCH_WINDOW_MS = 100
 const RECYCLE_LOG_FILENAME = 'worktree-recycle.log'
 
 export type WorktreeIncludeCopyMetrics = {
@@ -236,7 +231,7 @@ export function buildReuseRecycleLogRecord(input: {
 }
 
 let testLogFilePathOverride: string | null = null
-const writersByPath = new Map<string, BoundedLogFileWriter>()
+const tailByPath = new Map<string, Promise<void>>()
 
 export function getWorktreeRecycleLogFilePath(): string {
   return testLogFilePathOverride ?? join(getLogsDirectory(), RECYCLE_LOG_FILENAME)
@@ -246,22 +241,24 @@ export function setWorktreeRecycleLogFilePathForTests(filePath: string | null): 
   testLogFilePathOverride = filePath
 }
 
-function getOrCreateWriter(filePath: string): BoundedLogFileWriter {
-  const existing = writersByPath.get(filePath)
-  if (existing) {
-    return existing
+async function rotateIfNeeded(filePath: string): Promise<void> {
+  const size = await stat(filePath).then(
+    (info) => info.size,
+    () => 0
+  )
+  if (size < RECYCLE_LOG_MAX_BYTES) {
+    return
   }
-  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 })
-  const writer = createBoundedLogFileWriter({
-    filePath,
-    maxBytes: RECYCLE_LOG_MAX_BYTES,
-    maxFiles: RECYCLE_LOG_MAX_FILES,
-    batchWindowMs: RECYCLE_LOG_BATCH_WINDOW_MS,
-    formatDroppedLine: (droppedEntries) =>
-      `${JSON.stringify({ timestamp: new Date().toISOString(), event: 'log-dropped', droppedEntries })}\n`
-  })
-  writersByPath.set(filePath, writer)
-  return writer
+  for (let i = RECYCLE_LOG_MAX_FILES - 1; i >= 1; i -= 1) {
+    const src = i === 1 ? filePath : `${filePath}.${i - 1}`
+    await rename(src, `${filePath}.${i}`).catch(() => {})
+  }
+}
+
+async function writeRecycleLogLine(filePath: string, line: string): Promise<void> {
+  await mkdir(dirname(filePath), { recursive: true, mode: 0o700 })
+  await rotateIfNeeded(filePath)
+  await appendFile(filePath, line, { encoding: 'utf8', mode: 0o600 })
 }
 
 export function appendWorktreeRecycleLog(
@@ -269,21 +266,21 @@ export function appendWorktreeRecycleLog(
   options: { logFilePath?: string } = {}
 ): void {
   const filePath = options.logFilePath ?? getWorktreeRecycleLogFilePath()
-  try {
-    getOrCreateWriter(filePath).write(`${JSON.stringify(record)}\n`)
-  } catch (error) {
-    console.warn('[worktree-recycle] Failed to append recycle metrics log', error)
-  }
+  const line = `${JSON.stringify(record)}\n`
+  const prev = tailByPath.get(filePath) ?? Promise.resolve()
+  const next = prev
+    .then(() => writeRecycleLogLine(filePath, line))
+    .catch((error) => {
+      console.warn('[worktree-recycle] Failed to append recycle metrics log', error)
+    })
+  tailByPath.set(filePath, next)
   console.info(`[worktree-recycle] ${record.event}`, record)
 }
 
 export async function flushWorktreeRecycleLogs(): Promise<void> {
-  await Promise.all([...writersByPath.values()].map((writer) => writer.flush()))
+  await Promise.all(tailByPath.values())
 }
 
 export function closeWorktreeRecycleLogs(): void {
-  for (const writer of writersByPath.values()) {
-    writer.close()
-  }
-  writersByPath.clear()
+  tailByPath.clear()
 }

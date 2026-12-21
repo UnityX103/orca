@@ -10,10 +10,10 @@ import {
 import type { RpcContext } from '../core'
 import type { BotNeedsYouCountOptions } from '../../../bots/bot-items-ops'
 import {
-  collectExcludedStoreIndex,
   isOwnWslEnvironment,
   type OwnWslHostLookup
 } from '../device-visibility/device-remote-host-index'
+import { collectExcludedStoreIndex } from '../device-visibility/device-remote-host-store-index'
 import {
   isExcludedAutomationRecord,
   resolveSyncHostExclusion

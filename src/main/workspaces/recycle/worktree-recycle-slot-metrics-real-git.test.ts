@@ -25,7 +25,8 @@ import {
   withRecycleJournal,
   writeRecycleEntry
 } from './worktree-recycle-journal'
-import { isValidSlotMoveTargetPath, normalizeIdleRecycleSlotNames } from './worktree-recycle-slot'
+import { isValidSlotMoveTargetPath } from './worktree-recycle-slot'
+import { normalizeIdleRecycleSlotNames } from './worktree-recycle-slot-normalize'
 import {
   openWorktreeCreatePathClaim,
   resolveCreatePathAlias
