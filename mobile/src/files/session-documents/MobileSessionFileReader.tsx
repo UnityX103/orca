@@ -92,9 +92,6 @@ function FileReaderDocument({
     [doc, language, relativePath, title]
   )
   const [diffSyntax, setDiffSyntax] = useState<DiffSyntaxState | null>(null)
-  const [noteAnnouncement, setNoteAnnouncement] = useState<{ id: number; text: string } | null>(
-    null
-  )
   const [activeCommentLine, setActiveCommentLine] = useState<number | null>(null)
   const [previewMode, setPreviewMode] = useState<MobilePreviewMode>('preview')
   const {
@@ -143,17 +140,13 @@ function FileReaderDocument({
         return
       }
       const note = commentDraft
-      void diffCommentActions
-        .onAdd(relativePath, lineNumber, note, (text) => {
-          setNoteAnnouncement((previous) => ({ id: (previous?.id ?? 0) + 1, text }))
-        })
-        .then((added) => {
-          if (added) {
-            setActiveCommentLine(null)
-            // Only the saved text; a note typed since in a reopened reader stays.
-            setCommentDraft((current) => (current === note ? '' : current))
-          }
-        })
+      void diffCommentActions.onAdd(relativePath, lineNumber, note).then((added) => {
+        if (added) {
+          setActiveCommentLine(null)
+          // Only the saved text; a note typed since in a reopened reader stays.
+          setCommentDraft((current) => (current === note ? '' : current))
+        }
+      })
     },
     [commentDraft, diffCommentActions, relativePath]
   )
@@ -282,7 +275,6 @@ function FileReaderDocument({
             copiedLabel={copiedLabel}
             canSendNotes={canSendNotes}
             copyAnnouncement={copyAnnouncement}
-            noteAnnouncement={noteAnnouncement}
             onCopyAll={() => void runCopy(relativePath, diffCommentActions.onCopyAll)}
             onSendAll={diffCommentActions.onSendAll}
           />

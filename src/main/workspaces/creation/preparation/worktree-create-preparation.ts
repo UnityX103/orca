@@ -47,7 +47,7 @@ import { hasBranchConditionalConfigInclude } from '../../../git/worktrees/creati
 import { warmCowTemplateInBackground } from '../../../git/worktrees/creation/worktree-cow-template'
 import {
   getLocalProjectWorktreeGitOptions,
-  getWorktreeMirrorDistro
+  getWorktreeCreationMirrorDistro
 } from '../../execution-host/project-runtime-git-options'
 import {
   computeWorkspaceRootAsync,
@@ -103,21 +103,19 @@ export function prepareWorktreeCreateForRepo(
     }
     const options = getLocalProjectWorktreeGitOptions(store, repo)
     // Resolve WSL homes asynchronously with createLocalWorktree's mirror distro and root key.
+    const mirrorDistro = getWorktreeCreationMirrorDistro(store, repo)
     const [workspaceRoot, canonicalBase, hasBranchInclude] = await Promise.all([
       computeWorkspaceRootAsync(
         repo.path,
-        getWorktreePathSettings(repo, store.getSettings(), getWorktreeMirrorDistro(store, repo))
+        getWorktreePathSettings(repo, store.getSettings(), mirrorDistro)
       ),
       canonicalBaseRef(repo.path, baseBranch, options),
       hasBranchConditionalConfigInclude(repo.path, options)
     ])
-    const recycleAvailable = () =>
-      recycledCheckoutAvailable({
-        store,
-        repo: store.getRepo?.(repo.id) ?? repo,
-        root: workspaceRoot,
-        options
-      })
+    const recycleAvailable = () => {
+      const targetRepo = store.getRepo?.(repo.id) ?? repo
+      return recycledCheckoutAvailable({ store, repo: targetRepo, root: workspaceRoot, options })
+    }
     // Project removal already released this repo's checkouts; arming one now would orphan it.
     if (hasBranchInclude || recycleAvailable() || (store.getRepo && !store.getRepo(repo.id))) {
       return
@@ -248,10 +246,6 @@ export async function consumePreparedWorktreeCreate(
   return attempt
 }
 
-function preparedCheckoutReset(retargeted: boolean, headReset: boolean): PreparedCheckoutReset {
-  return headReset ? (retargeted ? 'retargeted' : 'base_moved') : 'none'
-}
-
 async function attemptPreparedWorktreeCreate(
   args: ConsumePreparedWorktreeArgs
 ): Promise<PreparedWorktreeCreateAttempt> {
@@ -290,7 +284,7 @@ async function attemptPreparedWorktreeCreate(
     return {
       status: 'hit',
       retargeted: claim.retargeted,
-      reset: preparedCheckoutReset(claim.retargeted, preparedHeadReset),
+      reset: preparedHeadReset ? (claim.retargeted ? 'retargeted' : 'base_moved') : 'none',
       origin: entry.activity.origin(),
       ...entry.activity.timesAt(claim.claimedAt),
       result,

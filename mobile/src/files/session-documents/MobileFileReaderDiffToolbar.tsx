@@ -1,4 +1,4 @@
-import { Platform, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { Check, Copy, MessageSquare, Send } from 'lucide-react-native'
 import { pressedStyle } from '../../theme/mobile-theme'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
@@ -13,7 +13,6 @@ type Props = {
   copiedLabel: string
   canSendNotes: boolean
   copyAnnouncement: React.ReactNode
-  noteAnnouncement: { id: number; text: string } | null
   onCopyAll: () => void
   onSendAll: () => void
 }
@@ -25,7 +24,6 @@ export function MobileFileReaderDiffToolbar({
   copiedLabel,
   canSendNotes,
   copyAnnouncement,
-  noteAnnouncement,
   onCopyAll,
   onSendAll
 }: Props) {
@@ -36,21 +34,6 @@ export function MobileFileReaderDiffToolbar({
   return (
     <View style={styles.diffNotesToolbar}>
       {copyAnnouncement}
-      {Platform.OS === 'web' ? (
-        <View
-          aria-live="polite"
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            width: 1,
-            height: 1,
-            overflow: 'hidden',
-            opacity: 0
-          }}
-        >
-          {noteAnnouncement && <Text key={noteAnnouncement.id}>{noteAnnouncement.text}</Text>}
-        </View>
-      ) : null}
       <View style={styles.diffNotesTitleRow}>
         <MessageSquare size={14} color={colors.textSecondary} strokeWidth={2.2} />
         <Text style={styles.diffNotesTitle}>

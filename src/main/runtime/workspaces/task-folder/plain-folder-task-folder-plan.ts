@@ -28,6 +28,7 @@ import {
   retireGeneratedWorktreeName
 } from '../../../workspaces/removal/retirement/worktree-name-retirement'
 import { resolveProjectPrimaryMembersForWorktree } from './project-worktree-companion-members'
+import { assertTaskFolderGitMembersShareRootFilesystem } from './task-folder-wsl-member-placement'
 import { materializePlainFolderTaskFolder } from './plain-folder-task-folder'
 import { cleanupCompanionMembersForWorktree } from './project-worktree-companion-cleanup'
 
@@ -139,6 +140,9 @@ export async function maybeMaterializePlainFolderTaskFolder(args: {
   if (!plan) {
     return null
   }
+  assertTaskFolderGitMembersShareRootFilesystem(plan, () =>
+    computeWorkspaceRoot(args.repo.path, getWorktreePathSettings(args.repo, args.settings))
+  )
   const canWriteRetired = Boolean(args.store.addRetiredWorktreeName)
   let retiredNameRegistry: RetiredNameRegistry | null = null
   if (containsNonAscii(args.requestedName ?? '')) {

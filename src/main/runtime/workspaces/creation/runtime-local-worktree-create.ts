@@ -1,13 +1,14 @@
 import path from 'node:path'
 import { worktreeCreateGit } from '../../../git/worktrees/creation/worktree-create-git-executor'
 import { resolveProjectPrimaryMembersForWorktree } from '../task-folder/project-worktree-companion-members'
+import { assertTaskFolderGitMembersShareRootFilesystem } from '../task-folder/task-folder-wsl-member-placement'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import {
   getLocalProjectGitExecOptions,
   getLocalProjectWorktreeGitOptions,
-  getWorktreeMirrorDistro
+  getWorktreeCreationMirrorDistro
 } from '../../../workspaces/execution-host/project-runtime-git-options'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
 
@@ -102,7 +103,8 @@ async function performRuntimeLocalWorktreeCreate<T>(
     localBaseRefSuggestionDismissed:
       request.localBaseRefSuggestionDismissed ?? hostSettings.localBaseRefSuggestionDismissed
   }
-  const pathSettings = getWorktreePathSettings(repo, settings, getWorktreeMirrorDistro(store, repo))
+  const mirrorDistro = getWorktreeCreationMirrorDistro(store, repo)
+  const pathSettings = getWorktreePathSettings(repo, settings, mirrorDistro)
   const gitExecOptions = getLocalProjectGitExecOptions(store, repo)
   const worktreeGitOptions = getLocalProjectWorktreeGitOptions(store, repo)
   args.timing.recordExecutionHost(localWorktreeCreateExecutionHost(gitExecOptions))
@@ -112,6 +114,12 @@ async function performRuntimeLocalWorktreeCreate<T>(
     !request.branchNameOverride && settings.branchPrefix === 'git-username'
       ? resolveLocalGitUsername(repo.path)
       : Promise.resolve('')
+  const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo, request)
+  assertTaskFolderGitMembersShareRootFilesystem(
+    anchorMemberPlan,
+    () => computeWorkspaceRoot(repo.path, pathSettings),
+    gitExecOptions.wslDistro
+  )
   const baseSelectionPromise = resolveRuntimeLocalWorktreeBaseBranch({
     request,
     repo,

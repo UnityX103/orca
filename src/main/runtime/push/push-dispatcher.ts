@@ -4,6 +4,7 @@ import type {
   MobileNotificationDispatchEvent,
   MobileNotificationEvent
 } from './notifications/runtime-mobile-notification-controller'
+import { isAgentSessionQuestionAttentionKey } from '../../../shared/agent-session/view/agent-session-attention'
 import {
   PushBurstSlots,
   pushBurstHolder,
@@ -227,12 +228,18 @@ export class PushDispatcher {
       const slot = this.slots.reserve(holder, pushBurstSubject(event), event.emittedAt)
       return slot ? [{ ...target, slot }] : []
     })
-    return targets.length === 0
-      ? null
-      : {
-          targets,
-          notification: buildMobilePushNotificationPayload(this.deliveryMode, event, content)
-        }
+    if (targets.length === 0) {
+      return null
+    }
+    return {
+      targets,
+      // Question previews cannot be recalled while gateway delivery is disabled.
+      notification: buildMobilePushNotificationPayload(
+        isAgentSessionQuestionAttentionKey(event.notificationId) ? 'redacted' : this.deliveryMode,
+        event,
+        content
+      )
+    }
   }
 
   private async deliver(

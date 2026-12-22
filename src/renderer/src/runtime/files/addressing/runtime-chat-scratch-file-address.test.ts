@@ -1,11 +1,27 @@
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { chatScratchFileAddress } from './runtime-chat-scratch-file-address'
 
-it('addresses a Windows chat scratch file with the host’s native separators', () => {
-  const folder = 'C:/Users/owner/AppData/Roaming/orca/chat-scratch/0123456789abcdef0123456789abcdef'
-  expect(chatScratchFileAddress(`${folder}/captures/clip.mp4`)).toEqual({
-    root: folder,
-    worktreeSelector: `path:${folder.replaceAll('/', '\\')}`,
-    relativePath: 'captures/clip.mp4'
+const ID = '0123456789abcdef0123456789abcdef'
+
+describe('chatScratchFileAddress', () => {
+  it.each([
+    [`/state/chat-scratch/${ID}`, `/state/chat-scratch/${ID}`, ''],
+    [`/state/chat-scratch/${ID}/item-1/shots`, `/state/chat-scratch/${ID}`, 'item-1/shots'],
+    [`C:\\state\\chat-scratch\\${ID}\\item-1`, `C:\\state\\chat-scratch\\${ID}`, 'item-1'],
+    [`C:/state/chat-scratch/${ID}/item-1`, `C:\\state\\chat-scratch\\${ID}`, 'item-1']
+  ])('addresses %s by its chat folder', (folder, root, relativePath) => {
+    expect(chatScratchFileAddress(folder)).toEqual({
+      root,
+      worktreeSelector: `path:${root}`,
+      relativePath
+    })
+  })
+
+  it.each([
+    '/state/chat-scratch',
+    `/state/chat-scratch/${ID}0/item-1`,
+    `/state/xchat-scratch/${ID}/item-1`
+  ])('refuses %s', (folder) => {
+    expect(chatScratchFileAddress(folder)).toBeNull()
   })
 })

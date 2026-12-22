@@ -1,3 +1,4 @@
+import { TERMINAL_AGENT_TEAMS_METHODS } from './terminal-agent-teams-methods'
 import { splitFocuses } from '../../../../bots/team-share/teammate-rules'
 import {
   windowTabCreateReply,
@@ -16,8 +17,6 @@ import {
 } from '../../../../../shared/remote-runtime/session-graph/runtime-navigation'
 import { withTerminalCloseAttribution } from '../../terminal/terminal-close-attribution'
 import {
-  AgentTeamsPrepareLaunch,
-  AgentTeamsTmuxCompat,
   TerminalCreateParams,
   TerminalFocus,
   TerminalHandle,
@@ -91,6 +90,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
               { tabId, leafId },
               {
                 ...startup,
+                checkResume: 'command',
                 ...(params.cwd ? { cwd: params.cwd } : {}),
                 ...windowTabStartOptions(params)
               }
@@ -108,6 +108,8 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         (canonicalWorktreeSelector, preAllocatedHandle) =>
           runInWorkspace(() =>
             runtime.createTerminal(canonicalWorktreeSelector, {
+              checkResume:
+                clientKind === 'runtime' && params.resumeOrigin === 'saved' ? 'saved' : 'command',
               // A CLI command (typed or an agent's) or a window's create is the user's act.
               wslUserAct: true,
               ...startup,
@@ -289,22 +291,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
       )
     })
   }),
-  defineLayoutWriteMethod({
-    name: 'agentTeams.tmuxCompat',
-    ...notShared('workspace'),
-    params: AgentTeamsTmuxCompat,
-    handler: async (params, { runtime, signal }) => ({
-      tmux: await runtime.handleAgentTeamsTmuxCompat(params, signal)
-    })
-  }),
-  defineMethod({
-    name: 'agentTeams.prepareLaunch',
-    ...notShared('workspace'),
-    params: AgentTeamsPrepareLaunch,
-    handler: async ({ paneKey, env, prepareAuth }, { runtime }) => ({
-      launch: await runtime.prepareClaudeAgentTeamsLeader({ paneKey, baseEnv: env, prepareAuth })
-    })
-  })
+  ...TERMINAL_AGENT_TEAMS_METHODS
 ]
 
 // Binding is best effort: a terminal that could not be bound still opens, as it always has.

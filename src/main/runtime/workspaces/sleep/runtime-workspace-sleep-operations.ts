@@ -4,10 +4,9 @@ import type { RuntimeWorktreeTerminalSleepResult } from '../../../../shared/term
 import type {
   WorkspaceSleepNotice,
   WorkspaceSleepOutcome,
-  WorkspaceSleepRequest,
   WorkspaceSleepTarget
 } from '../../../../shared/workspace/lifecycle/workspace-sleep'
-import { WorkspaceSleepCoordinator } from './workspace-sleep-runtime'
+import { WorkspaceSleepCoordinator, type LocalSleepRequest } from './workspace-sleep-runtime'
 import type { WorkspaceChatStopAdmission } from '../../../native-chat/agent-session-wire/termination/structured-agent-session-workspace-sleep'
 import type { RecipeVmOpening, RecipeVmState } from './recipe-vm-operations'
 import { dropStrandedSleepRecord } from '../../terminal/stop/worktree-sleep-resume-records'
@@ -39,7 +38,11 @@ import type { RecipeEnvironmentDescription } from '../../../../shared/remote-run
 export type RecipeWorkspaceRemovalHooks = {
   owns: (params: RecipeWorkspaceRemoveParams) => boolean
   remove: (params: RecipeWorkspaceRemoveParams) => Promise<RecipeWorkspaceRemoval>
-  describe: (hostId: string) => ReadonlyMap<string, RecipeEnvironmentDescription>
+  describe: (
+    hostId: string
+  ) =>
+    | ReadonlyMap<string, RecipeEnvironmentDescription>
+    | Promise<ReadonlyMap<string, RecipeEnvironmentDescription>>
 }
 
 export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRestoreStructuredAgentSessionTabsOnce {
@@ -69,7 +72,9 @@ export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRes
   /** The recipe environments a phone's delete sheet names, by workspace id, for one host. */
   describeRecipeWorkspaceEnvironments(
     hostId: string
-  ): ReadonlyMap<string, RecipeEnvironmentDescription> {
+  ):
+    | ReadonlyMap<string, RecipeEnvironmentDescription>
+    | Promise<ReadonlyMap<string, RecipeEnvironmentDescription>> {
     return this.recipeWorkspaceRemoval?.describe(hostId) ?? new Map()
   }
 
@@ -87,7 +92,7 @@ export abstract class RuntimeWorkspaceSleepOperations extends OrcaRuntimeWithRes
   /** Sleeps workspaces on their own hosts, each through its lifecycle queue; the window follows.
    *  `admit` gets the last word on each of this host's chats, in its session lane. */
   sleepWorkspaces(
-    request: WorkspaceSleepRequest,
+    request: LocalSleepRequest,
     admit?: WorkspaceChatStopAdmission
   ): Promise<WorkspaceSleepOutcome[]> {
     return this.workspaceSleep.sleep(request, admit)

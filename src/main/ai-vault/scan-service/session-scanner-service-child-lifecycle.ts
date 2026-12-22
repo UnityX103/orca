@@ -1,6 +1,10 @@
 import type { ChildProcess } from 'node:child_process'
 import type { AiVaultSearchStatus } from '../../../shared/ai-vault/search/ai-vault-search-types'
 import {
+  clearBunAotStartupChild,
+  recordBunAotChildPreReadyFault
+} from '../../runtime/bun-aot-runtime-health'
+import {
   AI_VAULT_SERVICE_READY_TIMEOUT_MS,
   AI_VAULT_SERVICE_SHUTDOWN_TIMEOUT_MS,
   attachAiVaultServiceChild,
@@ -175,6 +179,10 @@ export function routeAiVaultServiceChildMessage(
     return
   }
   if (message.type === 'ready') {
+    const child = state.getChild()
+    if (child) {
+      clearBunAotStartupChild(child)
+    }
     state.onReady()
     return
   }
@@ -209,6 +217,7 @@ export function faultAiVaultServiceChild(args: {
 }): void {
   stopAiVaultServiceChild(args.child, args.retire)
   if (settleAiVaultServiceReadyWaiter(args.readyWaiter, { ok: false, error: args.error })) {
+    recordBunAotChildPreReadyFault(args.child)
     args.clearReadyWaiter()
     args.deferredInvalidations.restoreOnFault()
   }

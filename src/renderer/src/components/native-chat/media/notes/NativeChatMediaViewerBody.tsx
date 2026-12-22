@@ -9,6 +9,7 @@ import { imageDownloadName } from '../images/native-chat-image-download'
 import { nativeChatMediaViewerFit } from './native-chat-media-viewer-insets'
 import { NativeChatMediaViewerPicture } from './NativeChatMediaViewerPicture'
 import {
+  MEDIA_VIEWER_STAGE_CLASS,
   NativeChatMediaNotesHolder,
   NativeChatMediaViewerDock
 } from './NativeChatMediaViewerChrome'
@@ -78,6 +79,7 @@ export function NativeChatMediaViewerBody({
   const startWithNotes = Boolean(initialNotes?.length) || (startAnnotating && annotatable)
   const [wantsAnnotating, setAnnotating] = useState(startWithNotes)
   const [panelHidden, setPanelHidden] = useState(false)
+  const [dockWidth, setDockWidth] = useState(0)
   const isVideo = kind === 'video'
   const videoContext = isVideo ? (videoTab ? 'tab' : 'chat') : undefined
   const pinned = useNotedImage(currentSrc, refreshingSrc, editor.imageSrc)
@@ -222,7 +224,7 @@ export function NativeChatMediaViewerBody({
     }
   }, [resumeClose, editor])
 
-  const finishAnnotating = useCallback((): void => {
+  const leaveAnnotationMode = useCallback((): void => {
     if (editor.hasUnadded) {
       setPanelHidden(false)
       editor.setConfirm({ reason: 'done' })
@@ -231,6 +233,8 @@ export function NativeChatMediaViewerBody({
     editor.closeEditor()
     setAnnotating(false)
   }, [editor])
+  const finishAnnotating =
+    !isVideo && (editor.notes.length || editor.hasUnadded) ? close : leaveAnnotationMode
   const place: typeof editor.place = (mark, time) => {
     if (imageSet && (!imageKey || !loaded || !canAnnotate)) {
       return false
@@ -268,7 +272,7 @@ export function NativeChatMediaViewerBody({
           canAnnotate,
           step,
           startAnnotating: startAnnotatingNow,
-          finishAnnotating,
+          finishAnnotating: leaveAnnotationMode,
           togglePanel: () => setPanelHidden((hidden) => !hidden),
           holdSpeed: isVideo && loaded ? video.player.holdSpeed : undefined,
           togglePlay: video.togglePlay,
@@ -294,12 +298,7 @@ export function NativeChatMediaViewerBody({
         onClose={videoContext ? saveAndReturn : () => void close()}
       />
       <div
-        className={cn(
-          'absolute inset-0',
-          panelShown === 'wide' && 'right-[21.5rem]',
-          panelShown === 'compact' && 'right-[260px]',
-          panelShown === 'sheet' && 'bottom-[54%]'
-        )}
+        className={cn('absolute inset-0', panelShown && MEDIA_VIEWER_STAGE_CLASS[panelShown])}
         onWheelCapture={still.onWheelCapture}
       >
         <div
@@ -387,6 +386,7 @@ export function NativeChatMediaViewerBody({
           zoomLockedReason={still.zoomLockedReason}
           transport={isVideo && loaded ? <NativeChatVideoTransport video={video} /> : null}
           notice={isVideo ? video.notice(annotating, scale) : notice}
+          onControlsWidthChange={panelShown === 'wide' ? setDockWidth : undefined}
         />
       </div>
       {visibleChapters?.length ? (
@@ -402,6 +402,7 @@ export function NativeChatMediaViewerBody({
           editor={editor}
           videoContext={videoContext}
           layout={panelShown}
+          stage={{ panZoom, contentSize: loaded?.size ?? null, dockWidth, hasTransport: isVideo }}
           keepRemovalNotice={!hasUsableOriginal}
           placementReason={placementReason}
           onHide={() => setPanelHidden(true)}

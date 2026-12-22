@@ -1,5 +1,6 @@
 import { parseExecutionHostId } from '../../../shared/execution-host/execution-host'
 import { allowsMobilePushDelivery } from '../../../shared/notifications/mobile-push-alert'
+import { isAgentSessionQuestionAttentionKey } from '../../../shared/agent-session/view/agent-session-attention'
 import {
   redactedMobilePushNotificationId,
   type MobilePushDeliveryMode
@@ -79,7 +80,7 @@ export function buildDismissPushNotification(
     kind: 'dismiss',
     expiresAt: Date.now() + 300_000,
     notificationId:
-      deliveryMode === 'redacted'
+      deliveryMode === 'redacted' || isAgentSessionQuestionAttentionKey(target.notificationId)
         ? redactedMobilePushNotificationId(target.notificationId)
         : target.notificationId,
     notificationSeq: target.notificationSeq,

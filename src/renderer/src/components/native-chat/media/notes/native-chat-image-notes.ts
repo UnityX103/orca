@@ -52,7 +52,7 @@ export function nativeChatNotesText(
     .map((group, index) => {
       const name = group[0]?.image?.title ?? title
       const stored = groups.length > 1 ? names?.[index] : undefined
-      return formatNotes(stored ? `${name} (${stored})` : name, group)
+      return formatNotes(stored ? `${name} (${stored})` : name, group, names === null ? null : [])
     })
     .join('\n\n')
 }
