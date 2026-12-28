@@ -37,6 +37,7 @@ type ShowToast = (message: string, durationMs?: number) => void
 
 export type MobileNativeChatFileAttachments = {
   readonly files: readonly PendingNativeChatFile[]
+  readonly uploading: boolean
   readonly attachFiles: () => Promise<void>
   readonly attachVideos: () => Promise<void>
   /** Stores a long paste as a "Pasted text" file, as desktop does; null when no upload can start. */
@@ -44,6 +45,11 @@ export type MobileNativeChatFileAttachments = {
   // Drop only files removed or carried by this send; attachments added while sending must survive.
   readonly removeFiles: (
     ids: readonly string[],
+    destination?: MobileNativeChatDraftDestination
+  ) => void
+  /** Returns carried files after a refused send, keeping any attached since. */
+  readonly restoreFiles: (
+    restored: readonly PendingNativeChatFile[],
     destination?: MobileNativeChatDraftDestination
   ) => void
 }
@@ -80,6 +86,7 @@ export function useMobileNativeChatFileAttachments(args: {
 
   const picker = useMediaPicker()
   const files = useMobileNativeChatDraftInputs(scopeKey, 'files')
+  const pending = useMobileNativeChatDraftInputs(scopeKey, 'pending') ?? 0
 
   const updateScope = useCallback(
     (
@@ -238,12 +245,27 @@ export function useMobileNativeChatFileAttachments(args: {
     [scopeKey, updateScope]
   )
 
+  const restoreFiles = useCallback(
+    (
+      restored: readonly PendingNativeChatFile[],
+      destination?: MobileNativeChatDraftDestination
+    ) => {
+      const target = destination ?? scopeKey
+      if (target && restored.length > 0) {
+        updateScope(target, (current) => [...current, ...restored])
+      }
+    },
+    [scopeKey, updateScope]
+  )
+
   const canAttach = Boolean(client && sessionId && scopeKey && enabled)
   return {
     files,
+    uploading: pending > 0 || files.some((file) => file.path === null),
     attachFiles,
     attachVideos,
     attachPastedText: canAttach ? attachPastedText : null,
-    removeFiles
+    removeFiles,
+    restoreFiles
   }
 }

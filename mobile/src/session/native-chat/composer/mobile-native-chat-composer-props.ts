@@ -5,6 +5,7 @@ import type { NativeChatContextUsageSummary } from '../../../../../src/shared/na
 import type { ComposerRoomMention } from './menus/MobileNativeChatComposerMenu'
 import type { MobileNativeChatSessionOptionPickersProps } from '../input/session-options/MobileNativeChatSessionOptionPickers'
 import type { PendingNativeChatImage } from './attachments/mobile-native-chat-image-attachment'
+import type { PendingNativeChatFile } from './attachments/mobile-native-chat-file-attachment'
 import type { MobilePastedImages } from './attachments/mobile-native-chat-composer-paste'
 import type { MobileNativeChatSendIntent } from './delivery/mobile-native-chat-send'
 import type { MobileNativeChatMicProps } from './dictation/MobileNativeChatComposerMic'
@@ -44,12 +45,16 @@ export type MobileNativeChatComposerProps = MobileNativeChatMicProps & {
   /** A structured chat's context-window readout; null hides the ring. */
   contextUsage?: NativeChatContextUsageSummary | null
   onAttachImage?: () => void
+  onAttachVideos?: () => void
+  onAttachFiles?: () => void
   /** Images pasted into the field attach like a Photos pick. */
   onPasteImages?: (paste: MobilePastedImages) => void
   attachments?: PendingNativeChatImage[]
+  files?: readonly PendingNativeChatFile[]
   /** Fallback host image source for composers mounted outside MobileNativeChatRowOverlaysHost. */
   imageSource?: MobileNativeChatImageSource
   onRemoveAttachment?: (id: string) => void
+  onRemoveFile?: (id: string) => void
   isAttaching?: boolean
   disabled?: boolean
   readOnly?: boolean

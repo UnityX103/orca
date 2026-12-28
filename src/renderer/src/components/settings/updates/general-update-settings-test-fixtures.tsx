@@ -89,8 +89,13 @@ const SERVERS = new Map(
 export function stubApi(
   version = VERSION,
   builds: ReleaseBuild[] = BUILDS,
-  options?: { listError?: string }
+  options?: { listError?: string; platform?: 'darwin' | 'win32' | 'linux' }
 ): void {
+  const platform = options?.platform ?? 'darwin'
+  Reflect.set(window.api, 'platform', {
+    ...window.api.platform,
+    get: () => ({ platform, arch: 'x64' })
+  })
   Reflect.set(window.api, 'updater', {
     ...window.api.updater,
     getVersion: async () => version,

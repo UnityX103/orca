@@ -90,9 +90,15 @@
     ${OrIf} $R0 != 0
       !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "previous-uninstall-failed"
       !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
+      !ifmacrodef ORCA_SHOW_UNINSTALL_FAILED_ERROR
+        !insertmacro ORCA_SHOW_UNINSTALL_FAILED_ERROR $R1 $R0
+      !endif
       SetErrorLevel 2
       Quit
     ${EndIf}
+    !ifmacrodef ORCA_BANNER_STAGE_INSTALL
+      !insertmacro ORCA_BANNER_STAGE_INSTALL
+    !endif
   ${ElseIf} $R1 == 1
     DetailPrint "Uninstall was not successful. Not able to launch uninstaller!"
     SetErrors
@@ -102,6 +108,10 @@
     !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
     SetErrorLevel 2
     Quit
+  ${Else}
+    !ifmacrodef ORCA_BANNER_STAGE_INSTALL
+      !insertmacro ORCA_BANNER_STAGE_INSTALL
+    !endif
   ${EndIf}
 !macroend
 
@@ -234,6 +244,9 @@ Var orcaBusyFileDeadline
   StrCpy $0 ""
   ; $2 is the tick count of the first pass that terminated something.
   StrCpy $2 ""
+  !ifmacrodef ORCA_BANNER_STAGE_WAIT
+    !insertmacro ORCA_BANNER_STAGE_WAIT
+  !endif
 
   ${Do}
     ; $3 is this pass's start; $1 is how far past the grace deadline it is.
@@ -382,10 +395,25 @@ Var orcaBusyFileDeadline
         System::Call "kernel32::CloseHandle(p r6)"
       ${EndIf}
       ${If} $7 != 0
-        !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "another-instance-running"
-        !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
-        SetErrorLevel 2
-        Quit
+        ${IfNot} ${Silent}
+          ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDCANCEL`
+            !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "another-instance-running"
+            !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
+            SetErrorLevel 2
+            Quit
+          ${EndIf}
+          System::Call "kernel32::GetTickCount() i .R8"
+          !insertmacro ORCA_ACQUIRE_OWNED_INSTALL_LOCK $9
+          !insertmacro ORCA_SET_BUSY_FILE_GRACE $R8 $orcaBusyFileDeadline
+          IntOp $R8 $R8 + 2000
+          StrCpy $0 ""
+          StrCpy $8 ${ORCA_MAX_ORPHAN_CLEANUPS}
+        ${Else}
+          !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "another-instance-running"
+          !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
+          SetErrorLevel 2
+          Quit
+        ${EndIf}
       ${EndIf}
     ${ElseIf} $0 == ""
       StrCpy $0 "running"
@@ -419,22 +447,38 @@ Var orcaBusyFileDeadline
     ${AndIf} $1 >= 2000
       ; The process list cannot be read at all.
       ${If} $5 != ""
-        !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "process-list-unavailable"
-        !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
-        SetErrorLevel 2
-        Quit
+        ${IfNot} ${Silent}
+          ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDCANCEL`
+            !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "process-list-unavailable"
+            !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
+            SetErrorLevel 2
+            Quit
+          ${EndIf}
+          System::Call "kernel32::GetTickCount() i .R8"
+          !insertmacro ORCA_ACQUIRE_OWNED_INSTALL_LOCK $9
+          !insertmacro ORCA_SET_BUSY_FILE_GRACE $R8 $orcaBusyFileDeadline
+        ${Else}
+          !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "process-list-unavailable"
+          !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
+          SetErrorLevel 2
+          Quit
+        ${EndIf}
+      ${Else}
+        ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDCANCEL`
+          !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
+          Quit
+        ${EndIf}
+        System::Call "kernel32::GetTickCount() i .R8"
+        !insertmacro ORCA_ACQUIRE_OWNED_INSTALL_LOCK $9
+        !insertmacro ORCA_SET_BUSY_FILE_GRACE $R8 $orcaBusyFileDeadline
       ${EndIf}
-      ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDCANCEL`
-        !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
-        Quit
-      ${EndIf}
-      System::Call "kernel32::GetTickCount() i .R8"
-      !insertmacro ORCA_ACQUIRE_OWNED_INSTALL_LOCK $9
-      !insertmacro ORCA_SET_BUSY_FILE_GRACE $R8 $orcaBusyFileDeadline
     ${EndIf}
 
     Sleep 100
   ${Loop}
+  !ifmacrodef ORCA_BANNER_STAGE_UNINSTALL
+    !insertmacro ORCA_BANNER_STAGE_UNINSTALL
+  !endif
   Pop $R9
   Pop $R8
   Pop $R7

@@ -28,13 +28,16 @@ import { isBranchNameValid } from '../../../../../../shared/git/branch-switch-ta
 import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import { reuseCnbIssueWorkspace } from './reuse-cnb-issue-workspace'
 
-export function CnbReuseWorkspaceAction({ row }: { row: CnbTaskRow }): React.JSX.Element | null {
-  const t = useTranslate()
+export function useCnbReuseWorkspace(row: CnbTaskRow): {
+  canReuse: boolean
+  openDialog: () => void
+  dialog: React.JSX.Element | null
+} {
   const repo = useAppStoreKey('repos', (repos) => getWorkItemRepo(repos, row))
   const worktrees = useAllWorktrees()
   const [open, setOpen] = useState(false)
   if (!repo || repo.kind === 'folder') {
-    return null
+    return { canReuse: false, openDialog: () => {}, dialog: null }
   }
   const hostId = getRepoExecutionHostId(repo)
   const candidates = worktrees.filter(
@@ -44,14 +47,27 @@ export function CnbReuseWorkspaceAction({ row }: { row: CnbTaskRow }): React.JSX
       !worktree.isArchived &&
       !worktree.isBare
   )
+  return {
+    canReuse: true,
+    openDialog: () => setOpen(true),
+    dialog: open ? (
+      <CnbReuseWorkspaceDialog row={row} candidates={candidates} onClose={() => setOpen(false)} />
+    ) : null
+  }
+}
+
+export function CnbReuseWorkspaceAction({ row }: { row: CnbTaskRow }): React.JSX.Element | null {
+  const t = useTranslate()
+  const reuse = useCnbReuseWorkspace(row)
+  if (!reuse.canReuse) {
+    return null
+  }
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button size="sm" variant="outline" onClick={reuse.openDialog}>
         {t('cnb.tasks.reuseWorkspace', 'Reuse workspace')}
       </Button>
-      {open ? (
-        <CnbReuseWorkspaceDialog row={row} candidates={candidates} onClose={() => setOpen(false)} />
-      ) : null}
+      {reuse.dialog}
     </>
   )
 }

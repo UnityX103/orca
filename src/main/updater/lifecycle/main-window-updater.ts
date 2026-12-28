@@ -7,6 +7,7 @@ import { logStartupMilestone } from '../../startup/diagnostics/startup-diagnosti
 import { normalizeUpdateDelayDays } from '../../../shared/updater/update-delay'
 import { defaultsToSOrcaAutoUpdate } from '../../../shared/app-lifecycle/identity/sorca-build-version'
 import { resolveAutomaticUpdateMode } from '../../../shared/updater/automatic-update-mode'
+import { resolveWindowsUpdateInstallMode } from '../../../shared/updater/windows-update-install-mode'
 import { isReleaseChannel } from '../../../shared/updater/release-channel'
 import {
   getActiveTeamCapabilities,
@@ -149,6 +150,8 @@ function buildUpdaterSetupOptions(
       normalizeUpdateDelayDays(nativeSettings.getSettings().updateDelayDays),
     getAutomaticUpdateMode,
     getAutomaticUpdates: () => getAutomaticUpdateMode() === 'auto',
+    getWindowsUpdateInstallMode: () =>
+      resolveWindowsUpdateInstallMode(nativeSettings.getSettings()),
     onBeforeQuitFailure: options?.onBeforeUpdateQuitFailure,
     installMode: options?.updateInstallMode
   }

@@ -44,6 +44,7 @@ import {
   type BridgeSpeechStartResult,
   type BridgeSpeechStatusResult
 } from './bridge-speech-verbs'
+import { BRIDGE_MEDIA_VIDEOS_GRANT } from '../protocol/bridge-frame-fields'
 
 // Use ordinary request frames/caps, served only on-device. Refuse ungranted verbs before posting and parse results because the installed shell can differ from this page build.
 export type NativeVerbs = {
@@ -53,6 +54,7 @@ export type NativeVerbs = {
   canReadClipboardText: boolean
   // Require pick/read/release together; swallowed release refusal would retain every staged file until TTL and exhaust eight handles. Clipboard image availability uses the same complete path.
   canPickMedia: boolean
+  canPickVideos: boolean
   canNameMedia: boolean
   canReadMediaSkipped: boolean
   writeClipboardText: (value: string) => Promise<boolean>
@@ -179,12 +181,14 @@ export function useNativeVerbs(): NativeVerbs {
     const mime: BridgeClipboardMime = 'text'
     const canWriteClipboardText = has('native.clipboard.write')
     const canReadClipboardText = has('native.clipboard.read')
+    const canPickMedia =
+      has('native.media.pick') && has('native.media.read') && has('native.media.release')
     return {
       granted: canWriteClipboardText && canReadClipboardText,
       canWriteClipboardText,
       canReadClipboardText,
-      canPickMedia:
-        has('native.media.pick') && has('native.media.read') && has('native.media.release'),
+      canPickMedia,
+      canPickVideos: canPickMedia && has(BRIDGE_MEDIA_VIDEOS_GRANT),
       canNameMedia: has('native.media.name'),
       canReadMediaSkipped: has('native.media.skipped'),
       writeClipboardText: async (value) =>

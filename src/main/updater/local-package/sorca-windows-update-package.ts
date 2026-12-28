@@ -223,12 +223,39 @@ async function verifyInstaller({ installer, expected }: StagedSOrcaWindowsPackag
   }
 }
 
+export function shouldRunSOrcaWindowsInstallerSilently(
+  options: { restart: boolean; interactive?: boolean },
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  if (!options.restart || options.interactive === false) {
+    return true
+  }
+  return env.ORCA_BACKGROUND_LAUNCH === '1'
+}
+
+export function buildSOrcaWindowsInstallerArgs(options: {
+  restart: boolean
+  silent: boolean
+}): string[] {
+  const args = ['--updated']
+  // Non-silent one-click NSIS always launches the app after install, so never drop /S without restart.
+  if (options.silent || !options.restart) {
+    args.push('/S')
+  }
+  args.push('--orca-deferred-update')
+  if (options.restart) {
+    args.push('--force-run')
+  }
+  return args
+}
+
 export async function applySOrcaWindowsPackage(
   staged: StagedSOrcaWindowsPackage,
   executable: string,
   installedVersion: string,
   restart: boolean,
-  canInstall: () => boolean
+  canInstall: () => boolean,
+  options?: { interactive?: boolean }
 ): Promise<ChildProcess | undefined> {
   let handedOff = false
   try {
@@ -239,10 +266,11 @@ export async function applySOrcaWindowsPackage(
     if ((await sorcaWindowsInstallDirectory(executable)) !== staged.target || !canInstall()) {
       return
     }
-    const args = ['--updated', '/S', '--orca-deferred-update']
-    if (restart) {
-      args.push('--force-run')
-    }
+    const silent = shouldRunSOrcaWindowsInstallerSilently({
+      restart,
+      interactive: options?.interactive
+    })
+    const args = buildSOrcaWindowsInstallerArgs({ restart, silent })
     const installer = spawnProcess({
       program: staged.installer,
       args,

@@ -56,6 +56,9 @@ export const BRIDGE_RELAYED_GROUP_ROUTE_GRANT = 'relayedGroupRoute'
 // This shell forwards orca://<source>/link return links into the focused page; older shells never do.
 export const BRIDGE_CONNECTOR_RETURN_GRANT = 'connectorReturn'
 
+// This shell accepts `source: 'videos'` and 200 MB file staging in native.media.pick; older shells refuse `'videos'` and cap at 18 MB.
+export const BRIDGE_MEDIA_VIDEOS_GRANT = 'mediaVideos'
+
 // Granted to every page this shell opens, whatever its route declares.
 export const BRIDGE_SHELL_GRANTS: readonly string[] = [
   BRIDGE_FAULT_GRANT,
@@ -66,5 +69,6 @@ export const BRIDGE_SHELL_GRANTS: readonly string[] = [
   BRIDGE_LONG_EXTERNAL_LINK_GRANT,
   BRIDGE_RELAYED_GROUP_ROUTE_GRANT,
   BRIDGE_CONNECTOR_RETURN_GRANT,
-  BRIDGE_WORKSPACE_PEER_ROUTES_GRANT
+  BRIDGE_WORKSPACE_PEER_ROUTES_GRANT,
+  BRIDGE_MEDIA_VIDEOS_GRANT
 ]

@@ -4,7 +4,6 @@ import { translate } from '../../../../i18n/mobile-i18n'
 import { BRIDGE_MEDIA_MAX_LIVE_HANDLES } from '../../../../mobile-web-shell/bridge/native-capabilities/bridge-media-verbs'
 import {
   ImageLibraryPermissionError,
-  MOBILE_PICKED_FILE_MAX_BYTES,
   MobileFileTooLargeError,
   MobilePickedFilesBusyError,
   type PickedMobileFile,
@@ -37,7 +36,7 @@ function nativeChatFileAttachFailureMessage(error: unknown, fileName?: string): 
   if (error instanceof MobileFileTooLargeError) {
     return translate('chat.fileAttachment.overLimit', '{{fileName}} is over {{max}} MB', {
       fileName: error.fileName ?? translate('chat.fileAttachment.thatFile', 'That file'),
-      max: Math.floor(MOBILE_PICKED_FILE_MAX_BYTES / (1024 * 1024))
+      max: Math.floor(error.maxBytes / (1024 * 1024))
     })
   }
   if (error instanceof ImageLibraryPermissionError) {

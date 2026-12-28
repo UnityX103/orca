@@ -40,6 +40,7 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     this.getMainWindow = opts?.getMainWindow ?? (() => mainWindow)
     this.getAutomaticUpdateMode = opts?.getAutomaticUpdateMode ?? null
     this.getAutomaticUpdates = opts?.getAutomaticUpdates ?? null
+    this.getWindowsUpdateInstallMode = opts?.getWindowsUpdateInstallMode ?? null
     this.persistLastUpdateCheckAt = opts?.setLastUpdateCheckAt ?? null
     this.getUpdateDelayDays = opts?.getUpdateDelayDays ?? null
     this.getTeamUpdatePolicy = opts?.getTeamUpdatePolicy ?? null

@@ -104,13 +104,14 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     trigger: UpdateInstallTrigger = 'manual'
   ): QuitAndInstallAdmission {
     const update = this.stagedRelease
-    if (this.holdForkUpdateForTeam(true)) {
+    const rejectReason = this.holdForkUpdateForTeam(true)
+      ? 'team-policy'
+      : !update || !hasStagedSOrcaPublishedUpdate(update.canInstall)
+        ? 'unsupported-install'
+        : null
+    if (rejectReason || !update) {
       this.sendToMainWindow('updater:quitAndInstallAborted')
-      return { accepted: false, reason: 'team-policy' }
-    }
-    if (!update || !hasStagedSOrcaPublishedUpdate(update.canInstall)) {
-      this.sendToMainWindow('updater:quitAndInstallAborted')
-      return { accepted: false, reason: 'unsupported-install' }
+      return { accepted: false, reason: rejectReason ?? 'unsupported-install' }
     }
     this.quitAndInstallInProgress = true
     void this.restartIntoStagedRelease(update, trigger)
@@ -169,7 +170,9 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
       if (
         this.stagedRelease !== update ||
         this.holdForkUpdateForTeam(true) ||
-        !setSOrcaPublishedUpdateRestart(canInstall, true)
+        !setSOrcaPublishedUpdateRestart(canInstall, true, {
+          interactive: trigger === 'manual' && this.getWindowsUpdateInstallMode?.() !== 'silent'
+        })
       ) {
         this.cancelRendererInstallPreparation?.()
         this.cancelRendererInstallPreparation = null
@@ -213,10 +216,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     }
   }
 
-  private sendStagedReleaseReady(
-    { offer, automatic }: SOrcaReleaseUpdate,
-    installing = false
-  ): void {
+  private sendStagedReleaseReady({ offer, automatic }: SOrcaReleaseUpdate, installing = false) {
     this.sendStatus({
       state: 'downloaded',
       version: offer.version,
@@ -244,11 +244,8 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     try {
       const preparation = stageSOrcaPublishedUpdate(
         offer,
-        (percent) => {
-          if (this.stagedRelease === update) {
-            this.sendStatus({ ...downloadStatus, percent })
-          }
-        },
+        (percent) =>
+          this.stagedRelease === update && this.sendStatus({ ...downloadStatus, percent }),
         canInstall
       )
       if (!preparation) {

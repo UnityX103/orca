@@ -9,6 +9,7 @@ import type {
 } from '../../../shared/updater/update-status-types'
 import type { ReleaseChannel } from '../../../shared/updater/release-channel'
 import type { AutomaticUpdateMode } from '../../../shared/updater/automatic-update-mode'
+import type { WindowsUpdateInstallMode } from '../../../shared/updater/windows-update-install-mode'
 import type { PrimaryEventSuppression, UpdateCheckVariant } from './updater-types'
 import type { TeamUpdateApproval, TeamUpdatePolicy } from '../releases/updater-release-policy'
 
@@ -75,6 +76,7 @@ export abstract class UpdaterState {
   protected automaticDownloadVersion: string | null = null
   protected getAutomaticUpdateMode: (() => AutomaticUpdateMode) | null = null
   protected getAutomaticUpdates: (() => boolean) | null = null
+  protected getWindowsUpdateInstallMode: (() => WindowsUpdateInstallMode) | null = null
   protected availableReleaseUrl: string | null = null
   protected pendingCheckFailureKey: string | null = null
   protected pendingCheckFailurePromise: Promise<void> | null = null

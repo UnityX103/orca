@@ -48,7 +48,8 @@ SELECT d.id AS dispatch_id, pr.conversation_id, pr.home_run_id, pr.run_id AS pee
     'id', d.id, 'taskId', d.task_id, 'status', d.status, 'workerState', w.state,
     'lastFailure', d.last_failure, 'agent', json_extract(w.start_options, '$.agent'),
     'worktreeId', w.worktree_id, 'creatorDispatchId', d.creator_dispatch_id,
-    'followUpOf', d.follow_up_of_dispatch_id
+    'followUpOf', d.follow_up_of_dispatch_id,
+    'taskTitle', COALESCE(t.task_title, t.display_name)
   ) AS dispatch_json,
   json_object('status', t.status, 'result', t.result) AS task_json
 FROM dispatch_contexts d

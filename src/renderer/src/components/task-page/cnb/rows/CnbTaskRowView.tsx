@@ -1,7 +1,8 @@
 import { cn } from '@/lib/class-names'
-import { CircleDot, GitPullRequest, GitPullRequestDraft } from 'lucide-react'
+import { CircleDot, FolderKanban, GitPullRequest, GitPullRequestDraft } from 'lucide-react'
 import { formatUiRelativeTimeFromDate } from '@/i18n/relative-time-format'
 import { useTranslate } from '@/i18n/use-translate'
+import { getWorktreeAttachmentLabel } from '@/lib/workspace/display/worktree-attachment-label'
 import { cnbReviewerSummary, cnbTaskGrid } from '../cnb-task-row-model'
 import { useCnbRowWrites } from './use-cnb-row-writes'
 import { CnbStatusCell } from './CnbStatusCell'
@@ -12,6 +13,7 @@ import { CnbMergeCell } from './CnbMergeCell'
 import { CnbRowMenu } from './CnbRowMenu'
 import type { PreloadApi } from '../../../../../../preload/api-types'
 import type { CnbTaskKind, CnbTaskRow } from '../../../../../../shared/cnb/cnb-tasks'
+import type { Worktree } from '../../../../../../shared/worktree/types'
 
 type CnbApi = NonNullable<PreloadApi['cnb']>
 
@@ -35,7 +37,7 @@ export function CnbTaskRowView({
   kind: CnbTaskKind
   showRepo: boolean
   api: CnbApi | undefined
-  attachedWorkspace: boolean
+  attachedWorkspace: Worktree | null
   onOpen: (row: CnbTaskRow) => void
   /** Opens a PR detail on its Checks tab. */
   onOpenPullChecks: (row: CnbTaskRow) => void
@@ -46,6 +48,9 @@ export function CnbTaskRowView({
   const isIssues = kind === 'issues'
   const t = useTranslate()
   const writer = useCnbRowWrites({ api, onChanged })
+  const attachedWorkspaceLabel = attachedWorkspace
+    ? getWorktreeAttachmentLabel(attachedWorkspace)
+    : null
   const reviewerSummary =
     row.reviewers.length > 0
       ? row.reviewers
@@ -95,8 +100,14 @@ export function CnbTaskRowView({
             </span>
           ) : null}
         </div>
-        <div className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+        <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
           {row.author ? <span className="shrink-0">{row.author}</span> : null}
+          {attachedWorkspaceLabel ? (
+            <span className="inline-flex min-w-0 items-center gap-1">
+              <FolderKanban className="size-3 shrink-0" aria-hidden />
+              <span className="truncate">{attachedWorkspaceLabel}</span>
+            </span>
+          ) : null}
           <CnbLabelsCell api={api} row={row} kind={kind} writer={writer} />
         </div>
       </div>
@@ -149,6 +160,7 @@ export function CnbTaskRowView({
       <div className="flex items-center justify-end">
         <CnbRowMenu
           row={row}
+          kind={kind}
           attachedWorkspace={attachedWorkspace}
           onStartWorkspace={onStartWorkspace}
           onUseNewWorkspace={onUseNewWorkspace}

@@ -1,4 +1,5 @@
 import type { AgentCliUpdateMode } from './agent-cli-update-mode'
+import type { WindowsUpdateInstallMode } from './windows-update-install-mode'
 
 export const AUTOMATIC_UPDATE_MODES = ['off', 'notify', 'auto'] as const
 
@@ -9,6 +10,8 @@ export type UpdateGlobalSettings = {
   updateDelayDays?: number
   automaticUpdateMode?: AutomaticUpdateMode
   automaticUpdates?: boolean
+  /** Windows restart-to-update installer mode: interactive shows progress UI (default); silent passes /S. */
+  windowsUpdateInstallMode?: WindowsUpdateInstallMode
   /** Whether Orca checks for updates to installed agent CLIs; absent/true enables checks. */
   checkAgentCliUpdates?: boolean
   agentCliUpdateMode?: AgentCliUpdateMode

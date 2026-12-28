@@ -6,6 +6,7 @@ import { cnbTaskGrid } from './cnb-task-row-model'
 import { CnbTaskRowView } from './rows/CnbTaskRowView'
 import type { PreloadApi } from '../../../../../preload/api-types'
 import type { CnbTaskKind, CnbTaskRow } from '../../../../../shared/cnb/cnb-tasks'
+import type { Worktree } from '../../../../../shared/worktree/types'
 
 type CnbApi = NonNullable<PreloadApi['cnb']>
 
@@ -14,7 +15,7 @@ export function CnbTaskTable({
   rows,
   showRepo,
   api,
-  isWorkspaceAttached,
+  getAttachedWorkspace,
   onOpen,
   onOpenPullChecks,
   onStartWorkspace,
@@ -25,7 +26,7 @@ export function CnbTaskTable({
   rows: CnbTaskRow[]
   showRepo: boolean
   api: CnbApi | undefined
-  isWorkspaceAttached: (row: CnbTaskRow) => boolean
+  getAttachedWorkspace: (row: CnbTaskRow) => Worktree | null
   onOpen: (row: CnbTaskRow) => void
   onOpenPullChecks: (row: CnbTaskRow) => void
   onStartWorkspace: (row: CnbTaskRow) => void
@@ -41,7 +42,7 @@ export function CnbTaskTable({
           kind={kind}
           showRepo={showRepo}
           api={api}
-          attachedWorkspace={isWorkspaceAttached(row)}
+          attachedWorkspace={getAttachedWorkspace(row)}
           onOpen={onOpen}
           onOpenPullChecks={onOpenPullChecks}
           onStartWorkspace={onStartWorkspace}
@@ -57,8 +58,8 @@ export function CnbSkeletonRows({ kind }: { kind: CnbTaskKind }): React.JSX.Elem
   const grid = cnbTaskGrid(kind)
   const columns =
     kind === 'issues'
-      ? ['w-12', 'w-3/5', 'w-16', 'w-14', 'w-12', 'w-4']
-      : ['w-12', 'w-3/5', 'w-16', 'w-12', 'w-14', 'w-12', 'w-12', 'w-4']
+      ? ['w-12', 'w-3/5', 'w-16', 'w-14', 'w-12', 'w-20']
+      : ['w-12', 'w-3/5', 'w-16', 'w-12', 'w-14', 'w-12', 'w-12', 'w-20']
   return (
     <div className="divide-y divide-border/40">
       {Array.from({ length: 10 }).map((_, index) => (

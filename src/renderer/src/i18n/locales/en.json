@@ -2698,6 +2698,17 @@
       "teamRequired": "Required by your team",
       "installOnQuitDescription": "Orca downloads eligible updates in the background and installs them the next time you quit."
     },
+    "windowsUpdateInstallMode": {
+      "title": "Update install mode",
+      "description": "Choose whether restarting to update shows the Windows installer progress window or runs silently in the background.",
+      "saveFailed": "Could not save update install mode.",
+      "modeInteractive": "Show progress",
+      "modeSilent": "Silent",
+      "modeInteractiveDescription": "Shows the installer window with step-by-step progress when restarting to update.",
+      "modeSilentDescription": "Installs updates silently in the background when restarting, then reopens Orca.",
+      "keywordProgress": "progress",
+      "keywordInstaller": "installer"
+    },
     "cloudConsole": {
       "manageInBrowser": "Manage in browser",
       "openFailed": "Couldn’t open the browser. Try again.",
@@ -34468,6 +34479,16 @@
         "label": "Search items",
         "placeholder": "Search items…",
         "noMatches": "No items match “{{query}}”."
+      },
+      "execution": {
+        "running": "Running",
+        "idle": "Idle",
+        "unreachable": "Status unknown",
+        "ended": "Session ended",
+        "stopped": "Session stopped",
+        "none": "No running session",
+        "openSession": "Open session: {{title}}",
+        "moreLive": "+{{count}}"
       }
     },
     "search": {
@@ -36535,8 +36556,17 @@
       "mergeConfirmBody": "This merges the pull request on CNB with “{{style}}”.",
       "mergeFailed": "Failed to merge pull request.",
       "moreActions": "More actions for #{{number}}",
+      "openShort": "Open",
+      "resumeShort": "Resume",
+      "startShort": "Start",
+      "openWorkspace": "Open workspace",
+      "openWorkspaceIssue": "Open workspace attached to issue",
       "resumeWorkspace": "Resume workspace",
+      "resumeWorkspacePull": "Resume workspace attached to pull request",
+      "moreWorkspaceActions": "More workspace actions",
       "startNewWorkspace": "Start new workspace",
+      "openAttachedIssueFailed": "Unable to open the workspace attached to this issue.",
+      "openAttachedPullFailed": "Unable to open the workspace attached to this pull request.",
       "linkCopied": "Link copied",
       "copyFailed": "Could not copy link"
     }

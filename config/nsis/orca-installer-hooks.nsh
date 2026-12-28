@@ -1,5 +1,6 @@
 ; electron-builder accepts one nsis.include; keep every customInstall/customUnInstall hook here.
 
+!include "${__FILEDIR__}\orca-update-progress-ui.nsh"
 !include "${__FILEDIR__}\orca-process-check.nsh"
 !include "${__FILEDIR__}\orca-user-path-cleanup.nsh"
 !include "${__FILEDIR__}\orca-other-install-check.nsh"
@@ -38,12 +39,14 @@
       ${OrIf} $R2 != "$INSTDIR"
       ${OrIf} $R3 != "$INSTDIR"
         !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "install-location-changed"
+        !insertmacro ORCA_SHOW_INTERACTIVE_ERROR "Orca could not update because the installation folder changed. Reopen Orca and check for updates again." "Orca 安装目录已发生变化，无法继续更新。请重新打开 Orca 后再检查更新。" "Orca 安裝目錄已發生變化，無法繼續更新。請重新開啟 Orca 後再檢查更新。"
         SetErrorLevel 2
         Quit
       ${EndIf}
       !insertmacro ORCA_BEGIN_DEFERRED_UNINSTALL R3
       ${If} $R3 == 0
         !insertmacro ORCA_WRITE_DEFERRED_UPDATE_RESULT "previous-uninstall-failed"
+        !insertmacro ORCA_SHOW_INTERACTIVE_ERROR "Orca could not initialize the Windows updater. Reopen Orca and check for updates again." "无法初始化 Windows 更新程序，本次更新已停止。请重新打开 Orca 后再检查更新。" "無法初始化 Windows 更新程式，本次更新已停止。請重新開啟 Orca 後再檢查更新。"
         SetErrorLevel 2
         Quit
       ${EndIf}
@@ -140,6 +143,7 @@
 !macroend
 
 !macro customInstall
+  !insertmacro ORCA_BANNER_STAGE_FINISH
   !insertmacro ORCA_REGISTER_DOCUMENT_PROGID "${MARKDOWN_PROGID}" "Markdown Document"
   !insertmacro ORCA_REGISTER_DOCUMENT_PROGID "${TABULAR_PROGID}" "Tabular Document"
   !insertmacro ORCA_REGISTER_DOCUMENT_OPEN_WITH ".md" "${MARKDOWN_PROGID}"

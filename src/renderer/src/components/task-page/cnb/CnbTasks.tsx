@@ -22,11 +22,15 @@ import { CnbMissionsPanel } from './CnbMissionsPanel'
 import { CnbTaskDetailRoute } from './detail/CnbTaskDetailRoute'
 import { CnbCreateIssueDialog } from './CnbCreateIssueDialog'
 import {
+  useCnbMissionResourceAttachment,
+  useCnbMissionWorkspaceActions,
   useCnbOpenWorkItem,
   useCnbOpenIntegrations,
   useCnbNewWorkItem,
-  useCnbWorkspaceAttachment
+  useCnbWorkspaceAttachment,
+  useCnbWorkspaceAttachmentIndex
 } from './use-cnb-open-work-item'
+import { cnbMissionResourceToTaskRow } from './cnb-work-item'
 import type { TaskPageComposerActionsModel } from '../use-task-page-composer-actions'
 import type { CnbTaskRow } from '../../../../../shared/cnb/cnb-tasks'
 
@@ -55,7 +59,8 @@ export function CnbTasks({ model }: { model: TaskPageComposerActionsModel }): Re
   const { setTaskResumeState, updateSettings, repoSelection, setRepoSelection } = model
   const handleOpenOrUse = useCnbOpenWorkItem(model, api)
   const handleNewWorkspace = useCnbNewWorkItem(model, api)
-  const isWorkspaceAttached = useCnbWorkspaceAttachment(model)
+  const attachmentIndex = useCnbWorkspaceAttachmentIndex(model)
+  const getAttachedWorkspace = useCnbWorkspaceAttachment(attachmentIndex)
   const openIntegrations = useCnbOpenIntegrations()
   useEffect(() => {
     setTaskResumeState({ cnbMode: mode, cnbPreset: statePreset, cnbQuery: appliedSearch })
@@ -94,6 +99,16 @@ export function CnbTasks({ model }: { model: TaskPageComposerActionsModel }): Re
     () => (repositories.status === 'ready' ? repositories.repositories : []),
     [repositories]
   )
+  const repoIdBySlug = useMemo(
+    () => new Map(repoOptions.map((repo) => [repo.slug.toLowerCase(), repo.id])),
+    [repoOptions]
+  )
+  const getMissionAttachedWorkspace = useCnbMissionResourceAttachment(attachmentIndex, repoIdBySlug)
+  const missionWorkspaceActions = useCnbMissionWorkspaceActions({
+    repoIdBySlug,
+    onStartRowWorkspace: handleOpenOrUse,
+    onUseNewRowWorkspace: handleNewWorkspace
+  })
   // Org list across all selected repos so Missions aggregates, not just the shortest slug's org.
   const selectedOrgs = useMemo(() => {
     const orgs = new Set<string>()
@@ -185,10 +200,12 @@ export function CnbTasks({ model }: { model: TaskPageComposerActionsModel }): Re
       <CnbTaskDetailRoute
         api={api}
         row={selectedRow}
+        attachedWorkspace={getAttachedWorkspace(selectedRow)}
         initialChecks={selectedPullChecks}
         onBack={() => setSelectedRow(null)}
         onChanged={onChanged}
         onStartWorkspace={handleOpenOrUse}
+        onUseNewWorkspace={handleNewWorkspace}
       />
     ) : null
 
@@ -283,7 +300,7 @@ export function CnbTasks({ model }: { model: TaskPageComposerActionsModel }): Re
               pageCount={null}
               hasNextPage={false}
               api={api}
-              isWorkspaceAttached={isWorkspaceAttached}
+              getAttachedWorkspace={getAttachedWorkspace}
               onPageChange={setPage}
               onOpen={openRow}
               onOpenPullChecks={openRowChecks}
@@ -307,31 +324,16 @@ export function CnbTasks({ model }: { model: TaskPageComposerActionsModel }): Re
               onSelectView={missions.selectView}
               onLoadMore={missions.loadMore}
               onRetry={onChanged}
+              getAttachedWorkspace={getMissionAttachedWorkspace}
+              {...missionWorkspaceActions}
               onOpenResource={(resource) => {
-                const repoId = repoOptions.find(
-                  (repo) => repo.slug.toLowerCase() === resource.repoSlug.toLowerCase()
-                )?.id
+                const repoId = repoIdBySlug.get(resource.repoSlug.toLowerCase())
                 if (!repoId) {
                   // A mission row for a repo outside the current selection opens on CNB instead.
                   openAppHttpLink(resource.url)
                   return
                 }
-                setSelectedRow({
-                  repoId,
-                  repoSlug: resource.repoSlug,
-                  number: resource.number,
-                  title: resource.title,
-                  url: resource.url,
-                  state: resource.state,
-                  isDraft: false,
-                  author: resource.author,
-                  assignees: resource.assignees,
-                  labels: resource.labels,
-                  reviewers: [],
-                  checks: null,
-                  mergeable: null,
-                  updatedAt: resource.updatedAt
-                })
+                setSelectedRow(cnbMissionResourceToTaskRow(resource, repoId))
               }}
             />
           ) : (
@@ -375,7 +377,7 @@ export function CnbTasks({ model }: { model: TaskPageComposerActionsModel }): Re
               pageCount={list.state.status === 'ready' ? list.state.page.pageCount : null}
               hasNextPage={list.state.status === 'ready' && list.state.page.hasNextPage}
               api={api}
-              isWorkspaceAttached={isWorkspaceAttached}
+              getAttachedWorkspace={getAttachedWorkspace}
               onPageChange={setPage}
               onOpen={openRow}
               onOpenPullChecks={openRowChecks}

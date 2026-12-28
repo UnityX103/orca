@@ -159,7 +159,9 @@ export abstract class UpdaterInstallExecution extends UpdaterMacInstallPreflight
         installerSessionRelease.freezeWindowListForInstaller()
         // Invoke before destroying PTYs/close guards so synchronous failure leaves the app usable.
         const supervisorOwnsRelaunch = this.updateInstallMode === 'supervised-headless-serve'
-        const silent = trigger !== 'manual' || supervisorOwnsRelaunch
+        const preferSilentWindowsInstall =
+          process.platform === 'win32' && this.getWindowsUpdateInstallMode?.() === 'silent'
+        const silent = trigger !== 'manual' || supervisorOwnsRelaunch || preferSilentWindowsInstall
         runWithLaunchPath(() =>
           this.getAutoUpdater().quitAndInstall(silent, !supervisorOwnsRelaunch)
         )

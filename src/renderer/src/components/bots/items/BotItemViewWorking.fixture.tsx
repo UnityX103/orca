@@ -86,3 +86,110 @@ export const emptyTimeline = defineFixture({
     </div>
   )
 })
+
+const remoteRunningItem = makeTestBotItem(145, {
+  title: 'Realtime face search refresh without stagger',
+  owner: { botId: fixtureCos.id, name: 'Game bot' },
+  status: 'working',
+  createdAt: workingSince,
+  links: [
+    {
+      kind: 'dispatch',
+      ref: 'ctx_remote_1',
+      latest: 'ctx_remote_2',
+      title: 'Realtime face search refresh without stagger',
+      state: 'working',
+      agent: 'antigravity',
+      host: '100.114.255.16',
+      hostEnvironmentId: 'env_win',
+      startedAt: workingSince + 60_000,
+      settledAt: null,
+      report: null,
+      pr: null
+    },
+    {
+      kind: 'url',
+      ref: 'https://example.invalid/pulls/226'
+    }
+  ]
+})
+
+const stuckEndedItem = makeTestBotItem(147, {
+  title: 'Enable eye tracking when minimized to animal avatar',
+  owner: { botId: fixtureCos.id, name: 'Game bot' },
+  status: 'working',
+  createdAt: workingSince,
+  links: [
+    {
+      kind: 'dispatch',
+      ref: 'ctx_remote_ended',
+      latest: null,
+      title: 'Enable eye tracking when minimized to animal avatar',
+      state: 'completed',
+      agent: 'antigravity',
+      host: '100.114.255.16',
+      hostEnvironmentId: 'env_win',
+      startedAt: workingSince + 60_000,
+      settledAt: workingSince + 12 * 60_000,
+      report: { subject: 'PR #225 updated with v2 MP4', body: null },
+      pr: null
+    },
+    {
+      kind: 'url',
+      ref: 'https://example.invalid/pulls/225'
+    }
+  ]
+})
+
+const idleWorkerItem = makeTestBotItem(150, {
+  title: 'Rebase c6-wwise-fix and verify loop trigger',
+  owner: { botId: fixtureCos.id, name: 'Audio bot' },
+  status: 'working',
+  createdAt: workingSince,
+  links: [
+    {
+      kind: 'dispatch',
+      ref: 'ctx_idle_worker',
+      latest: null,
+      title: 'Update Wwise hint prefix and verify soundbank',
+      state: 'working',
+      idle: true,
+      agent: 'codex',
+      host: null,
+      startedAt: workingSince + 60_000,
+      settledAt: null,
+      report: null,
+      pr: null
+    }
+  ]
+})
+
+export const executionStates = defineFixture({
+  width: 1120,
+  render: () => (
+    <div className="grid grid-cols-3 gap-4 bg-background p-4">
+      {[remoteRunningItem, idleWorkerItem, stuckEndedItem].map((entry) => (
+        <div
+          key={entry.uid}
+          className="flex h-[320px] flex-col overflow-hidden rounded-md border border-border bg-sidebar"
+        >
+          <BotItemBody
+            bot={{ ...fixtureCos, name: entry.owner.name ?? 'Bot' }}
+            item={entry}
+            view={{
+              item: entry,
+              events,
+              eventsRead: true,
+              refreshed: true,
+              hasEarlier: false,
+              failed: false,
+              deleted: false,
+              loadEarlier: () => {},
+              retry: () => {}
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  )
+})

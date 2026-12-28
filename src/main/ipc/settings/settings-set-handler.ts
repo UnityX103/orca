@@ -23,6 +23,7 @@ import {
   automaticUpdateSettingsForMode,
   normalizeAutomaticUpdateMode
 } from '../../../shared/updater/automatic-update-mode'
+import { normalizeWindowsUpdateInstallMode } from '../../../shared/updater/windows-update-install-mode'
 import { resolveAiVaultSearchSettings } from '../../../shared/ai-vault/search/ai-vault-search-settings'
 import { normalizeGiteaApiBaseUrlSetting } from '../../../shared/source-control/gitea-settings'
 import { normalizeDefaultWorktreeHostId } from '../../../shared/execution-host/default-worktree-host'
@@ -69,6 +70,11 @@ export async function handleSettingsSet(
     Object.assign(
       sanitizedArgs,
       automaticUpdateSettingsForMode(sanitizedArgs.automaticUpdates ? 'auto' : 'notify')
+    )
+  }
+  if ('windowsUpdateInstallMode' in sanitizedArgs) {
+    sanitizedArgs.windowsUpdateInstallMode = normalizeWindowsUpdateInstallMode(
+      sanitizedArgs.windowsUpdateInstallMode
     )
   }
   if ('computerAwakeMode' in sanitizedArgs) {

@@ -23,6 +23,7 @@ import { sorcaReleasePackageSource } from './sorca-release-package-source'
 import {
   applySOrcaWindowsPackage,
   discardSOrcaWindowsPackage,
+  shouldRunSOrcaWindowsInstallerSilently,
   stageSOrcaWindowsPackage,
   type StagedSOrcaWindowsPackage
 } from './sorca-windows-update-package'
@@ -35,6 +36,7 @@ type PendingPackage = {
   staged: StagedPackage
   installRelease?: PublishedUpdateInstallPolicy
   restartAfterInstall?: boolean
+  interactiveRestart?: boolean
 }
 
 let pending: PendingPackage | undefined
@@ -47,6 +49,7 @@ let preparation:
     }
   | undefined
 let closing = false
+let quitInstall: Promise<void> | undefined
 
 function getTarget(): string | null {
   return process.platform === 'darwin' &&
@@ -212,12 +215,14 @@ export function hasStagedSOrcaPublishedUpdate(
 
 export function setSOrcaPublishedUpdateRestart(
   installRelease: PublishedUpdateInstallPolicy,
-  requested: boolean
+  requested: boolean,
+  options?: { interactive?: boolean }
 ): boolean {
   if (closing || pending?.installRelease !== installRelease) {
     return false
   }
   pending.restartAfterInstall = requested
+  pending.interactiveRestart = requested && options?.interactive === true
   return true
 }
 
@@ -246,47 +251,62 @@ export async function clearSOrcaLocalUpdatePackage(): Promise<SOrcaLocalUpdateSt
   return getSOrcaLocalUpdateStatus()
 }
 
+export function startInteractiveSOrcaWindowsUpdateOnQuit(): Promise<void> | undefined {
+  const ready = !closing && !preparation && pending && 'installer' in pending.staged
+  const silent = shouldRunSOrcaWindowsInstallerSilently({
+    restart: Boolean(pending?.restartAfterInstall),
+    interactive: Boolean(pending?.interactiveRestart)
+  })
+  return ready && !silent ? (quitInstall = applyStagedSOrcaUpdateOnQuit()) : undefined
+}
+
 export async function applyStagedSOrcaUpdateOnQuit(): Promise<void> {
+  if (quitInstall) {
+    return quitInstall
+  }
   closing = true
   if (preparation) {
     preparation.abort.abort()
     await preparation.done
   }
-  if (pending) {
-    const { staged, installRelease, restartAfterInstall = false } = pending
-    pending = undefined
-    if ('installer' in staged) {
-      const installer = await applySOrcaWindowsPackage(
-        staged,
-        app.getPath('exe'),
-        app.getVersion(),
-        restartAfterInstall,
-        () => installRelease?.(restartAfterInstall) === true
-      )
-      if (installer) {
-        // Write the restart marker and bound exit well under NSIS's 22 s deferred-update grace window.
-        armUpdateInstallExitWatchdog()
-      }
-      return
-    }
-    const installed = await installStagedSOrcaPackage(
+  const next = pending
+  if (!next) {
+    return
+  }
+  pending = undefined
+  const { staged, installRelease, restartAfterInstall = false, interactiveRestart = false } = next
+  if ('installer' in staged) {
+    const installer = await applySOrcaWindowsPackage(
       staged,
+      app.getPath('exe'),
       app.getVersion(),
-      installRelease
-        ? async () => {
-            if (!installRelease(restartAfterInstall)) {
-              return false
-            }
-            if ((await getMacUpdateRunningInstances(app.getPath('exe'))).length > 0) {
-              console.info('[sorca-update] Installation deferred because another Orca is running.')
-              return false
-            }
-            return installRelease(restartAfterInstall)
-          }
-        : undefined
+      restartAfterInstall,
+      () => installRelease?.(restartAfterInstall) === true,
+      { interactive: interactiveRestart }
     )
-    if (installed && (!installRelease || restartAfterInstall)) {
-      relaunchApp('local-update', { version: staged.version }, { args: process.argv.slice(1) })
+    if (installer) {
+      // Write the restart marker and bound exit well under NSIS's 22 s deferred-update grace window.
+      armUpdateInstallExitWatchdog()
     }
+    return
+  }
+  const installed = await installStagedSOrcaPackage(
+    staged,
+    app.getVersion(),
+    installRelease
+      ? async () => {
+          if (!installRelease(restartAfterInstall)) {
+            return false
+          }
+          if ((await getMacUpdateRunningInstances(app.getPath('exe'))).length > 0) {
+            console.info('[sorca-update] Installation deferred because another Orca is running.')
+            return false
+          }
+          return installRelease(restartAfterInstall)
+        }
+      : undefined
+  )
+  if (installed && (!installRelease || restartAfterInstall)) {
+    relaunchApp('local-update', { version: staged.version }, { args: process.argv.slice(1) })
   }
 }

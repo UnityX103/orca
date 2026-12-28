@@ -13,7 +13,8 @@ import {
   getAutomaticUpdatesSearchEntry,
   getCheckForUpdatesSearchEntry,
   getRemoteServerUpdatesSearchEntry,
-  getUpdateDelaySearchEntry
+  getUpdateDelaySearchEntry,
+  getWindowsUpdateInstallModeSearchEntry
 } from '../updates/updates-search'
 import { getDefaultWorktreeHostSearchEntry } from './default-worktree-host-search'
 
@@ -202,6 +203,7 @@ export const getGeneralCliSearchEntries = createLocalizedCatalog(() => [
 
 type GeneralUpdateSearchOptions = {
   includeAutomaticUpdates?: boolean
+  includeWindowsUpdateInstallMode?: boolean
   includeUpdateDelay?: boolean
   includeRemoteServerUpdates?: boolean
 }
@@ -210,10 +212,12 @@ export function getGeneralUpdateSearchEntries(
   options: GeneralUpdateSearchOptions = {}
 ): SettingsSearchEntry[] {
   const includeAutomaticUpdates = options.includeAutomaticUpdates ?? !isWebClientLocation()
+  const includeWindowsUpdateInstallMode = options.includeWindowsUpdateInstallMode === true
   const includeUpdateDelay = options.includeUpdateDelay ?? true
   const includeRemoteServerUpdates = options.includeRemoteServerUpdates === true
   return [
     ...(includeAutomaticUpdates ? [getAutomaticUpdatesSearchEntry()] : []),
+    ...(includeWindowsUpdateInstallMode ? [getWindowsUpdateInstallModeSearchEntry()] : []),
     getCheckForUpdatesSearchEntry(),
     ...(includeUpdateDelay ? [getUpdateDelaySearchEntry()] : []),
     ...(includeRemoteServerUpdates ? [getRemoteServerUpdatesSearchEntry()] : [])

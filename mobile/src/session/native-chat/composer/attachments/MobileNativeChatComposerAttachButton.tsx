@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ActivityIndicator, Keyboard, Pressable } from 'react-native'
+import { ActivityIndicator, Keyboard, Platform, Pressable } from 'react-native'
 import {
   AtSign,
   Film,
@@ -16,6 +16,7 @@ import { themedStyleSheet, useThemedStyles } from '../../../../theme/themed-styl
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { BottomDrawer } from '../../../../components/bottom-drawer/BottomDrawer'
+import { ActionSheetModal } from '../../../../components/sheets/ActionSheetModal'
 import { SheetHeader } from '../../../../components/nav-bar/SheetHeader'
 import { LIST_LEADING_INSET, ListGroup, ListRow } from '../../../../components/list/ListGroup'
 import { MobileSwitch } from '../../../../components/controls/MobileSwitch'
@@ -23,6 +24,7 @@ import {
   COMPOSER_CONTROL_HIT_SLOP,
   composerInputStylesSheet as inputStylesSheet
 } from '../../../../components/composer-input/composer-input-styles'
+import { mobileNativeChatAttachActions } from './mobile-native-chat-attach-actions'
 
 /** Plan mode as the + sheet's switch; absent where the chat has none. */
 export type MobileNativeChatPlanSwitch = {
@@ -65,9 +67,18 @@ export function MobileNativeChatComposerAttachButton({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const [attachOpen, setAttachOpen] = useState(false)
-  // A terminal-backed chat has only photos to add, so its + opens the library at once.
+  // A structured chat opens its full add-to-message sheet; a composer with video/file attachments opens the media sheet; photo-only opens the library directly.
   const sheet = structured ? menu : undefined
-  const open = sheet ? () => setAttachOpen(true) : onAttachImage
+  const mediaActions =
+    !sheet && (onAttachVideos || onAttachFiles)
+      ? mobileNativeChatAttachActions({
+          onPhotos: onAttachImage,
+          onVideos: onAttachVideos,
+          onFiles: onAttachFiles,
+          t
+        })
+      : null
+  const open = sheet || mediaActions?.length ? () => setAttachOpen(true) : onAttachImage
   if (!open) {
     return null
   }
@@ -79,7 +90,7 @@ export function MobileNativeChatComposerAttachButton({
     <>
       <Pressable
         accessibilityLabel={
-          sheet
+          sheet || mediaActions?.length
             ? t('chat.composer.addToMessage', 'Add to message')
             : t('chat.composer.attachImage', 'Attach image')
         }
@@ -104,6 +115,12 @@ export function MobileNativeChatComposerAttachButton({
           onFiles={onAttachFiles}
           plan={plan}
           onGoal={onGoal}
+        />
+      ) : mediaActions?.length ? (
+        <ActionSheetModal
+          visible={attachOpen}
+          onClose={() => setAttachOpen(false)}
+          actions={mediaActions}
         />
       ) : null}
     </>
@@ -133,12 +150,19 @@ function AddToMessageSheet({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const [planPending, setPlanPending] = useState<boolean | null>(null)
-  // Pickers wait for the sheet to go: iOS cannot present them over its Modal.
+  // Pickers wait for native Modal teardown on iOS/Android; on web, run synchronously inside the tap so WKWebView keeps user activation for <input type="file">.
   const afterCloseRef = useRef<(() => void) | null>(null)
-  const closeThen = (action: () => void) => () => {
-    afterCloseRef.current = action
-    onClose()
-  }
+  const closeThen =
+    (action: () => void, immediateOnWeb = false) =>
+    () => {
+      if (immediateOnWeb && Platform.OS === 'web') {
+        onClose()
+        action()
+        return
+      }
+      afterCloseRef.current = action
+      onClose()
+    }
   const icon = (Icon: typeof Image) => <Icon size={16} color={colors.textSecondary} />
   const planOn = planPending ?? plan?.on === true
   const setPlan = (on: boolean) => {
@@ -168,7 +192,7 @@ function AddToMessageSheet({
               key="photos"
               title={t('session.nativeChatAttachActions.photos', 'Photos')}
               leading={icon(Image)}
-              onPress={closeThen(onPhotos)}
+              onPress={closeThen(onPhotos, true)}
             />
           ) : null}
           {onVideos ? (
@@ -176,7 +200,7 @@ function AddToMessageSheet({
               key="videos"
               title={t('session.nativeChatAttachActions.videos', 'Videos')}
               leading={icon(Film)}
-              onPress={closeThen(onVideos)}
+              onPress={closeThen(onVideos, true)}
             />
           ) : null}
           {onFiles ? (
@@ -184,7 +208,7 @@ function AddToMessageSheet({
               key="files"
               title={t('session.nativeChatAttachActions.files', 'Files')}
               leading={icon(Paperclip)}
-              onPress={closeThen(onFiles)}
+              onPress={closeThen(onFiles, true)}
             />
           ) : null}
         </ListGroup>

@@ -11,6 +11,7 @@ import { GeneralRemoteServerUpdates } from './GeneralRemoteServerUpdates'
 import { ReleaseChannelSection } from './ReleaseChannelSection'
 import { UpdateDelaySetting } from './UpdateDelaySetting'
 import { AutomaticUpdatesSetting } from './AutomaticUpdatesSetting'
+import { WindowsUpdateInstallModeSetting } from './WindowsUpdateInstallModeSetting'
 import { SOrcaLocalUpdatePackage } from './SOrcaLocalUpdatePackage'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useNow } from '@/lib/window-activity/use-now'
@@ -54,6 +55,7 @@ export function GeneralUpdateSettingsSection({
   const [appVersion, setAppVersion] = useState<string | null>(null)
   const installTarget = useAppStoreKey('retainedUpdateTarget')
   const appIcon = useAppStoreKey('settings', (settings) => settings?.appIcon)
+  const isWindowsDesktop = !isWebClientLocation() && window.api.platform.get().platform === 'win32'
   const installOnQuitByDefault =
     !isWebClientLocation() &&
     defaultsToSOrcaAutoUpdate(appVersion, window.api.platform.get().platform)
@@ -190,6 +192,7 @@ export function GeneralUpdateSettingsSection({
           forceVisible={showAllRows}
         />
       )}
+      {isWindowsDesktop ? <WindowsUpdateInstallModeSetting forceVisible={showAllRows} /> : null}
       {showUpdateDelay ? <UpdateDelaySetting forceVisible={showAllRows} /> : null}
       {channelSwitcherRevealed ? <ReleaseChannelSection /> : null}
       <GeneralRemoteServerUpdates forceVisible={showAllRows} />

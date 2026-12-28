@@ -61,7 +61,12 @@ export function MobileBotGroupPost({
     <View>
       {message.detached ? null : ownerMessage ? (
         <View style={styles.owner}>
-          <MobileNativeChatMessage message={ownerMessage} fontScale={fontScale} withoutMeta />
+          <MobileNativeChatMessage
+            message={ownerMessage}
+            structuredActivityUi
+            fontScale={fontScale}
+            withoutMeta
+          />
           {/* A room is read later, so your own posts keep their time, as the bots' turns do. */}
           <View style={[messageStyles.meta, styles.ownerTime]}>
             <MobileNativeChatMessageTime timestamp={message.createdAt} fontScale={fontScale} />

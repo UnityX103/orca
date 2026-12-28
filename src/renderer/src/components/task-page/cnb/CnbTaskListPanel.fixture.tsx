@@ -1,7 +1,9 @@
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import { ConfirmationDialogProvider } from '../../dismiss/confirmation/confirmation-dialog'
+import { makeWorktree } from '@/store/slices/worktrees/worktree.test-fixture'
 import { CnbTaskListPanel } from './CnbTaskListPanel'
 import type { CnbTaskRow } from '../../../../../shared/cnb/cnb-tasks'
+import type { Worktree } from '../../../../../shared/worktree/types'
 
 // The inline cells use the confirmation dialog (merge) and CNB bridge (members/checks/labels).
 function Panel(props: Parameters<typeof CnbTaskListPanel>[0]): React.JSX.Element {
@@ -13,7 +15,25 @@ function Panel(props: Parameters<typeof CnbTaskListPanel>[0]): React.JSX.Element
 }
 
 const noop = (): void => {}
-const neverAttached = (): boolean => false
+const neverAttached = (): Worktree | null => null
+
+const sampleAttachedIssueWorktree = makeWorktree({
+  id: 'wt-cnb-128',
+  repoId: 'repo-a',
+  path: '/tmp/mida2025-cnb-128',
+  branch: 'fix/cnb-128-damage-settle',
+  displayName: 'fix-damage-settle',
+  linkedIssue: 128
+})
+
+const sampleAttachedPullWorktree = makeWorktree({
+  id: 'wt-cnb-312',
+  repoId: 'repo-a',
+  path: '/tmp/mida2025-cnb-312',
+  branch: 'feat/dash-cancel-buffer',
+  displayName: 'dash-cancel-buffer',
+  linkedPR: 312
+})
 
 const baseProps = {
   showRepo: false,
@@ -27,7 +47,7 @@ const baseProps = {
   page: 1,
   pageCount: null,
   hasNextPage: false,
-  isWorkspaceAttached: neverAttached,
+  getAttachedWorkspace: neverAttached,
   onPageChange: noop,
   onOpen: noop,
   onOpenPullChecks: noop,
@@ -100,6 +120,9 @@ export const populated = defineFixture({
       kind="issues"
       rows={rows}
       showRepo
+      getAttachedWorkspace={(row) =>
+        row.repoId === 'repo-a' && row.number === 128 ? sampleAttachedIssueWorktree : null
+      }
       empty={{ title: 'No issues', description: '' }}
       pageCount={3}
       hasNextPage
@@ -257,6 +280,7 @@ export const pullsInline = defineFixture({
       kind="pull-requests"
       rows={pullRows}
       showRepo={false}
+      getAttachedWorkspace={(row) => (row.number === 312 ? sampleAttachedPullWorktree : null)}
       api={mockCnbApi()}
     />
   ),

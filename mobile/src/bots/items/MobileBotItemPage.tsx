@@ -152,7 +152,8 @@ export function MobileBotItemPage({
   // Its words and photos, as the comment box keeps them: a draft's start takes the line named then.
   const noWords = useBotItemCommentDraftEmpty(botItemCommentDraftKey(hostId, uid))
   const photos = useMobileNativeChatDraftInputs(uid, 'images')
-  const boxEmpty = noWords && photos.length === 0
+  const draftFiles = useMobileNativeChatDraftInputs(uid, 'files')
+  const boxEmpty = noWords && photos.length === 0 && draftFiles.length === 0
   const { sent, quick, fromBox, waitingLine, replyMark } = useBotItemQuestionSteps(
     itemKey,
     view.item,

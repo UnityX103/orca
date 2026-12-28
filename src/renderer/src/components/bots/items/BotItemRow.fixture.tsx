@@ -65,6 +65,104 @@ function Row({ item, at = now }: { item: BotItem; at?: number }): React.JSX.Elem
   )
 }
 
+export const executionSessionRows = defineFixture({
+  width: 360,
+  render: () => (
+    <div role="list" className="@container bg-sidebar p-1">
+      <Row
+        item={makeTestBotItem(150, {
+          title: 'Rebase c6-wwise-fix and verify loop trigger',
+          lastActivityAt: now - 4 * min,
+          links: [
+            {
+              kind: 'dispatch',
+              ref: 'ctx_150',
+              latest: null,
+              title: 'Update Wwise hint prefix and verify soundbank',
+              state: 'working',
+              host: null,
+              startedAt: now - 10 * min,
+              settledAt: null,
+              report: null,
+              pr: null
+            }
+          ]
+        })}
+      />
+      <Row
+        item={makeTestBotItem(145, {
+          title: 'Realtime face search refresh without stagger',
+          lastActivityAt: now - 18 * min,
+          links: [
+            {
+              kind: 'dispatch',
+              ref: 'ctx_145',
+              latest: null,
+              title: 'Realtime face search refresh without stagger',
+              state: 'working',
+              host: '100.114.255.16',
+              hostEnvironmentId: 'env_win',
+              startedAt: now - 25 * min,
+              settledAt: null,
+              report: null,
+              pr: null
+            }
+          ]
+        })}
+      />
+      <Row
+        item={makeTestBotItem(146, {
+          title: 'Verify soundbank sync output',
+          lastActivityAt: now - 22 * min,
+          links: [
+            {
+              kind: 'dispatch',
+              ref: 'ctx_146',
+              latest: null,
+              title: 'Sync soundbank and inspect events',
+              state: 'working',
+              idle: true,
+              host: null,
+              startedAt: now - 30 * min,
+              settledAt: null,
+              report: null,
+              pr: null
+            }
+          ]
+        })}
+      />
+      <Row
+        item={makeTestBotItem(147, {
+          title: 'Enable eye tracking when minimized to animal avatar',
+          lastActivityAt: now - 40 * min,
+          links: [
+            {
+              kind: 'dispatch',
+              ref: 'ctx_147',
+              latest: null,
+              title: 'Enable eye tracking when minimized to animal avatar',
+              state: 'completed',
+              host: '100.114.255.16',
+              hostEnvironmentId: 'env_win',
+              startedAt: now - 60 * min,
+              settledAt: now - 45 * min,
+              report: null,
+              pr: null
+            }
+          ]
+        })}
+      />
+      <Row
+        item={makeTestBotItem(148, {
+          title: 'Draft follow-up plan for review',
+          lastActivityAt: now - 50 * min,
+          links: []
+        })}
+      />
+    </div>
+  )
+})
+
 // Status glyphs at one weight: In progress with a running and a finished worker (both still), then the
 // other statuses.
 export const statusGlyphs = defineFixture({

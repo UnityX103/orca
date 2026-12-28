@@ -52,13 +52,13 @@ export const MOBILE_PICKED_FILE_MAX_BYTES = AGENT_SESSION_ATTACHMENT_MAX_BYTES
 
 export class MobileFileTooLargeError extends Error {
   readonly fileName: string | null
+  readonly maxBytes: number
 
-  constructor(fileName: string | null) {
-    super(
-      `${fileName ?? 'That file'} is over ${Math.floor(MOBILE_PICKED_FILE_MAX_BYTES / (1024 * 1024))} MB`
-    )
+  constructor(fileName: string | null, maxBytes: number = MOBILE_PICKED_FILE_MAX_BYTES) {
+    super(`${fileName ?? 'That file'} is over ${Math.floor(maxBytes / (1024 * 1024))} MB`)
     this.name = 'MobileFileTooLargeError'
     this.fileName = fileName
+    this.maxBytes = maxBytes
   }
 }
 

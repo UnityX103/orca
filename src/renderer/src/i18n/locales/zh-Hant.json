@@ -2535,6 +2535,17 @@
       "teamDisabled": "已被你的團隊停用",
       "teamRequired": "你的團隊要求啟用"
     },
+    "windowsUpdateInstallMode": {
+      "title": "更新安裝方式",
+      "description": "選擇 Windows 重啟更新時顯示安裝進度視窗（非靜默），或在背景靜默安裝",
+      "saveFailed": "無法儲存更新安裝方式設定",
+      "modeInteractive": "非靜默",
+      "modeSilent": "靜默",
+      "modeInteractiveDescription": "重啟更新時顯示安裝視窗和各階段進度，異常時彈窗提示",
+      "modeSilentDescription": "重啟更新時在背景靜默安裝，完成後自動重新開啟 Orca",
+      "keywordProgress": "進度",
+      "keywordInstaller": "安裝程式"
+    },
     "cloudConsole": {
       "manageInBrowser": "在瀏覽器中管理",
       "openFailed": "無法開啟瀏覽器。請再試一次。",
@@ -32461,6 +32472,16 @@
         "label": "搜尋項目",
         "placeholder": "搜尋項目…",
         "noMatches": "沒有與「{{query}}」符合的項目。"
+      },
+      "execution": {
+        "running": "執行中",
+        "idle": "閒置",
+        "unreachable": "狀態未知",
+        "ended": "工作階段已結束",
+        "stopped": "工作階段已停止",
+        "none": "無執行中工作階段",
+        "openSession": "跳轉至工作階段：{{title}}",
+        "moreLive": "+{{count}}"
       }
     },
     "search": {

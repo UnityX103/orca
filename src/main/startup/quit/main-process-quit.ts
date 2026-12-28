@@ -27,7 +27,10 @@ import {
   isNativeUpdateInstallUnderWay,
   isQuittingForUpdate
 } from '../../updater/updater-service-slot'
-import { applyStagedSOrcaUpdateOnQuit } from '../../updater/local-package/sorca-local-update'
+import {
+  applyStagedSOrcaUpdateOnQuit,
+  startInteractiveSOrcaWindowsUpdateOnQuit
+} from '../../updater/local-package/sorca-local-update'
 import { isSystemSessionEnding } from '../../crash-reporting/process-exits/expected-teardown-state'
 import { recordUpdaterLifecycle } from '../../updater/updater-lifecycle-diagnostics'
 import { stopTccPromptNotice } from '../../macos-permissions/macos-tcc-prompt-notice'
@@ -173,6 +176,12 @@ function installWillQuitHandler(): void {
         .then(({ shutdownGitCatFileBatchPool }) => shutdownGitCatFileBatchPool())
         .catch(() => {})
     }
+    // Spawn the visible Windows installer as soon as quit commits so the progress dialog bridges teardown.
+    const interactiveWindowsUpdate = updateQuitInProgress
+      ? startInteractiveSOrcaWindowsUpdateOnQuit()?.catch((error: unknown) => {
+          console.error('[sorca-update] Could not install the staged package', error)
+        })
+      : undefined
     void (async () => {
       try {
         const hub = closeBrowserHubLoader()
@@ -300,12 +309,14 @@ function installWillQuitHandler(): void {
             convert: !state.isServeMode && !updateQuitInProgress
           })
         }
-        await applyStagedSOrcaUpdateOnQuit().catch((error: unknown) => {
-          console.error('[sorca-update] Could not install the staged package', error)
-        })
+        await (interactiveWindowsUpdate ??
+          applyStagedSOrcaUpdateOnQuit().catch((error: unknown) => {
+            console.error('[sorca-update] Could not install the staged package', error)
+          }))
       } catch (error) {
         console.error('[quit] Desktop core shutdown failed:', error)
       } finally {
+        await interactiveWindowsUpdate
         daemonDisconnectDone = true
         app.quit()
       }

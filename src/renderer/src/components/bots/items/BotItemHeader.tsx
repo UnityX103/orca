@@ -1,6 +1,7 @@
-// The open item's top: number and title, when it was made, its status (and snooze) and its links. It
-// stays at the top of the item's scroll the whole time (CSS sticky, nothing read on scroll), so the
-// links are in view while the owner reads the activity or answers a question below.
+// The open item's top: executing session status and jump at the very top, then number and title,
+// when it was made, its status (and snooze) and its remaining links. It stays at the top of the
+// item's scroll the whole time (CSS sticky, nothing read on scroll).
+import { useMemo } from 'react'
 import { AlarmClock, Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,9 +22,15 @@ import {
   type BotItem,
   type BotItemStatus
 } from '../../../../../shared/bots/bot-items'
+import {
+  botItemExecution,
+  botItemPromotedExecutionKeys
+} from '../../../../../shared/bots/bot-item-execution'
+import { BotItemExecutionBar } from './BotItemExecutionBar'
 import { BotItemLinkChips } from './BotItemLinkChips'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
 import { BotItemSnoozeMenuItems, type BotItemSnoozing } from './BotItemSnooze'
+import { botItemChatTarget, type BotItemChatTarget } from './bot-item-chat-target'
 import { formatBotItemSnoozeTime } from './bot-item-snooze-time'
 import { botItemPickName, botItemStatusName } from './bot-item-status-name'
 import { botHostTakes } from '../bot-host-capability'
@@ -35,6 +42,7 @@ import { BOT_ITEM_GUTTER } from './bot-item-gutter'
 export function BotItemHeader({
   bot,
   item,
+  chat,
   chatTitle,
   deleted,
   onStatus,
@@ -43,6 +51,7 @@ export function BotItemHeader({
 }: {
   bot: Bot
   item: BotItem
+  chat?: BotItemChatTarget
   chatTitle: string
   /** Gone from the host: its status can no longer change. */
   deleted: boolean
@@ -54,14 +63,23 @@ export function BotItemHeader({
   const t = useTranslate()
   const now = useNow(60_000)
   const snoozed = isBotItemSnoozed(item, now)
+  const chatTarget = chat ?? botItemChatTarget(bot, item)
+  const execution = useMemo(() => botItemExecution(item), [item])
+  const promotedKeys = useMemo(() => botItemPromotedExecutionKeys(execution), [execution])
   return (
     <div
       ref={headerRef}
       className={cn(
-        'sticky top-0 z-10 flex shrink-0 flex-col gap-3 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] pt-1 pb-2',
+        'sticky top-0 z-10 flex shrink-0 flex-col gap-2.5 border-b border-border/60 bg-[var(--bot-item-surface,var(--sidebar))] pt-1 pb-2',
         BOT_ITEM_GUTTER
       )}
     >
+      <BotItemExecutionBar
+        bot={bot}
+        execution={execution}
+        chat={chatTarget}
+        chatTitle={chatTitle}
+      />
       <div>
         <h2
           title={item.title}
@@ -105,7 +123,12 @@ export function BotItemHeader({
           </div>
         ) : null}
       </div>
-      <BotItemLinkChips bot={bot} links={item.links} chat={chatTitle} />
+      <BotItemLinkChips
+        bot={bot}
+        links={item.links}
+        chat={chatTitle}
+        excludeRowKeys={promotedKeys}
+      />
     </div>
   )
 }

@@ -6,6 +6,7 @@ import type { SettingsSearchEntry } from '../search/settings-search'
 import { translateSearchKeyword } from '../search/settings-search-keywords'
 import { getAutomaticUpdatesSettingCopy } from './automatic-updates-copy'
 import { getUpdateDelayDescription, getUpdateDelayTitle } from './update-delay-copy'
+import { getWindowsUpdateInstallModeSettingCopy } from './windows-update-install-mode-copy'
 
 export function isUpdateDelaySettingVisible(
   settings: Parameters<typeof resolveAutomaticUpdateMode>[0],
@@ -61,6 +62,23 @@ export const getAutomaticUpdatesSearchEntry = createLocalizedCatalog((): Setting
     ...translateSearchKeyword('settings.automaticUpdates.modeAuto', 'Install')
   ]
 }))
+
+export const getWindowsUpdateInstallModeSearchEntry = createLocalizedCatalog(
+  (): SettingsSearchEntry => ({
+    ...getWindowsUpdateInstallModeSettingCopy(),
+    keywords: [
+      ...translateSearchKeyword('auto.components.settings.general.search.f89a94773c', 'update'),
+      ...translateSearchKeyword('settings.automaticUpdates.modeAuto', 'Install'),
+      ...translateSearchKeyword(
+        'settings.windowsUpdateInstallMode.modeInteractive',
+        'Show progress'
+      ),
+      ...translateSearchKeyword('settings.windowsUpdateInstallMode.modeSilent', 'Silent'),
+      ...translateSearchKeyword('settings.windowsUpdateInstallMode.keywordProgress', 'progress'),
+      ...translateSearchKeyword('settings.windowsUpdateInstallMode.keywordInstaller', 'installer')
+    ]
+  })
+)
 
 export const getUpdateDelaySearchEntry = createLocalizedCatalog((): SettingsSearchEntry => ({
   title: getUpdateDelayTitle(),

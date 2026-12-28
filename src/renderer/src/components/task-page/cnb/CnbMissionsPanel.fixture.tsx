@@ -1,5 +1,15 @@
 import { defineFixture } from '../../../component-fixtures/component-fixture'
+import { makeWorktree } from '@/store/slices/worktrees/worktree.test-fixture'
 import { CnbMissionsPanel } from './CnbMissionsPanel'
+
+const attachedMissionWorktree = makeWorktree({
+  id: 'wt-mission-129',
+  repoId: 'repo-a',
+  path: '/tmp/mida2025-l10n-129',
+  branch: 'fix/l10n-c0-c8',
+  displayName: 'l10n-c0-c8',
+  linkedIssue: 129
+})
 
 export const missionsEmpty = defineFixture({
   width: 1040,
@@ -142,6 +152,12 @@ export const missionsReady = defineFixture({
       onLoadMore={() => {}}
       onRetry={() => {}}
       onOpenResource={() => {}}
+      getAttachedWorkspace={(resource) =>
+        resource.number === 129 ? attachedMissionWorktree : null
+      }
+      canStartWorkspace={() => true}
+      onStartWorkspace={() => {}}
+      onUseNewWorkspace={() => {}}
     />
   )
 })

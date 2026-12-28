@@ -1,10 +1,20 @@
 import { defineFixture } from '../../../../component-fixtures/component-fixture'
+import { makeWorktree } from '@/store/slices/worktrees/worktree.test-fixture'
 import { CnbIssueDetailPanel } from './CnbIssueDetailPanel'
 import { CnbPullDetailPanel } from './CnbPullDetailPanel'
 import type { PreloadApi } from '../../../../../../preload/api-types'
 import type { CnbTaskRow } from '../../../../../../shared/cnb/cnb-tasks'
 
 type CnbApi = NonNullable<PreloadApi['cnb']>
+
+const attachedIssueWorktree = makeWorktree({
+  id: 'wt-cnb-128',
+  repoId: 'repo-a',
+  path: '/tmp/mida2025-cnb-128',
+  branch: 'fix/cnb-128-damage-settle',
+  displayName: 'fix-damage-settle',
+  linkedIssue: 128
+})
 
 const issueRow: CnbTaskRow = {
   repoId: 'repo-a',
@@ -118,6 +128,21 @@ export const issueDetail = defineFixture({
       onBack={() => {}}
       onChanged={() => {}}
       onStartWorkspace={() => {}}
+    />
+  )
+})
+
+export const issueDetailAttached = defineFixture({
+  width: 900,
+  render: () => (
+    <CnbIssueDetailPanel
+      api={api}
+      row={issueRow}
+      attachedWorkspace={attachedIssueWorktree}
+      onBack={() => {}}
+      onChanged={() => {}}
+      onStartWorkspace={() => {}}
+      onUseNewWorkspace={() => {}}
     />
   )
 })

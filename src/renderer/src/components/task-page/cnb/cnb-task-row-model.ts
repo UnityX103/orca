@@ -3,9 +3,9 @@ import type { Translate } from '@/i18n/use-translate'
 
 /** Shared grid so the header and rows keep every column aligned. */
 export const CNB_TASK_GRID_ISSUES =
-  'min-w-[640px] grid-cols-[64px_minmax(200px,1fr)_130px_108px_92px_40px]'
+  'min-w-[720px] grid-cols-[64px_minmax(200px,1fr)_130px_108px_92px_122px]'
 export const CNB_TASK_GRID_PULLS =
-  'min-w-[1010px] grid-cols-[64px_minmax(220px,1fr)_150px_104px_104px_88px_92px_40px]'
+  'min-w-[1090px] grid-cols-[64px_minmax(220px,1fr)_150px_104px_104px_88px_92px_122px]'
 
 export function cnbTaskGrid(kind: 'issues' | 'pull-requests'): string {
   return kind === 'issues' ? CNB_TASK_GRID_ISSUES : CNB_TASK_GRID_PULLS

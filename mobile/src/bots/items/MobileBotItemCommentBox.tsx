@@ -62,7 +62,7 @@ import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { BotItemCommentMicContext } from './bot-item-comment-mic'
 import { MobileBotItemReplyQuote } from './MobileBotItemReplyQuote'
-import { useBotDraftImages } from '../use-bot-draft-images'
+import { useBotItemCommentDraftAttachments } from './use-bot-item-comment-draft-attachments'
 import {
   botItemCommentDraftKey,
   botItemCommentDrafts as drafts,
@@ -76,7 +76,6 @@ import { hiddenCharacterRemovalNotice } from '../../../../src/shared/text/prompt
 // Skills picked into each item's draft, by the file the comment's mail names.
 const pickedSkills = new Map<string, readonly BotItemCommentSkill[]>()
 const NO_SKILLS: readonly BotItemCommentSkill[] = []
-const NO_FILES: readonly never[] = []
 
 /** The agent's question the item waits on, and who asked it. */
 export type BotItemWaitingQuestion = BotItemWaitingLine & { asker: string }
@@ -216,10 +215,11 @@ export function MobileBotItemCommentBox({
     insertDictation,
     placeCaret: menu.placeCaret
   })
-  const photos = useBotDraftImages({
+  const attachments = useBotItemCommentDraftAttachments({
     client,
-    draftKey: item.uid,
-    sessionId: attachTo,
+    uid: item.uid,
+    attachTo,
+    online,
     editText: (change) => (shownDrafts.get(key) ?? setText)(change(drafts.get(key) ?? '')),
     showToast
   })
@@ -227,44 +227,39 @@ export function MobileBotItemCommentBox({
   const micLive = micActive || Boolean(mic?.micStarting || mic?.micProcessing)
   const dictationFailed = useMobileNativeChatDictationFailed()
   const dictationPreview = shownDictationPreview(dictation.preview)
-  // Send waits for every photo's upload, as on the desktop. A second comment queues behind one
+  // Send waits for every photo and file upload, as on the desktop. A second comment queues behind one
   // still in flight: the store posts them in order.
   const canSend =
-    online && (text.trim().length > 0 || photos.images.length > 0) && !photos.uploading && !micLive
+    online && (text.trim().length > 0 || attachments.hasAny) && !attachments.uploading && !micLive
   const send = () => {
-    if (canSend) {
-      let skills: BotItemCommentSkill[]
-      try {
-        skills = sentBotItemCommentSkills(text, pickedSkills.get(key) ?? NO_SKILLS, bot.agent)
-      } catch (error) {
-        if (!(error instanceof SkillRefLimitError)) {
-          throw error
-        }
-        // The phone chat's words for the same refusal.
-        setError(
-          t(
-            'bots.items.skillLimit',
-            'Message not sent. Keep at most {{limit}} selected skill files and try again.',
-            { limit: MAX_SKILL_REFS }
-          )
-        )
-        return
-      }
-      const limit = onSend(
-        text.trim(),
-        photos.images.map((image) => image.path),
-        quote?.id ?? null,
-        skills
-      )
-      // Refused, the comment stays in the box, saying why.
-      if (limit) {
-        return setError(botItemHeldAnswersLimitNotice(t, limit))
-      }
-      triggerSelection()
-      pickedSkills.delete(key)
-      setText('')
-      photos.clearSent(photos.images.map((image) => image.id))
+    if (!canSend) {
+      return
     }
+    let skills: BotItemCommentSkill[]
+    try {
+      skills = sentBotItemCommentSkills(text, pickedSkills.get(key) ?? NO_SKILLS, bot.agent)
+    } catch (error) {
+      if (!(error instanceof SkillRefLimitError)) {
+        throw error
+      }
+      setError(
+        t(
+          'bots.items.skillLimit',
+          'Message not sent. Keep at most {{limit}} selected skill files and try again.',
+          { limit: MAX_SKILL_REFS }
+        )
+      )
+      return
+    }
+    const prepared = attachments.prepareSend(text.trim())
+    const limit = onSend(prepared.wireText, prepared.imagePaths, quote?.id ?? null, skills)
+    if (limit) {
+      return setError(botItemHeldAnswersLimitNotice(t, limit))
+    }
+    triggerSelection()
+    pickedSkills.delete(key)
+    setText('')
+    prepared.clear()
   }
   const notice = !online
     ? t(
@@ -274,13 +269,7 @@ export function MobileBotItemCommentBox({
       )
     : hidden.removal && hiddenCharacterRemovalNotice(hidden.removal, t)
   const hasChrome = Boolean(
-    photos.images.length ||
-    micLive ||
-    dictationFailed ||
-    menu.rows.length ||
-    quote ||
-    error ||
-    notice
+    attachments.hasAny || micLive || dictationFailed || menu.rows.length || quote || error || notice
   )
   const collapsed = !focused && menu.display.text === '' && !hasChrome
   const collapse = useMobileNativeChatComposerCollapse(collapsed)
@@ -303,10 +292,11 @@ export function MobileBotItemCommentBox({
           onLayout={collapse.onContentLayout}
         >
           <MobileNativeChatComposerAttachments
-            images={photos.images}
-            files={NO_FILES}
+            images={attachments.images}
+            files={attachments.files}
             imageSource={imageSource}
-            onRemoveImage={photos.remove}
+            onRemoveImage={attachments.removeImage}
+            onRemoveFile={attachments.removeFile}
             numbered
           />
           {quote ? (
@@ -337,7 +327,7 @@ export function MobileBotItemCommentBox({
               value={menu.display.text}
               skillToken={menu.skillToken}
               mentionBots={mentionBots}
-              imageCount={photos.images.length}
+              imageCount={attachments.images.length}
               draftScopeKey={scope}
               dictationPreview={dictationPreview}
               onChangeText={menu.onFieldChange}
@@ -371,10 +361,11 @@ export function MobileBotItemCommentBox({
             >
               {attachTo ? (
                 <MobileNativeChatComposerAttachButton
-                  onAttachImage={() => void photos.attach()}
-                  onAttachFiles={undefined}
+                  onAttachImage={attachments.attachPhotos}
+                  onAttachVideos={attachments.attachVideos}
+                  onAttachFiles={attachments.attachFiles}
                   structured={false}
-                  isAttaching={false}
+                  isAttaching={attachments.uploading}
                   disabled={!online}
                 />
               ) : null}

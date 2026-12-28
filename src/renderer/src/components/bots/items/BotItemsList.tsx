@@ -13,6 +13,7 @@ import {
   type BotItemStatus
 } from '../../../../../shared/bots/bot-items'
 import type { BotItemSearchMatch } from '../../../../../shared/bots/bot-items-search'
+import { botItemRowExecutionKey } from '../../../../../shared/bots/bot-item-execution'
 import {
   BOT_ITEM_GROUP_IDS,
   BOT_ITEM_GROUP_ROWS,
@@ -300,6 +301,16 @@ function BotItemGroup({
   if (useNeedsYouSection && needsYouExpanded && !backItem && (!open || count === 0)) {
     setNeedsYouExpanded(false)
   }
+  const stale = id === 'stale'
+  const snoozed = id === 'snoozed'
+  const placedRow = useMemo(() => {
+    const ownerPlaced = owner.placed ?? null
+    const hasSession = (item: BotItem) =>
+      !stale && !snoozed && botItemRowExecutionKey(item) !== null
+    return !ownerPlaced && (id === 'closed' || !shownItems.some(hasSession))
+      ? null
+      : (item: BotItem) => Boolean(ownerPlaced?.(item) || hasSession(item))
+  }, [owner.placed, stale, snoozed, id, shownItems])
   // A group's Needs you also says what its bots need elsewhere, which its count leaves out.
   if (count === 0) {
     return null
@@ -309,8 +320,8 @@ function BotItemGroup({
       key={item.uid}
       bot={owner.botOf(item)}
       item={item}
-      stale={id === 'stale'}
-      snoozed={id === 'snoozed'}
+      stale={stale}
+      snoozed={snoozed}
       snoozing={snoozing}
       unseen={isBotItemUnseen(item, owner.seenOf(item))}
       selected={selected.has(item.uid)}
@@ -402,7 +413,7 @@ function BotItemGroup({
         <>
           <BotItemRowsWindow
             items={shownItems}
-            placed={owner.placed ?? null}
+            placed={placedRow}
             viewport={viewport}
             label={botItemGroupName(id, t)}
             renderRow={row}

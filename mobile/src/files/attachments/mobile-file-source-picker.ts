@@ -2,7 +2,6 @@ import * as DocumentPicker from 'expo-document-picker'
 import { File as FsFile } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import {
-  ImageLibraryPermissionError,
   MOBILE_PICKED_FILE_MAX_BYTES,
   MobileFileTooLargeError,
   type MobileFileSource,
@@ -155,12 +154,6 @@ export async function pickStagedMobileFiles(
 ): Promise<readonly StagedMobileFile[]> {
   const createFile = deps?.createStagedFile ?? defaultStagedFileFactory
   if (source === 'videos') {
-    const requestPermission =
-      deps?.requestLibraryPermission ?? ImagePicker.requestMediaLibraryPermissionsAsync
-    const permission = await requestPermission()
-    if (!permission.granted) {
-      throw new ImageLibraryPermissionError()
-    }
     const launchVideos = deps?.launchVideos ?? ImagePicker.launchImageLibraryAsync
     const result = await launchVideos({
       mediaTypes: ['videos'],

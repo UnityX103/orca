@@ -166,6 +166,7 @@ export function buildCapabilitySettingsSections(
 
 export function buildSetupSettingsSections(
   {
+    isWindows,
     isLocalWindowsHost,
     isWebClient,
     defaultWorktreeHostAvailable = false,
@@ -227,6 +228,7 @@ export function buildSetupSettingsSections(
         includeProjectRuntime: isLocalWindowsHost,
         includeDefaultWorktreeHost: defaultWorktreeHostAvailable,
         includeAutomaticUpdates: showDesktopOnlySettings,
+        includeWindowsUpdateInstallMode: showDesktopOnlySettings && isWindows,
         includeUpdateDelay: showUpdateDelay,
         includeRemoteServerUpdates: showRemoteServerUpdates
       }),

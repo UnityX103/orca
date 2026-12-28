@@ -1,6 +1,7 @@
 // What orchestration's own records say about workers started for items: the item a Dispatch was
 // started for (`worker-start --item`), the chat that started it, and a Dispatch's lineage.
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
+import { getRemoteDispatch } from '../runtime/orchestration/db/remote-owned/remote-dispatch-records'
 import type { Bot } from '../../shared/bot-types'
 import { botOfHomeWorkspace } from '../../shared/bots/bot-homes'
 import type { BotItemLinkInput } from './bot-items-input'
@@ -25,7 +26,10 @@ export function lineageAncestors(db: OrchestrationDb, dispatchId: string): strin
   let id: string | null = dispatchId
   while (id && !seen.includes(id) && seen.length < 100) {
     seen.push(id)
-    id = db.getDispatchContextById(id)?.follow_up_of_dispatch_id ?? null
+    id =
+      db.getDispatchContextById(id)?.follow_up_of_dispatch_id ??
+      (Reflect.get(db, 'db') ? getRemoteDispatch(db, id)?.follow_up_of_dispatch_id : null) ??
+      null
   }
   return seen
 }

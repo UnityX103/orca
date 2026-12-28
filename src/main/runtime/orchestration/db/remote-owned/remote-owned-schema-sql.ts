@@ -94,11 +94,17 @@ CREATE TABLE IF NOT EXISTS remote_dispatches (
   -- by adoption alone is 0, so only the start's answer lets its outcome report where it was asked.
   asker_proven       INTEGER NOT NULL DEFAULT 0,
   -- The server's workspace the start created, when its answer named one.
-  worktree_id        TEXT
+  worktree_id        TEXT,
+  -- The server's Dispatch this follow-up continues, when the server named it.
+  follow_up_of_dispatch_id TEXT,
+  -- The server's Task title for follow-ups whose Task lives only on the server.
+  task_title         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_remote_dispatches_run ON remote_dispatches(run_id);
 CREATE INDEX IF NOT EXISTS idx_remote_dispatches_task ON remote_dispatches(task_id);
 CREATE INDEX IF NOT EXISTS idx_remote_dispatches_conversation ON remote_dispatches(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_remote_dispatches_follow_up
+  ON remote_dispatches(follow_up_of_dispatch_id) WHERE follow_up_of_dispatch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_remote_dispatches_stop_owed
   ON remote_dispatches(environment_id) WHERE stop_owed = 1;
 

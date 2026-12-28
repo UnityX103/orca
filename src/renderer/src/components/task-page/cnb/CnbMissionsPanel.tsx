@@ -1,8 +1,6 @@
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
-import { ExternalLink, LoaderCircle } from 'lucide-react'
-import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
-import { formatUiRelativeTimeFromDate } from '@/i18n/relative-time-format'
+import { LoaderCircle } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import type {
   CnbMission,
@@ -10,7 +8,9 @@ import type {
   CnbMissionResource,
   CnbMissionView
 } from '../../../../../shared/cnb/cnb-tasks'
+import type { Worktree } from '../../../../../shared/worktree/types'
 import type { CnbMissionState } from './use-cnb-task-list'
+import { CnbMissionResourceRow } from './rows/CnbMissionResourceRow'
 
 const VIEW_TYPE_LABEL: Record<CnbMissionView['type'], string> = {
   table: 'Table',
@@ -29,7 +29,11 @@ export function CnbMissionsPanel({
   onSelectView,
   onLoadMore,
   onRetry,
-  onOpenResource
+  onOpenResource,
+  getAttachedWorkspace,
+  canStartWorkspace,
+  onStartWorkspace,
+  onUseNewWorkspace
 }: {
   state: CnbMissionState
   missions: CnbMission[]
@@ -42,6 +46,10 @@ export function CnbMissionsPanel({
   onLoadMore: () => void
   onRetry: () => void
   onOpenResource: (resource: CnbMissionResource) => void
+  getAttachedWorkspace?: (resource: CnbMissionResource) => Worktree | null
+  canStartWorkspace?: (resource: CnbMissionResource) => boolean
+  onStartWorkspace?: (resource: CnbMissionResource) => void
+  onUseNewWorkspace?: (resource: CnbMissionResource) => void
 }): React.JSX.Element {
   const t = useTranslate()
 
@@ -200,58 +208,15 @@ export function CnbMissionsPanel({
       {resources.length > 0 ? (
         <ul className="scrollbar-sleek min-h-0 flex-initial divide-y divide-border/40 overflow-y-auto">
           {resources.map((resource) => (
-            <li key={`${resource.repoSlug}:${resource.kind}:${resource.number}`}>
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => onOpenResource(resource)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
-                    onOpenResource(resource)
-                  }
-                }}
-                className="flex min-h-11 cursor-pointer items-center gap-3 px-3 text-sm hover:bg-accent"
-              >
-                <span className="w-14 shrink-0 font-mono text-[11px] text-muted-foreground">
-                  {resource.kind === 'issue' ? '#' : '!'}
-                  {resource.number}
-                </span>
-                <span className="min-w-0 flex-1 truncate" title={resource.title}>
-                  {resource.title}
-                </span>
-                {resource.priority ? (
-                  <span className="shrink-0 rounded border border-border/50 px-1 text-[10px] text-muted-foreground">
-                    {resource.priority}
-                  </span>
-                ) : null}
-                {resource.labels.slice(0, 2).map((label) => (
-                  <span
-                    key={label.name}
-                    className="shrink-0 rounded-full border border-border/40 bg-muted/30 px-1.5 text-[10px] text-muted-foreground"
-                  >
-                    {label.name}
-                  </span>
-                ))}
-                <span className="shrink-0 rounded-full border border-border/50 bg-muted/40 px-1.5 text-[10px] text-muted-foreground">
-                  {resource.repoSlug}
-                </span>
-                <span className="shrink-0 text-[11px] text-muted-foreground">
-                  {resource.updatedAt ? formatUiRelativeTimeFromDate(resource.updatedAt) : ''}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={t('cnb.tasks.openInBrowser', 'Open in browser')}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    openAppHttpLink(resource.url, { event })
-                  }}
-                >
-                  <ExternalLink className="size-3.5" />
-                </Button>
-              </div>
-            </li>
+            <CnbMissionResourceRow
+              key={`${resource.repoSlug}:${resource.kind}:${resource.number}`}
+              resource={resource}
+              attachedWorkspace={getAttachedWorkspace?.(resource) ?? null}
+              canStartWorkspace={canStartWorkspace?.(resource) ?? false}
+              onOpenResource={onOpenResource}
+              onStartWorkspace={onStartWorkspace}
+              onUseNewWorkspace={onUseNewWorkspace}
+            />
           ))}
         </ul>
       ) : null}

@@ -64,7 +64,7 @@ export const REMOTE_DISPATCH_LINK_COLUMNS = `rd.dispatch_id AS id,
   0 AS reassigned, NULL AS assignee_orca_session_id, NULL AS assignee_pane_key, rd.worktree_id,
   CASE WHEN ${REMOTE_LIVE} THEN rd.created_at ELSE rd.updated_at END AS at,
   CASE WHEN ${REMOTE_LIVE} THEN NULL ELSE rd.updated_at END AS completed_at,
-  COALESCE(t.task_title, t.display_name) AS title,
+  COALESCE(t.task_title, t.display_name, rd.task_title) AS title,
   rd.environment_id AS server_environment_id, NULL AS worker_host_environment_id, rd.agent AS server_agent`
 export const REMOTE_DISPATCH_LINK_JOINS = `LEFT JOIN tasks t INDEXED BY idx_tasks_id_title ON t.id = rd.task_id
   LEFT JOIN remote_run_links rl ON rl.conversation_id = rd.conversation_id`

@@ -1,5 +1,8 @@
 import { useMemo } from 'react'
-import { CLIPBOARD_IMAGE_TOO_LARGE_ERROR } from '../../../../src/shared/clipboard/clipboard-image'
+import {
+  CLIPBOARD_IMAGE_MAX_SOURCE_BYTES,
+  CLIPBOARD_IMAGE_TOO_LARGE_ERROR
+} from '../../../../src/shared/clipboard/clipboard-image'
 import type {
   BridgeMediaItem,
   BridgeMediaSkipped
@@ -16,6 +19,7 @@ import {
 } from '../../mobile-web-shell/bridge/native-capabilities/use-native-verbs'
 import {
   ImageLibraryPermissionError,
+  MOBILE_PICKED_FILE_MAX_BYTES,
   MobileFileTooLargeError,
   MobilePickedFileGoneError,
   MobilePickedFilesBusyError,
@@ -26,6 +30,11 @@ import {
   type PickedMobileFile,
   type PickedMobileImage
 } from './media-picker-contract'
+import {
+  canUseBrowserFileInput,
+  isIosWebView,
+  pickBrowserStagedFiles
+} from './browser-staged-file-picker'
 import { isPickedImageMime, mobilePickedFileFallbackName } from './mobile-picked-file-name'
 
 // Read staged handles in chunks because images exceed reply caps; release every handle, including unused extras, before the eight-item registry fills.
@@ -130,20 +139,24 @@ function throwSkippedImageError(result: SkippedReadResult): void {
     : new Error('Failed to read picked media')
 }
 
-function throwSkippedFileError(skipped: BridgeMediaSkipped | null): void {
+function shellFileStagingMaxBytes(verbs: NativeVerbs): number {
+  return verbs.canPickVideos ? MOBILE_PICKED_FILE_MAX_BYTES : CLIPBOARD_IMAGE_MAX_SOURCE_BYTES
+}
+
+function throwSkippedFileError(skipped: BridgeMediaSkipped | null, maxBytes: number): void {
   if (!skipped || skipped.count <= 0) {
     return
   }
   throw skipped.reason === 'native_media_too_large'
-    ? new MobileFileTooLargeError(null)
+    ? new MobileFileTooLargeError(null, maxBytes)
     : new Error('Failed to read picked file')
 }
 
-function throwCapturedSkippedFileError(result: SkippedReadResult): void {
+function throwCapturedSkippedFileError(result: SkippedReadResult, maxBytes: number): void {
   if (!result.ok) {
     throw result.error
   }
-  throwSkippedFileError(result.skipped)
+  throwSkippedFileError(result.skipped, maxBytes)
 }
 
 async function pickFileItems(
@@ -153,8 +166,16 @@ async function pickFileItems(
   try {
     return await verbs.pickMedia(source, true)
   } catch (error) {
+    // Older shells lack 'videos' in BRIDGE_MEDIA_SOURCES and refuse it with native_verb_params.
+    if (
+      source === 'videos' &&
+      error instanceof NativeVerbError &&
+      error.reason === 'native_verb_params'
+    ) {
+      return await pickFileItems(verbs, 'files')
+    }
     if (error instanceof NativeVerbError && error.reason === 'native_media_too_large') {
-      throw new MobileFileTooLargeError(null)
+      throw new MobileFileTooLargeError(null, shellFileStagingMaxBytes(verbs))
     }
     if (error instanceof NativeVerbError && error.reason === 'native_media_permission_denied') {
       throw new ImageLibraryPermissionError()
@@ -195,14 +216,26 @@ async function stagedFiles(
   verbs: NativeVerbs,
   source: MobileFileSource = 'files'
 ): Promise<readonly StagedMobileFile[]> {
-  const items = await pickFileItems(verbs, source).catch((error: unknown) => {
+  // Official iOS shells lack 'videos' and cap native staging at 18 MB; WKWebView's file input opens the native Photos/Files sheet and streams up to 200 MB.
+  if (
+    (!verbs.canPickMedia || (source === 'videos' && !verbs.canPickVideos && isIosWebView())) &&
+    canUseBrowserFileInput()
+  ) {
+    return pickBrowserStagedFiles(source)
+  }
+  const effectiveSource: MobileFileSource =
+    source === 'videos' && !verbs.canPickVideos ? 'files' : source
+  const items = await pickFileItems(verbs, effectiveSource).catch((error: unknown) => {
     throw error instanceof NativeVerbError && error.reason === 'native_media_handle_cap'
       ? new MobilePickedFilesBusyError()
       : error
   })
   try {
     // Explorer uploads take the full selection atomically; let skipped-read failures abort and release handles too.
-    throwSkippedFileError(verbs.canReadMediaSkipped ? await verbs.readMediaSkipped() : null)
+    throwSkippedFileError(
+      verbs.canReadMediaSkipped ? await verbs.readMediaSkipped() : null,
+      shellFileStagingMaxBytes(verbs)
+    )
     const files: StagedMobileFile[] = []
     for (const [index, item] of items.entries()) {
       files.push({
@@ -253,10 +286,10 @@ export function useMediaPicker(): MediaPicker {
           const items = await pickFileItems(verbs)
           const skipped = await captureLastPickSkipped(verbs)
           yield* readPickedFiles(verbs, items)
-          throwCapturedSkippedFileError(skipped)
+          throwCapturedSkippedFileError(skipped, shellFileStagingMaxBytes(verbs))
         }
       }),
-      ...(verbs.canPickMedia
+      ...(verbs.canPickMedia || canUseBrowserFileInput()
         ? { pickStagedFiles: (source?: MobileFileSource) => stagedFiles(verbs, source) }
         : {})
     }),

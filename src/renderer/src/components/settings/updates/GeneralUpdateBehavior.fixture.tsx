@@ -2,7 +2,7 @@ import type { ComponentFixture } from '../../../component-fixtures/component-fix
 import { getDefaultSettings } from '../../../../../shared/orca-profiles/constants'
 import type { OrcaProfileAuthStatus } from '../../../../../shared/orca-profiles/orca-profiles'
 import type { OrcaCloudTeamPolicy } from '../../../../../shared/orca-profiles/orca-cloud-team-policy'
-import { NEXT, about, narrow } from './general-update-settings-test-fixtures'
+import { NEXT, about, narrow, stubApi } from './general-update-settings-test-fixtures'
 
 /** Made-up team sign-in whose policy governs updates. */
 function teamAuth(policy: Partial<OrcaCloudTeamPolicy>): OrcaProfileAuthStatus {
@@ -70,3 +70,10 @@ export const teamRequired = withStore(about({ state: 'not-available' }), {
   orcaProfileAuthStatus: teamAuth({ forceUpdates: true })
 })
 export const teamRequiredNarrow = narrow(teamRequired)
+
+/** Windows desktop exposes the interactive/silent restart install mode selector (interactive default). */
+export const windowsInstallMode = about(
+  { state: 'not-available' },
+  { setup: () => stubApi(undefined, undefined, { platform: 'win32' }) }
+)
+export const windowsInstallModeNarrow = narrow(windowsInstallMode)

@@ -33,6 +33,7 @@ import { SearchableSetting } from '../section-layout/SearchableSetting'
 import { SettingsSwitchRow } from '../form-controls/SettingsFormControls'
 import { SettingsNavigationRow } from '../form-controls/SettingsNavigationRow'
 import { useTranslate } from '@/i18n/use-translate'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { DefaultWindowsProjectRuntimeSetting } from './project-runtime/DefaultWindowsProjectRuntimeSetting'
 import {
   DefaultWorktreeHostSetting,
@@ -102,9 +103,12 @@ export function GeneralPane(props: GeneralPaneProps): React.JSX.Element {
   )
   const refreshRemoteUpdates = appStoreActions.refreshRemoteServerUpdates
   const remoteUpdatesRequested = useRef(false)
+  const includeWindowsUpdateInstallMode =
+    !isWebClientLocation() && window.api.platform.get().platform === 'win32'
   const aboutMatches = matchesSettingsSearch(
     query,
     getGeneralUpdatesCardSearchEntries({
+      includeWindowsUpdateInstallMode,
       includeUpdateDelay,
       includeRemoteServerUpdates
     })

@@ -1634,6 +1634,17 @@
       "teamRequired": "团队要求自动更新",
       "installOnQuitDescription": "Orca 在后台下载符合条件的更新，并在下次正常退出时自动安装"
     },
+    "windowsUpdateInstallMode": {
+      "title": "更新安装方式",
+      "description": "选择 Windows 重启更新时显示安装进度窗口（非静默），或在后台静默安装",
+      "saveFailed": "无法保存更新安装方式设置",
+      "modeInteractive": "非静默",
+      "modeSilent": "静默",
+      "modeInteractiveDescription": "重启更新时显示安装窗口和各阶段进度，异常时弹窗提示",
+      "modeSilentDescription": "重启更新时在后台静默安装，完成后自动重新打开 Orca",
+      "keywordProgress": "进度",
+      "keywordInstaller": "安装程序"
+    },
     "cloudConsole": {
       "manageInBrowser": "在浏览器中管理",
       "openFailed": "无法打开浏览器，请重试",
@@ -32532,6 +32543,16 @@
         "label": "搜索事项",
         "placeholder": "搜索事项…",
         "noMatches": "没有与“{{query}}”匹配的事项"
+      },
+      "execution": {
+        "running": "执行中",
+        "idle": "空闲",
+        "unreachable": "状态未知",
+        "ended": "会话已结束",
+        "stopped": "会话已停止",
+        "none": "无执行中会话",
+        "openSession": "跳转到会话：{{title}}",
+        "moreLive": "+{{count}}"
       }
     },
     "usageLimit": {
@@ -36478,8 +36499,17 @@
       "mergeConfirmBody": "将在 CNB 上以“{{style}}”方式合并该合并请求。",
       "mergeFailed": "合并合并请求失败。",
       "moreActions": "#{{number}} 的更多操作",
+      "openShort": "打开",
+      "resumeShort": "继续",
+      "startShort": "开始",
+      "openWorkspace": "打开工作区",
+      "openWorkspaceIssue": "打开关联到此 Issue 的工作区",
       "resumeWorkspace": "恢复工作区",
+      "resumeWorkspacePull": "恢复关联到此合并请求的工作区",
+      "moreWorkspaceActions": "更多工作区操作",
       "startNewWorkspace": "新建工作区",
+      "openAttachedIssueFailed": "无法打开关联到此 Issue 的工作区。",
+      "openAttachedPullFailed": "无法打开关联到此合并请求的工作区。",
       "linkCopied": "链接已复制",
       "copyFailed": "无法复制链接"
     }

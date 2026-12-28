@@ -3,16 +3,19 @@ import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ArrowLeft, ArrowRight, ExternalLink, LoaderCircle, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ExternalLink, FolderKanban, LoaderCircle, RefreshCw } from 'lucide-react'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
+import { getWorktreeAttachmentLabel } from '@/lib/workspace/display/worktree-attachment-label'
 import { CopyTextButton } from '@/components/clipboard/CopyTextButton'
 import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
 import type { PreloadApi } from '../../../../../../preload/api-types'
 import type { CnbPullDetail, CnbTaskRow } from '../../../../../../shared/cnb/cnb-tasks'
+import type { Worktree } from '../../../../../../shared/worktree/types'
 import { useCnbPullDetail, useCnbPullWriter } from '../use-cnb-task-detail'
 import { CnbCommentComposer } from './CnbCommentComposer'
 import { CnbPullBodyEditor } from './CnbPullBodyEditor'
 import { CnbPullActions } from './CnbPullActions'
+import { CnbDetailWorkspaceAction } from './CnbDetailWorkspaceAction'
 import { cnbReviewerSummary } from '../cnb-task-row-model'
 
 type CnbApi = NonNullable<PreloadApi['cnb']>
@@ -30,20 +33,27 @@ function stateLabel(detail: CnbPullDetail, t: ReturnType<typeof useTranslate>): 
 export function CnbPullDetailPanel({
   api,
   row,
+  attachedWorkspace = null,
   initialTab,
   onBack,
   onChanged,
-  onStartWorkspace
+  onStartWorkspace,
+  onUseNewWorkspace
 }: {
   api: CnbApi
   row: CnbTaskRow
+  attachedWorkspace?: Worktree | null
   /** Open on the Checks tab when the list's Checks cell was clicked. */
   initialTab?: 'checks'
   onBack: () => void
   onChanged: () => void
   onStartWorkspace: (row: CnbTaskRow) => void
+  onUseNewWorkspace?: (row: CnbTaskRow) => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const attachedWorkspaceLabel = attachedWorkspace
+    ? getWorktreeAttachmentLabel(attachedWorkspace)
+    : null
   const [refreshNonce, setRefreshNonce] = useState(0)
   const state = useCnbPullDetail({ api, row, refreshNonce })
   const writer = useCnbPullWriter({
@@ -98,10 +108,13 @@ export function CnbPullDetailPanel({
         >
           <RefreshCw className="size-4" />
         </Button>
-        <Button size="sm" onClick={() => onStartWorkspace(row)}>
-          {t('cnb.tasks.startWorkspaceShort', 'Start workspace')}
-          <ArrowRight className="size-3" />
-        </Button>
+        <CnbDetailWorkspaceAction
+          row={row}
+          kind="pull-requests"
+          attachedWorkspace={attachedWorkspace}
+          onStartWorkspace={onStartWorkspace}
+          onUseNewWorkspace={onUseNewWorkspace}
+        />
       </div>
 
       {error ? (
@@ -143,6 +156,12 @@ export function CnbPullDetailPanel({
               {stateLabel(detail, t)}
             </Badge>
             {detail.author ? <span>{detail.author}</span> : null}
+            {attachedWorkspaceLabel ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <FolderKanban className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{attachedWorkspaceLabel}</span>
+              </span>
+            ) : null}
             {detail.headRef && detail.baseRef ? (
               <span className="font-mono text-[11px]">
                 {detail.headRef} → {detail.baseRef}

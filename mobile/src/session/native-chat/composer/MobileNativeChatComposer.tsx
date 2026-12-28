@@ -76,10 +76,14 @@ export function MobileNativeChatComposer({
   sessionOptions,
   contextUsage = null,
   onAttachImage,
+  onAttachVideos,
+  onAttachFiles,
   onPasteImages,
   attachments = NO_ATTACHMENTS,
+  files: directFiles = NO_FILES,
   imageSource,
   onRemoveAttachment,
+  onRemoveFile,
   isAttaching = false,
   onMicPress,
   micActive = false,
@@ -116,7 +120,7 @@ export function MobileNativeChatComposer({
   const pickerState = useMobileNativeChatPickerPresentation(
     sessionOptions?.controller.optionPickerRequest
   )
-  const files = structured?.files ?? NO_FILES
+  const files = structured?.files ?? directFiles
   const attachmentCount = attachments.length + files.length
   const hidden = useMobileNativeChatHiddenCharacters(draftScopeKey, value, attachmentCount)
   const onWebPaste = mobileNativeChatComposerPasteHandler({
@@ -286,6 +290,7 @@ export function MobileNativeChatComposer({
     composerIdle && !disabled && !offline && !sendDisabled && !sending && !goal.chip && !stop
       ? promptSuggestion
       : null
+  const locked = readOnly || editSession?.locked === true
   const content = (
     <View ref={groupRef} testID="native-chat-composer-group">
       <MobileNativeChatComposerSuggestions
@@ -310,8 +315,8 @@ export function MobileNativeChatComposer({
             {collapsed ? null : <MobileNativeChatContextLimitLine {...modes.context} />}
             <MobileNativeChatComposerAttachments
               {...{ images: attachments, files, imageSource }}
-              onRemoveImage={readOnly || editSession?.locked ? undefined : onRemoveAttachment}
-              onRemoveFile={readOnly || editSession?.locked ? undefined : structured?.onRemoveFile}
+              onRemoveImage={locked ? undefined : onRemoveAttachment}
+              onRemoveFile={locked ? undefined : (structured?.onRemoveFile ?? onRemoveFile)}
             />
             <Animated.View style={[collapse.field, collapse.fade]}>
               <MobileNativeChatComposerPromptSuggestionSurface
@@ -346,7 +351,7 @@ export function MobileNativeChatComposer({
                   dictation.readSelection(menu.dictationAnchor(e))
                   menu.onSelectionChange(e.nativeEvent.selection)
                 }}
-                editable={!readOnly && !editSession?.locked}
+                editable={!locked}
               />
             </Animated.View>
             <View
@@ -358,26 +363,23 @@ export function MobileNativeChatComposer({
               >
                 <MobileNativeChatComposerAttachButton
                   {...{ onAttachImage, isAttaching, menu, plan: modes.plan, onGoal: modes.onGoal }}
-                  onAttachVideos={structured?.onAttachVideos}
-                  onAttachFiles={structured?.onAttachFiles}
+                  onAttachVideos={structured?.onAttachVideos ?? onAttachVideos}
+                  onAttachFiles={structured?.onAttachFiles ?? onAttachFiles}
                   structured={structured !== null}
                   disabled={disabled || offline}
                 />
                 {!editSession ? (
                   <MobilePromptStashButton
-                    imageSource={imageSource}
+                    {...{ imageSource, disabled: disabled || offline }}
                     hasComposerDraft={value.trim().length > 0 || attachments.length > 0}
-                    disabled={disabled || offline}
                   />
                 ) : null}
                 {collapsed ? null : (
                   <MobileNativeChatComposerModeRow
-                    fade={collapse.fade}
                     {...{ roomReplies, sessionOptions, focused, fieldRef, picker: pickerState }}
+                    {...{ fade: collapse.fade, context: modes.context, goalChip: goal.chip }}
                     title={tuiAgentDisplayName(agent ?? '') ?? undefined}
-                    context={modes.context}
                     sendInFlight={sending || isAttaching}
-                    goalChip={goal.chip}
                   />
                 )}
               </MobileNativeChatDictationLeading>

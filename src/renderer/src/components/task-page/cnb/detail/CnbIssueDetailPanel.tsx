@@ -2,33 +2,44 @@ import { useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { ArrowLeft, ArrowRight, ExternalLink, LoaderCircle, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ExternalLink, FolderKanban, LoaderCircle, RefreshCw } from 'lucide-react'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
+import { getWorktreeAttachmentLabel } from '@/lib/workspace/display/worktree-attachment-label'
 import { CopyTextButton } from '@/components/clipboard/CopyTextButton'
 import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
 import type { PreloadApi } from '../../../../../../preload/api-types'
 import type { CnbTaskRow } from '../../../../../../shared/cnb/cnb-tasks'
+import type { Worktree } from '../../../../../../shared/worktree/types'
 import { useCnbIssueDetail, useCnbIssueWriter } from '../use-cnb-task-detail'
 import { CnbIssueEditor } from './CnbIssueEditor'
 import { CnbCommentComposer } from './CnbCommentComposer'
-import { CnbReuseWorkspaceAction } from './CnbReuseWorkspaceAction'
+import { useCnbReuseWorkspace } from './CnbReuseWorkspaceAction'
+import { CnbDetailWorkspaceAction } from './CnbDetailWorkspaceAction'
 
 type CnbApi = NonNullable<PreloadApi['cnb']>
 
 export function CnbIssueDetailPanel({
   api,
   row,
+  attachedWorkspace = null,
   onBack,
   onChanged,
-  onStartWorkspace
+  onStartWorkspace,
+  onUseNewWorkspace
 }: {
   api: CnbApi
   row: CnbTaskRow
+  attachedWorkspace?: Worktree | null
   onBack: () => void
   onChanged: () => void
   onStartWorkspace: (row: CnbTaskRow) => void
+  onUseNewWorkspace?: (row: CnbTaskRow) => void
 }): React.JSX.Element {
   const t = useTranslate()
+  const reuse = useCnbReuseWorkspace(row)
+  const attachedWorkspaceLabel = attachedWorkspace
+    ? getWorktreeAttachmentLabel(attachedWorkspace)
+    : null
   const [refreshNonce, setRefreshNonce] = useState(0)
   const state = useCnbIssueDetail({ api, row, refreshNonce })
   const writer = useCnbIssueWriter({
@@ -82,12 +93,21 @@ export function CnbIssueDetailPanel({
         >
           <RefreshCw className="size-4" />
         </Button>
-        <CnbReuseWorkspaceAction row={row} />
-        <Button size="sm" onClick={() => onStartWorkspace(row)}>
-          {t('cnb.tasks.startWorkspaceShort', 'Start workspace')}
-          <ArrowRight className="size-3" />
-        </Button>
+        {!attachedWorkspace && reuse.canReuse ? (
+          <Button size="sm" variant="outline" onClick={reuse.openDialog}>
+            {t('cnb.tasks.reuseWorkspace', 'Reuse workspace')}
+          </Button>
+        ) : null}
+        <CnbDetailWorkspaceAction
+          row={row}
+          kind="issues"
+          attachedWorkspace={attachedWorkspace}
+          onStartWorkspace={onStartWorkspace}
+          onUseNewWorkspace={onUseNewWorkspace}
+          onReuseWorkspace={reuse.canReuse ? reuse.openDialog : undefined}
+        />
       </div>
+      {reuse.dialog}
 
       {error ? (
         <p
@@ -130,6 +150,12 @@ export function CnbIssueDetailPanel({
                 : t('cnb.tasks.stateClosed', 'Closed')}
             </Badge>
             {state.detail.author ? <span>{state.detail.author}</span> : null}
+            {attachedWorkspaceLabel ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <FolderKanban className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{attachedWorkspaceLabel}</span>
+              </span>
+            ) : null}
             {state.detail.labels.map((label) => (
               <span
                 key={label.name}

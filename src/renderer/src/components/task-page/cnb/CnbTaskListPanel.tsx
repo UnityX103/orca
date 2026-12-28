@@ -6,6 +6,7 @@ import { CnbRetryRow, CnbSkeletonRows, CnbTaskTable } from './CnbTaskTable'
 import { cnbTaskGrid } from './cnb-task-row-model'
 import type { PreloadApi } from '../../../../../preload/api-types'
 import type { CnbTaskKind, CnbTaskRow } from '../../../../../shared/cnb/cnb-tasks'
+import type { Worktree } from '../../../../../shared/worktree/types'
 
 type CnbApi = NonNullable<PreloadApi['cnb']>
 
@@ -23,7 +24,7 @@ export function CnbTaskListPanel({
   page,
   pageCount,
   hasNextPage,
-  isWorkspaceAttached,
+  getAttachedWorkspace,
   onPageChange,
   onOpen,
   onOpenPullChecks,
@@ -46,7 +47,7 @@ export function CnbTaskListPanel({
   page: number
   pageCount: number | null
   hasNextPage: boolean
-  isWorkspaceAttached: (row: CnbTaskRow) => boolean
+  getAttachedWorkspace: (row: CnbTaskRow) => Worktree | null
   onPageChange: (page: number) => void
   onOpen: (row: CnbTaskRow) => void
   onOpenPullChecks: (row: CnbTaskRow) => void
@@ -139,7 +140,7 @@ export function CnbTaskListPanel({
             rows={rows}
             showRepo={showRepo}
             api={api}
-            isWorkspaceAttached={isWorkspaceAttached}
+            getAttachedWorkspace={getAttachedWorkspace}
             onOpen={onOpen}
             onOpenPullChecks={onOpenPullChecks}
             onStartWorkspace={onStartWorkspace}

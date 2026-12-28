@@ -3,6 +3,7 @@
 // chips with no room go behind "+N", whose popover lists every link as full rows.
 import { FileText, GitPullRequest, Link2, Square } from 'lucide-react'
 import { useMemo, useRef } from 'react'
+import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
 import { Button } from '@/components/ui/button'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -39,33 +40,45 @@ import { useChipsThatFit } from './use-bot-item-chips-that-fit'
 export function BotItemLinkChips({
   bot,
   links,
-  chat
+  chat,
+  excludeRowKeys
 }: {
   bot: Bot
   links: readonly BotItemLinkView[]
   /** The item's chat, as the overflow's worker rows name it. */
   chat: string
+  /** Link row keys already promoted to the top execution bar, omitted here to avoid duplicates. */
+  excludeRowKeys?: ReadonlySet<string>
 }): React.JSX.Element | null {
   // No links, no row, and nothing read for one.
-  return links.length === 0 ? null : <LinkChips bot={bot} links={links} chat={chat} />
+  return links.length === 0 ? null : (
+    <LinkChips bot={bot} links={links} chat={chat} excludeRowKeys={excludeRowKeys} />
+  )
 }
 
 function LinkChips({
   bot,
   links,
-  chat
+  chat,
+  excludeRowKeys
 }: {
   bot: Bot
   links: readonly BotItemLinkView[]
   chat: string
+  excludeRowKeys?: ReadonlySet<string>
 }): React.JSX.Element | null {
   const t = useTranslate()
   // Chips for the newest page only: an item holds up to 1,000 links, and two lines show far fewer.
-  const rows = useMemo(
-    () => botItemLinkChipOrder(botItemLinkPage(links, BOT_ITEM_LINK_ROWS).rows),
-    [links]
-  )
-  const total = useMemo(() => botItemLinkRows(links).length, [links])
+  const rows = useMemo(() => {
+    const ordered = botItemLinkChipOrder(botItemLinkPage(links, BOT_ITEM_LINK_ROWS).rows)
+    return excludeRowKeys?.size ? ordered.filter((row) => !excludeRowKeys.has(row.key)) : ordered
+  }, [links, excludeRowKeys])
+  const total = useMemo(() => {
+    const all = botItemLinkRows(links)
+    return excludeRowKeys?.size
+      ? all.filter((row) => !excludeRowKeys.has(row.key)).length
+      : all.length
+  }, [links, excludeRowKeys])
   useBotItemPrWorkspacesVisible(rows)
   const fileContext = useBotItemFileContext(bot)
   const list = useRef<HTMLUListElement | null>(null)
@@ -175,7 +188,11 @@ function WorkerChip({
             className="flex h-full min-w-0 items-center gap-1.5 rounded-md px-1.5 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:text-muted-foreground disabled:hover:bg-transparent"
           >
             <span className="flex size-3.5 shrink-0 items-center justify-center">
-              <WorkerStateIcon state={worker.state} />
+              {worker.idle ? (
+                <AgentStateDot state="idle" size="md" title={null} />
+              ) : (
+                <WorkerStateIcon state={worker.state} />
+              )}
             </span>
             <span className="min-w-0 truncate">{worker.title}</span>
           </button>
