@@ -1,3 +1,4 @@
+import { errorMessage } from '../../../../../shared/errors/error-message'
 import {
   TerminalStreamOpcode,
   decodeTerminalStreamJson
@@ -164,10 +165,7 @@ export function installMultiplexSubscribeFrame(state: TerminalMultiplexConnectio
         return
       }
       state.detachStream(request.streamId, null)
-      state.sendStreamError(
-        request.streamId,
-        error instanceof Error ? error.message : String(error)
-      )
+      state.sendStreamError(request.streamId, errorMessage(error))
       state.emit({ type: 'end', streamId: request.streamId })
       return
     }
@@ -186,10 +184,7 @@ export function installMultiplexSubscribeFrame(state: TerminalMultiplexConnectio
         return
       }
       state.detachStream(request.streamId, null)
-      state.sendStreamError(
-        request.streamId,
-        error instanceof Error ? error.message : String(error)
-      )
+      state.sendStreamError(request.streamId, errorMessage(error))
       state.emit({ type: 'end', streamId: request.streamId })
     }
   }

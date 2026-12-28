@@ -49,15 +49,13 @@ import {
   getLocalProjectWorktreeGitOptions,
   getWorktreeCreationMirrorDistro
 } from '../../execution-host/project-runtime-git-options'
-import {
-  computeWorkspaceRootAsync,
-  getWorktreePathSettings
-} from '../../../ipc/worktrees/paths/worktree-logic'
+import { computeWorkspaceRootAsync, getWorktreePathSettings } from '../../paths/worktree-logic'
 import {
   recordPreparationConsume,
   resetPreparationConsumeHistoryForTests
 } from './worktree-create-preparation-burst'
 import { toHostFilesystemPath } from '../../../filesystem/host-tree-removal'
+import { prepareUnlessDistroStopped } from './worktree-preparation-stopped-distro'
 import { timePhase, type ConsumePreparedWorktreeArgs } from './worktree-preparation-consumption'
 
 import { getRepoRoutingConnectionId } from '../../../../shared/execution-host/execution-host'
@@ -168,7 +166,8 @@ async function claimPreparedWorktree(
 }
 
 function startDeferredPreparation(preparation: DeferredPreparation): void {
-  void startPreparation(preparation.args, preparation.kind).catch(() => {
+  const start = (args: DeferredPreparation['args']) => startPreparation(args, preparation.kind)
+  void prepareUnlessDistroStopped(preparation.args, start).catch(() => {
     // A later create still has the normal add path if speculative preparation fails.
   })
 }

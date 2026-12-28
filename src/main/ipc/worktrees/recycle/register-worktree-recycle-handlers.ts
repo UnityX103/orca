@@ -12,7 +12,7 @@ import {
   type WorktreeRecycleHostOccupancyReply
 } from '../../../../shared/worktree/recycle/worktree-recycle-occupancy'
 import { WorktreeRecycle } from '../../../../shared/rpc-contract/workspaces/worktree-recycle-params'
-import { notifyWorktreesChanged } from '../worktree-remote'
+import { notifyWorktreesChanged } from '../../../workspaces/catalog/worktree-change-notifications'
 import { splitWorktreeId } from '../../../../shared/worktree/id'
 
 export function registerWorktreeRecycleHandlers(

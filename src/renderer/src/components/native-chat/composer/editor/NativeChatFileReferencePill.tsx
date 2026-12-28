@@ -1,3 +1,4 @@
+import { nativeChatPastedTextUnavailableName as unavailableNameOf } from '../../paste/native-chat-composer-pasted-text-references'
 import { useContext } from 'react'
 import { isChatAttachmentStorePath } from '../../../../../../shared/native-chat/attachments/native-chat-text-attachment-references'
 import { useNativeChatLinkClick } from '../../links/actions/native-chat-link-click-context'
@@ -8,8 +9,8 @@ import {
 import { isPairedStagedAttachmentTarget } from '../../media/text/native-chat-text-attachment-read'
 import { NativeChatAttachmentOpener } from '../../media/text/NativeChatTextAttachments'
 import { NativeChatMarkdownImageOwnerContext } from '../../media/images/native-chat-markdown-image-owner'
-import { useNativeChatVisualOwner } from '../../media/visuals/native-chat-visual-owner'
-import { useIsNativeChatStagedFileInScope } from '../../drafts/native-chat-draft-attachment-staging'
+import { useNativeChatVisualOwner } from '@/lib/agent-session/tab-identity/native-chat-visual-owner'
+import { useIsNativeChatStagedFileInScope } from '@/store/native-chat/drafts/native-chat-draft-attachment-staging'
 import {
   useNativeChatPastedTextScope,
   useNativeChatPastedTextState
@@ -32,8 +33,7 @@ import {
   nativeChatPasteNotSavedNotice,
   nativeChatPastedTextId,
   nativeChatPastedTextLabel
-} from '../../paste/native-chat-pasted-text-reference'
-import { nativeChatPastedTextUnavailableName as unavailableNameOf } from '../../paste/native-chat-composer-pasted-text-references'
+} from '@/store/native-chat/drafts/native-chat-pasted-text-reference'
 
 export function NativeChatFileReferencePill({ node, selected }: NodeViewProps): React.JSX.Element {
   const t = useTranslate()

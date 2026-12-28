@@ -80,6 +80,7 @@ export type RepoHookSettings = {
   commandSourcePolicy?: HookCommandSourcePolicy
   scripts: {
     setup: string
+    devcontainerCommands?: string[]
     archive: string
   }
 }

@@ -103,8 +103,6 @@ CREATE TABLE IF NOT EXISTS remote_dispatches (
 CREATE INDEX IF NOT EXISTS idx_remote_dispatches_run ON remote_dispatches(run_id);
 CREATE INDEX IF NOT EXISTS idx_remote_dispatches_task ON remote_dispatches(task_id);
 CREATE INDEX IF NOT EXISTS idx_remote_dispatches_conversation ON remote_dispatches(conversation_id);
-CREATE INDEX IF NOT EXISTS idx_remote_dispatches_follow_up
-  ON remote_dispatches(follow_up_of_dispatch_id) WHERE follow_up_of_dispatch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_remote_dispatches_stop_owed
   ON remote_dispatches(environment_id) WHERE stop_owed = 1;
 

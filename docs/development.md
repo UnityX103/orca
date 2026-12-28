@@ -8,7 +8,7 @@ Install Node 24 (24.16.0 or later), the pnpm version in `packageManager` in [`pa
 
 The server, its workers, and its packaged dependencies target Node 24. Older builds of `node:sqlite` truncate saved operation keys at the first NUL. If you run the server with your own Node executable, use 24.16.0 or later in the 24.x line, or 26.1.0 or newer.
 
-The compatibility launcher and CLI still target Node 18. The launcher hands off to bundled Node 24 before loading server code. WSL guest programs and host discovery retain their Node 18 minimum. Keep Node 24 APIs and server imports out of these host compatibility paths.
+The launcher (`src/main/orcad/launcher.cjs`) ships as written, without bundling, because old service commands start it with whatever Node the host has, from 18 up. It hands off to bundled Node 24 before loading server code. WSL guest programs that can run on the user's own Node, and host discovery, retain their Node 18 minimum. Keep Node 24 APIs and server imports out of these host compatibility paths.
 
 `corepack enable` needs Corepack 0.34.5 or newer (`npm install -g corepack@latest`). On Windows it fails with `EPERM` outside an elevated shell when Node is in `C:\Program Files\nodejs`; run `npm install -g pnpm@<that version>` instead.
 
@@ -55,6 +55,7 @@ pnpm dev:fresh [--keep] [--seed-from[=<profile dir>]]   # temporary profile, rem
 
 ## Installs and Builds
 
+- After `pnpm build:cli`, `orca-dev` is the CLI of a dev build; `node config/scripts/development/launch/orca-dev.mjs` runs the one of this worktree without the global link. Plain `orca` reaches the installed app.
 - Local installs use pnpm's global virtual store (`~/pnpm/store`) shared by all worktrees. Do not keep a `node_modules` in your home directory: it hides missing-dependency bugs. Set `ORCA_PNPM_GLOBAL_VIRTUAL_STORE=0` in your shell to opt out.
 - Before a cross-architecture build (including `pnpm build:mac`, which builds x64 and arm64), run `pnpm install:release`.
 - On macOS, `pnpm build` and `pnpm build:native` build universal (arm64 + x86_64) Swift helpers, which need full Xcode. If the Command Line Tools are the active developer directory, run `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer pnpm build` or `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
@@ -79,6 +80,29 @@ pnpm dev:fresh [--keep] [--seed-from[=<profile dir>]]   # temporary profile, rem
 macOS 的签名版和 Windows 的标准按用户安装版支持在后台下载新版本，并在下次正常退出时安装。Windows 使用原 NSIS 安装目录和用户配置。需要立即应用时可点击「重启以更新」。可以在「设置 → 关于」关闭自动更新或设置更新延迟。Orca 使用 GitHub 资产摘要校验下载，在暂存和安装时比较已安装版与更新包的 macOS 签名身份。若正常退出时同一安装仍有其他 Orca 实例在使用，本次跳过安装，Orca 会在后续检查时重新下载。已有临时签名的安装需要一次签名迁移，macOS 可能会要求重新授权。
 
 升级后，Orca 会继续读取原 `orca` 或 `SOrca` 数据目录中的项目、设置、会话和凭据。macOS 的目录位于 `~/Library/Application Support/`，Windows 的目录位于 `%APPDATA%`。如果两个目录都已有数据，首次打开兼容版本时请选择此前使用的目录。Orca 会记住选择并保留两个目录。
+
+## Scripts You Will Use
+
+Run these from the repository root. Scripts for the phone app are in [`mobile/README.md`](../mobile/README.md).
+
+| Script                                       | Use it to                                                                                                                  |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                   | Run the desktop app from source                                                                                            |
+| `pnpm dev:web`                               | Serve the web client's UI                                                                                                  |
+| `pnpm dev:fixtures`                          | Browse [component fixtures](./agents-md-refs/component-fixtures.md) in a browser                                           |
+| `pnpm fixtures:shot <id>`                    | Screenshot one fixture without starting the app                                                                            |
+| `pnpm test <file> --maxWorkers=2`            | Run one test file                                                                                                          |
+| `pnpm test:changed <dir> --maxWorkers=2`     | Run the tests your uncommitted changes affect                                                                              |
+| `pnpm tc:node`, `pnpm tc:web`, `pnpm tc:cli` | Typecheck main and shared code, the renderer, or the CLI                                                                   |
+| `pnpm check:changed`                         | Run every check your changes need, once, right before pushing                                                              |
+| `pnpm check:ratchets`                        | Run the checks whose lists may only shrink ([how to prune one](../config/scripts/static-analysis/README.md#run-and-prune)) |
+| `pnpm generate:rpc-params-catalog`           | Update the generated catalog after adding an RPC method or changing its schema                                             |
+| `pnpm generate:bundled-skill-guides`         | Update the generated guides after editing `src/cli/skills/guides/` or `stubs/`                                             |
+| `pnpm generate:skill-bundle-manifest`        | Update the skill manifest when a file in `skills/` changed                                                                 |
+| `pnpm sync:localization-catalog`             | Add new desktop UI text to `en.json`                                                                                       |
+| `pnpm sync:mobile-localization`              | Add new phone UI text to its `en.json`                                                                                     |
+| `pnpm build:cli`                             | Build the CLI of this checkout                                                                                             |
+| `pnpm build:mobile-web`                      | Build the workspace pages the desktop serves to phones                                                                     |
 
 ## Troubleshooting
 

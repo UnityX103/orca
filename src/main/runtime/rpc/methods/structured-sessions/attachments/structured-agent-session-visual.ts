@@ -1,4 +1,4 @@
-import { SHARE_BY_SESSION } from '../../../../../../shared/bots/bot-share-rpc-methods'
+import { SHARE_BY_SESSION } from '../../../../../../shared/bots/sharing/bot-share-rpc-methods'
 // Resolve readVisual roots from host records; clients supply a session id plus either a bare scratch name or an
 // absolute path a Codex reference named, confined to the session's workspace or scratch folder.
 // Older hosts lack the method (mobile may see forbidden); clients show unavailable.
@@ -98,6 +98,8 @@ export const STRUCTURED_AGENT_SESSION_VISUAL_METHODS = [
     name: 'agentSession.readVisual',
     permission: 'workspace',
     share: SHARE_BY_SESSION,
+    // One visual from the chat's own scratch folder, for the transcript's `::orca-visual` lines.
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: ReadVisualParams,
     handler: async (params, ctx): Promise<AgentSessionReadVisualResult> => {
       if (params.path !== undefined) {
@@ -135,6 +137,8 @@ export const STRUCTURED_AGENT_SESSION_VISUAL_METHODS = [
     name: 'agentSession.readVisualImage',
     permission: 'workspace',
     share: SHARE_BY_SESSION,
+    // An image a visual names by path, inlined by the phone.
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: ReadVisualImageParams,
     handler: async (params, ctx): Promise<AgentSessionReadVisualImageResult> => {
       const resolved = params.sessionId

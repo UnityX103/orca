@@ -1,7 +1,7 @@
 // One English table for updater failures: main builds the English `message`, the renderer translates by code.
 export const UPDATER_FAILURE_COPY = {
   automaticInstallTerminalBusy:
-    'Some terminals would end on restart. Orca will try again on a later update check.',
+    'Restarting now would interrupt active work. Orca will try again on a later update check.',
   macStagingTimeout: 'macOS is still preparing the update. If this persists, quit and reopen Orca.',
   sorcaMacSigningIdentity:
     'Orca kept the installed app because the update could not preserve its macOS signing identity.',

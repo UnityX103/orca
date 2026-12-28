@@ -33,7 +33,7 @@ async function resolveTaskNames(
   }
   const { taskRootPath, branchName } = await resolvePlainFolderTaskRootPath({
     repo,
-    settings: { workspaceDir, nestWorkspaces: false },
+    settings: { workspaceDir, nestWorkspaces: false, branchPrefix: 'none' },
     requestedName,
     fallbackId: 'abc123'
   })
@@ -119,7 +119,7 @@ describe('resolvePlainFolderTaskRootPath', () => {
         addedAt: 0,
         kind: 'folder'
       },
-      settings: { workspaceDir, nestWorkspaces: false },
+      settings: { workspaceDir, nestWorkspaces: false, branchPrefix: 'none' },
       requestedName: '纯中文任务',
       fallbackId: 'abc123',
       retiredNameRegistry: { names: ['dolphin', 'orca'], exhaustedTiers: 0 }

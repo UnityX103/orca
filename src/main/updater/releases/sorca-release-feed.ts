@@ -2,7 +2,8 @@ import { net } from 'electron'
 import type { ReleaseBuild } from '../../../shared/updater/release-channel'
 import { SORCA_RELEASE_VERSION } from '../../../shared/app-lifecycle/identity/sorca-build-version'
 import { compareSOrcaBuilds } from './sorca-build-order'
-import { isRateLimited, rateLimitResetAtMs, releaseListError } from './updater-release-builds'
+import { rateLimitResetAtMs } from '../../github/api/github-rate-limit-reset'
+import { isRateLimited, releaseListError } from './updater-release-builds'
 
 export { compareSOrcaBuilds } from './sorca-build-order'
 

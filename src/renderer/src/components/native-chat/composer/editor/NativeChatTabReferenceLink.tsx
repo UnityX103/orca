@@ -5,7 +5,10 @@ import {
   activateWorkspaceTabById,
   useWorkspaceTabDisplayName
 } from '../../tab-reference/native-chat-tab-lookup'
-import { promptLeafString, TAB_REFERENCE_NODE } from './native-chat-prompt-document-text'
+import {
+  promptLeafString,
+  TAB_REFERENCE_NODE
+} from '../../../../store/native-chat/drafts/native-chat-prompt-document-text'
 
 export function NativeChatTabReferenceLink({ node, selected }: NodeViewProps): React.JSX.Element {
   const tabId = String(node.attrs.tabId ?? '')

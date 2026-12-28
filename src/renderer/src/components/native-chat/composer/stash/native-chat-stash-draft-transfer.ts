@@ -1,23 +1,23 @@
-import { promptTextContent } from '../editor/native-chat-prompt-document-text'
+import { promptTextContent } from '../../../../store/native-chat/drafts/native-chat-prompt-document-text'
 import { findMissingNativeChatComposerDraftImages } from '../../drafts/native-chat-composer-draft-image-check'
 import { basename } from '@/lib/path'
 import type {
   NativeChatComposerDraft,
   NativeChatComposerDraftImage
-} from '../../drafts/native-chat-composer-draft-storage'
+} from '../../../../store/native-chat/drafts/native-chat-composer-draft-storage'
 import type { StoredNativeChatStashDraft } from '../../drafts/native-chat-prompt-stash-storage'
 import {
   readNativeChatComposerDraft,
   updateNativeChatComposerDraft
-} from '../../drafts/native-chat-composer-draft-store'
-import { sameNativeChatComposerDraftDocument } from '../../drafts/native-chat-composer-draft-comparison'
-import { withIndependentNativeChatComposerDraft } from '../../drafts/native-chat-composer-draft-addition'
+} from '../../../../store/native-chat/drafts/native-chat-composer-draft-store'
+import { sameNativeChatComposerDraftDocument } from '../../../../store/native-chat/drafts/native-chat-composer-draft-comparison'
+import { withIndependentNativeChatComposerDraft } from '../../../../store/native-chat/drafts/native-chat-composer-draft-addition'
 import type { StashAttachmentMeasure } from '../../drafts/native-chat-prompt-stash-store'
 import { stashAttachmentName } from '../../drafts/native-chat-prompt-stash-attachment-fit'
 import type { JSONContent } from '@tiptap/react'
 import { chatImageAccess } from '@/lib/files/access/local-file-access'
 import { isBrowserAttachmentToken } from '@/lib/files/drop/browser-attachment-files'
-import { nativeChatPastedTextToken } from '../../paste/native-chat-pasted-text-reference'
+import { nativeChatPastedTextToken } from '../../../../store/native-chat/drafts/native-chat-pasted-text-reference'
 
 /** Real on-disk size, so the entry budget constrains attachment payload rather than path length. */
 export const measureStashAttachment: StashAttachmentMeasure = async (image) => {

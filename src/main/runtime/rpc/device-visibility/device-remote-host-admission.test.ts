@@ -343,8 +343,8 @@ describe('device remote-host admission invariants', () => {
     const subscribeRuntime = {
       ...runtime,
       resolveLeafForHandle: () => null,
-      requestRendererTerminalTabMount: () => false,
-      waitForLeafPtyId: async () => 'pty-ssh',
+      rendererTerminalSerializer: { requestTabMount: () => false },
+      paneWaits: { waitForPtyId: async () => 'pty-ssh' },
       registerSubscriptionCleanup: () => {},
       registerOwnedSubscriptionCleanup: () => ({ releaseIfCurrent: () => {} }),
       unregisterSubscriptionCleanup: () => {},
@@ -363,7 +363,7 @@ describe('device remote-host admission invariants', () => {
           requestId: 'req-1',
           devicePolicy: {
             policy: EXCLUDE_POLICY,
-            assertTerminalTargetAllowed: (handle, ptyId) =>
+            assertTerminalTargetAllowed: (handle: string, ptyId: string | null) =>
               assertTerminalTargetAllowed(runtime, handle, isOwnWsl, { resolvedPtyId: ptyId })
           }
         } as never,
@@ -376,7 +376,7 @@ describe('device remote-host admission invariants', () => {
     const sendTerminalSpy = vi.fn()
     const sendRuntime = {
       ...runtime,
-      wakeSleptAgentHandle: async () => {},
+      parts: { resume: { wakeSleptAgentHandle: async () => {} } },
       resolveLiveLeafForHandle: () => ({ ptyId: 'pty-ssh' }),
       getDriver: () => null,
       sendTerminal: sendTerminalSpy
@@ -391,7 +391,7 @@ describe('device remote-host admission invariants', () => {
           runtime: sendRuntime as never,
           devicePolicy: {
             policy: EXCLUDE_POLICY,
-            assertTerminalTargetAllowed: (handle, ptyId) =>
+            assertTerminalTargetAllowed: (handle: string, ptyId: string | null) =>
               assertTerminalTargetAllowed(runtime, handle, isOwnWsl, { resolvedPtyId: ptyId })
           }
         } as never

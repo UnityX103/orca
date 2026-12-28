@@ -233,8 +233,7 @@ export function NativeChatMediaViewerBody({
     editor.closeEditor()
     setAnnotating(false)
   }, [editor])
-  const finishAnnotating =
-    !isVideo && (editor.notes.length || editor.hasUnadded) ? close : leaveAnnotationMode
+  const finishAnnotating = isVideo ? leaveAnnotationMode : close
   const place: typeof editor.place = (mark, time) => {
     if (imageSet && (!imageKey || !loaded || !canAnnotate)) {
       return false

@@ -25,6 +25,7 @@ export const mobileApi = {
     /** Relay only: false mints a code without a direct address; the listener stays on loopback. */
     localPath?: boolean
     rotate?: boolean
+    rotateFromDeviceId?: string
   }): Promise<
     | {
         available: false
@@ -84,7 +85,9 @@ export const mobileApi = {
     }[]
   }> => ipcRenderer.invoke('mobile:listDevices'),
 
-  revokeDevice: (args: { deviceId: string }): Promise<{ revoked: boolean }> =>
+  revokeDevice: (args: {
+    deviceId: string
+  }): Promise<{ revoked: boolean; stillSignedIn?: true; signOutUnsaved?: true }> =>
     ipcRenderer.invoke('mobile:revokeDevice', args),
 
   listRuntimeAccessGrants: () => ipcRenderer.invoke('mobile:listRuntimeAccessGrants'),

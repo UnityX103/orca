@@ -24,6 +24,7 @@ export function isRuntimeFileOpenPosition(value: unknown): value is RuntimeFileO
 }
 
 /** A file main opened itself, which a window shows: layout-owner builds, local window only. */
+/** A file main opened itself, which a window shows: local window only. */
 export type RuntimeEditorFileOpen = {
   worktreeId: string
   filePath: string

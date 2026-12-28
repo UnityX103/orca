@@ -44,6 +44,8 @@ function makeConnection(options?: {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test stub supplies only fields read by the unit under test.
   const state = {
     runtime: {
+      isMode2031Subscribed: () => false,
+      holdHeadlessTerminalThroughExit: () => () => {},
       resolveLiveLeafForHandle: options?.resolveLiveLeafForHandle ?? (() => ({ ptyId: 'pty-1' })),
       getPtyExecutionHostMetadata: () => ({ incarnationId: 'inc-1' }),
       subscribeToTerminalData,
@@ -240,12 +242,12 @@ describe('installMultiplexSubscribeFrame async admission safety', () => {
     gate.resolve()
     await Promise.all([subA, subB])
 
-    expect(ctx.state.streams.size).toBe(TERMINAL_MULTIPLEX_MAX_ACTIVE_STREAMS_PER_CONNECTION)
-    expect(ctx.state.streams.has(201)).toBe(true)
-    expect(ctx.state.streams.has(202)).toBe(false)
     expect(ctx.streamErrors).toEqual([
       { streamId: 202, message: TERMINAL_MULTIPLEX_STREAM_LIMIT_ERROR }
     ])
+    expect(ctx.state.streams.size).toBe(TERMINAL_MULTIPLEX_MAX_ACTIVE_STREAMS_PER_CONNECTION)
+    expect(ctx.state.streams.has(201)).toBe(true)
+    expect(ctx.state.streams.has(202)).toBe(false)
     expect(ctx.emitted).toContainEqual({ type: 'end', streamId: 202 })
   })
 })

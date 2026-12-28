@@ -11,7 +11,7 @@ import {
   useWorkspaceLineageMenuActions
 } from './workspace-lineage-menu-actions'
 import { parseWorkspaceKey } from '../../../../../../shared/workspace/identity/workspace-scope'
-import { getDeleteStateForWorktreeHost } from '../deletion/worktree-delete-state-host-match'
+import { getDeleteStateForWorktreeHost } from '@/store/slices/worktrees/teardown/worktree-delete-state-host-match'
 import {
   getSharedWorkspaceStatus,
   isContextWorktreeDeletable,
@@ -30,6 +30,7 @@ import {
   useWorktreeContextMenuSecondaryActions
 } from './use-worktree-context-menu-secondary-actions'
 import { useWorktreeContextMenuRecycle } from './use-worktree-context-menu-recycle'
+import type { MenuAnchorPoint } from '@/components/ui/dropdown-menu-point-anchor'
 import { getWorktreeContextMenuBatchLabels } from './workspace-batch-action-labels'
 import { useTranslate } from '@/i18n/use-translate'
 import { appStoreActions } from '@/store/actions'
@@ -43,6 +44,8 @@ export type WorktreeContextMenuProps = {
   onAssignWorkspaceStatus?: (worktreeIds: readonly string[], status: string) => void
   onOpenChange?: (open: boolean) => void
   onLifecycleComplete?: () => void
+  /** The row stands for a workspace open in another window: alone, its menu only shows it or brings it back. */
+  windowMarker?: boolean
 }
 
 export function useWorktreeContextMenuModel({
@@ -76,7 +79,7 @@ export function useWorktreeContextMenuModel({
   const menuOpen = openedDeleteTarget !== null
   // Capture Option/Alt at menu open so Developer visibility cannot move items under the pointer.
   const [developerMenuRevealed, setDeveloperMenuRevealed] = useState(false)
-  const [menuPoint, setMenuPoint] = useState({ x: 0, y: 0 })
+  const [menuPoint, setMenuPoint] = useState<MenuAnchorPoint>({ x: 0, y: 0 })
   const [contextWorktrees, setContextWorktrees] = useState<readonly Worktree[]>(
     effectiveSelectedWorktrees
   )

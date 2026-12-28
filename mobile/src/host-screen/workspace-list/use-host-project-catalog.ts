@@ -6,7 +6,7 @@ import {
 } from '../../../../src/shared/execution-host/execution-host'
 import { useKeptByKey } from '../../hooks/use-kept-by-key'
 import { buildProjectSectionCatalog } from '../../worktree/project-sections/project-section-catalog'
-import type { ProjectSectionCatalog } from '../../worktree/workspace-list/workspace-list-sections'
+import type { ProjectSectionCatalog } from '../../worktree/project-sections/project-section-catalog'
 import { rowFiltersForView } from '../../worktree/workspace-list/workspace-view-settings'
 import type { SectionRepo } from '../../worktree/workspace-list/workspace-list-types'
 import type { HostScreenState } from '../use-host-screen-state'

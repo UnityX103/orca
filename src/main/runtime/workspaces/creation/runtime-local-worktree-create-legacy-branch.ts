@@ -3,7 +3,7 @@ import {
   BranchNamespaceConflictError,
   getBranchConflictKind
 } from '../../../git/refs/resolution/repo-branch-conflict'
-import { getSelectedReviewBranch } from '../../integrations/reviews/selected-review-branch'
+import { getSelectedReviewBranch } from '../../../workspaces/creation/selected-review-branch'
 import { resolveCreateBranchName } from '../../../git/worktrees/creation/resolve-create-branch-name'
 
 export async function resolveLegacyRemoteBranch(args: {

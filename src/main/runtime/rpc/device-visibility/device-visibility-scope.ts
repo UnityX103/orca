@@ -10,7 +10,7 @@ import {
   getWorktreeIdFromHostIdentity,
   isWorktreeHostIdentity
 } from '../../../../shared/worktree/host-qualified-identity'
-import { botOwnerOf } from '../../../bots/bot-workspace-place'
+import { botOwnerOf } from '../../../bots/workspaces/bot-workspace-place'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type { AgentWorkspaceSet } from '../../workspaces/process-listing/agent-workspace-set'
@@ -174,10 +174,11 @@ export function allowsDeviceNotification(
     return true
   }
   const ownerBotId = resolveNotificationOwnerBotId(runtime, event.worktreeId)
-  if (policy.visibility?.mode === 'restricted') {
-    if (!ownerBotId || !policy.visibility.allowedBotIds.includes(ownerBotId)) {
-      return false
-    }
+  if (
+    policy.visibility?.mode === 'restricted' &&
+    (!ownerBotId || !policy.visibility.allowedBotIds.includes(ownerBotId))
+  ) {
+    return false
   }
   const notif = policy.notifications
   if (!notif || notif.mode === 'all') {

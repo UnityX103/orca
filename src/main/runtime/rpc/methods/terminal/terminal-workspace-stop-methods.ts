@@ -36,6 +36,7 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
     name: 'terminal.stop',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalStop,
     handler: async (params, { runtime, callerScope }) => {
       const list = await callerTerminalList(runtime, params.worktree, callerScope)
@@ -49,7 +50,7 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
               params.worktree,
               params.expectedInstanceId
             )
-            return runtime.stopTerminalsForWorktree(params.worktree, { list })
+            return runtime.parts.stops.stopTerminalsForWorktree(params.worktree, { list })
           }
         },
         list
@@ -60,6 +61,7 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
     name: 'terminal.closeAll',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalCloseAll,
     handler: async (params, { runtime, callerScope }) => {
       const list = await callerTerminalList(runtime, params.worktree, callerScope)
@@ -73,7 +75,7 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
               params.worktree,
               params.expectedInstanceId
             )
-            return runtime.closeTerminalsForWorktree(params.worktree, { list })
+            return runtime.parts.stops.closeTerminalsForWorktree(params.worktree, { list })
           },
           outcome: closeOutcome,
           lostContact: terminalLostContact,
@@ -87,6 +89,7 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
     name: 'terminal.sleep',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalSleep,
     handler: async (params, { runtime, callerScope }) => {
       const list = await callerTerminalList(runtime, params.worktree, callerScope)
@@ -100,7 +103,7 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
               params.worktree,
               params.expectedInstanceId
             )
-            return runtime.sleepTerminalsForWorktree(params.worktree, { list })
+            return runtime.parts.stops.sleepTerminalsForWorktree(params.worktree, { list })
           },
           outcome: sleepOutcome,
           lostContact: terminalLostContact,
@@ -114,13 +117,18 @@ export const TERMINAL_WORKSPACE_STOP_METHODS = [
     name: 'terminal.stopExact',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalStopExact,
     handler: async (params, { runtime }) => {
       await runtime.assertTerminalWorkspaceInstance(params.worktree, params.expectedInstanceId)
-      return runtime.stopExactTerminalsForWorktree(params.worktree, params.expectedPtyIds, {
-        keepHistory: params.keepHistory,
-        targetOnly: params.targetOnly
-      })
+      return runtime.parts.stops.stopExactTerminalsForWorktree(
+        params.worktree,
+        params.expectedPtyIds,
+        {
+          keepHistory: params.keepHistory,
+          targetOnly: params.targetOnly
+        }
+      )
     }
   })
 ] as const

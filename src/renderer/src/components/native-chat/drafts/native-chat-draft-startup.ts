@@ -1,10 +1,12 @@
+import { subscribeAppStoreKeys } from '@/store/use-app-store-keys'
+import { retryReadyLaunchDrafts } from '@/store/native-chat/drafts/native-chat-launch-draft-recovery'
 import { useAppStore } from '../../../store/index'
-import { resolveNativeChatDraftOwner } from './native-chat-draft-owner'
+import { resolveNativeChatDraftOwner } from '@/store/native-chat/drafts/native-chat-draft-owner'
 import {
   hydrateNativeChatComposerDrafts,
   waitForNativeChatComposerDrafts
-} from '@/components/native-chat/drafts/native-chat-composer-draft-load'
-import { setNativeChatComposerDraftOwnerResolver } from '@/components/native-chat/drafts/native-chat-composer-draft-memory'
+} from '@/store/native-chat/drafts/native-chat-composer-draft-load'
+import { setNativeChatComposerDraftOwnerResolver } from '@/store/native-chat/drafts/native-chat-composer-draft-memory'
 import { recheckNativeChatComposerDraftImagesIn } from '@/components/native-chat/drafts/native-chat-composer-draft-image-check'
 import { hydrateNativeChatPromptStash } from '@/components/native-chat/drafts/native-chat-prompt-stash-store'
 import { emitPromptStashChangedWindowEvent } from '@/lib/prompt-stash-changed-window-event'
@@ -25,9 +27,15 @@ export function startNativeChatDraftLoad(): (() => void) | undefined {
   const stopStashEvents = window.api?.runtime?.onPromptStashChanged?.(({ workspaceId }) =>
     emitPromptStashChangedWindowEvent(LOCAL_EXECUTION_HOST_ID, workspaceId)
   )
+  const stopRecovery = subscribeAppStoreKeys(
+    ['unifiedTabsByWorktree', 'worktreesByRepo', 'repos'],
+    retryReadyLaunchDrafts
+  )
   void hydrateNativeChatComposerDrafts()
+
   void hydrateNativeChatPromptStash()
   return () => {
+    stopRecovery()
     stopRechecks?.()
     stopStashEvents?.()
   }

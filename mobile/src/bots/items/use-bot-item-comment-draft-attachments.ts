@@ -1,5 +1,5 @@
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import { useBotDraftImages } from '../use-bot-draft-images'
+import { useBotDraftImages } from '../core/use-bot-draft-images'
 import { useMobileNativeChatFileAttachments } from '../../session/native-chat/composer/attachments/use-mobile-native-chat-file-attachments'
 import {
   nativeChatTextWithFileReferences,

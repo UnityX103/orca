@@ -3,8 +3,6 @@ import type { NativeChatMediaViewerProps } from './native-chat-media-viewer-prop
 import { NativeChatMediaViewerDialogShell } from './NativeChatMediaViewerDialogShell'
 import { NativeChatMediaViewerBody } from './NativeChatMediaViewerBody'
 
-export type { NativeChatMediaViewerProps } from './native-chat-media-viewer-props'
-
 /** Full-window image viewer with notes: Annotate, numbered pins and boxes, and a Notes panel. */
 export function NativeChatMediaViewer(props: NativeChatMediaViewerProps): React.JSX.Element {
   const mediaKey =

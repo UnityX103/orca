@@ -337,5 +337,3 @@ export function useHostWorktreeCatalog(args: {
     ...discovery
   }
 }
-
-export type HostWorktreeCatalog = ReturnType<typeof useHostWorktreeCatalog>

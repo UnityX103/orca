@@ -23,7 +23,7 @@ import {
   type TaskFolderRollbackItem
 } from './task-folder-git'
 import { linkNestedCompanion } from './link-nested-companion'
-import { resolveCompanionMemberBranchName } from './task-folder-companion-branch'
+import { assignUniqueSegments } from './member-folder-names'
 
 export type ResolvedWorktreeMember = {
   memberId: string
@@ -40,33 +40,6 @@ export type ProjectMultiMemberWorktreePlan = {
   projectId: string
   anchor: ResolvedWorktreeMember
   companions: ResolvedWorktreeMember[]
-}
-
-function sanitizeSegment(name: string, fallback: string): string {
-  const cleaned = name
-    .trim()
-    .replaceAll(/[\\/]+/g, '-')
-    .replaceAll(/[^a-zA-Z0-9._-]+/g, '-')
-    .replace(/^\.+/, '')
-    .replace(/^-+|-+$/g, '')
-  return !cleaned || cleaned === '.git' ? fallback : cleaned
-}
-
-function assignUniqueSegments(
-  members: Omit<ResolvedWorktreeMember, 'segment'>[]
-): ResolvedWorktreeMember[] {
-  const used = new Set<string>()
-  return members.map((member, index) => {
-    const base = sanitizeSegment(member.displayName, `member-${index + 1}`)
-    let candidate = base
-    let suffix = 2
-    while (used.has(candidate.toLowerCase())) {
-      candidate = `${base}-${suffix}`
-      suffix += 1
-    }
-    used.add(candidate.toLowerCase())
-    return { ...member, segment: candidate }
-  })
 }
 
 /** Returns a multi-member plan for Git-rooted projects with 2+ members, or plain-folder projects with 1+ Git member. */
@@ -168,6 +141,11 @@ export function resolveProjectPrimaryMembersForWorktree(
   return { projectId: project.id, anchor, companions }
 }
 
+/** Git companions check out the anchor's branch name, so one repo's stored spelling must not shape it. */
+export function hasGitCompanion(plan: ProjectMultiMemberWorktreePlan | null): boolean {
+  return plan?.companions.some((companion) => companion.kind === 'git') === true
+}
+
 export async function materializeCompanionMembersForWorktree(args: {
   plan: ProjectMultiMemberWorktreePlan
   taskRootPath: string
@@ -232,12 +210,7 @@ export async function materializeCompanionMembersForWorktree(args: {
         continue
       }
 
-      const memberBranchName = await resolveCompanionMemberBranchName(
-        companion.sourcePath,
-        branchName
-      )
-
-      await addTaskFolderGitMember({
+      const baseRef = await addTaskFolderGitMember({
         repoPath: companion.sourcePath,
         memberDisplayName: companion.displayName,
         memberOverrideBase: memberBaseBranches?.[companion.memberId],
@@ -246,13 +219,13 @@ export async function materializeCompanionMembersForWorktree(args: {
         refreshRemoteBase: args.refreshRemoteBase,
         onWarning: (warning) => warnings.push(warning),
         checkoutPath,
-        branchName: memberBranchName
+        branchName
       })
       rollbacks.push({
         kind: 'git',
         sourcePath: companion.sourcePath,
         checkoutPath,
-        createdBranch: memberBranchName
+        createdBranch: branchName
       })
 
       await copyCompanionIncludedFiles(companion.sourcePath, checkoutPath)
@@ -278,7 +251,8 @@ export async function materializeCompanionMembersForWorktree(args: {
         checkoutPath,
         relativePath: companion.segment,
         ...(companion.repoId ? { repoId: companion.repoId } : {}),
-        branch: memberBranchName,
+        branch: branchName,
+        ...(baseRef ? { baseRef } : {}),
         ...(gitdirPath ? { gitdirPath } : {}),
         ...(gitMarkerInode ? { gitMarkerInode, gitMarkerIdentityOrigin: 'creation' as const } : {}),
         branchCreatedByOrca: true

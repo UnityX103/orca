@@ -79,48 +79,52 @@ import { MobileSessionHeaderMoreMenu } from './MobileSessionHeaderMoreMenu'
 Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true)
 
 function makeController(
-  tab: MobileSessionController['sessionTabs'][number]
+  tab: MobileSessionController['tabState']['sessionTabs'][number]
 ): MobileSessionController {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Test stub supplies only the controller fields MobileSessionHeaderMoreMenu reads for file/markdown tabs.
   return {
-    hostId: 'host-1',
-    worktreeId: 'wt-mida',
-    isFolderWorkspaceRoute: false,
-    isFloatingWorkspaceRoute: false,
-    headerMoreActionsTarget: {
-      scopeKey: mobileSessionHeaderMenuScopeKey('host-1', 'wt-mida'),
-      tabId: tab.id
+    route: {
+      hostId: 'host-1',
+      worktreeId: 'wt-mida',
+      isFolderWorkspaceRoute: false,
+      isFloatingWorkspaceRoute: false
     },
-    setHeaderMoreActionsTarget: vi.fn(),
-    showAgentSessionHistoryAction: false,
-    openAgentSessionHistory: vi.fn(),
-    canSplitTerminals: false,
-    terminalSplitActive: false,
-    setShowTerminalLayout: vi.fn(),
-    activeSessionTab: tab,
-    activeSessionTabId: tab.id,
-    sessionTabs: [tab],
-    connState: 'connected',
-    createTabBusy: false,
-    handleOpenQuickCommands: vi.fn(),
-    client: null,
-    hostCapabilities: null,
-    activeHandle: null,
-    nativeChatController: { isTabChatView: () => false },
-    nativeChatTranscriptIsLocalReadable: () => false,
-    toggleTabChatView: vi.fn(),
-    terminalModes: new Map(),
-    toggleDisplayMode: vi.fn(),
-    setRenameTarget: vi.fn(),
-    handleClearTerminal: vi.fn(),
-    markdownDocs: new Map(),
-    copyMarkdownText: vi.fn(),
-    discardMarkdownLocalContent: vi.fn(),
-    readFileTab: vi.fn(),
-    browserHostSupport: { hardReload: false },
-    handleBrowserHardReload: vi.fn(),
-    closeWithBulkActions: () => [],
-    showToast: vi.fn()
+    sheets: {
+      headerMoreActionsTarget: {
+        scopeKey: mobileSessionHeaderMenuScopeKey('host-1', 'wt-mida'),
+        tabId: tab.id
+      },
+      setHeaderMoreActionsTarget: vi.fn(),
+      setShowTerminalLayout: vi.fn(),
+      setRenameTarget: vi.fn()
+    },
+    panelRoutes: {
+      showAgentSessionHistoryAction: false,
+      openAgentSessionHistory: vi.fn(),
+      createTabBusy: false,
+      handleOpenQuickCommands: vi.fn()
+    },
+    terminalWebview: { canSplitTerminals: false, terminalSplitActive: false },
+    selection: { activeSessionTab: tab },
+    tabState: { activeSessionTabId: tab.id, sessionTabs: [tab], activeHandle: null },
+    connection: { connState: 'connected', client: null, hostCapabilities: null },
+    nativeChat: {
+      nativeChatController: { isTabChatView: () => false },
+      nativeChatTranscriptIsLocalReadable: () => false,
+      toggleTabChatView: vi.fn()
+    },
+    terminalState: { terminalModes: new Map() },
+    streamDisplay: { toggleDisplayMode: vi.fn() },
+    terminalCreate: { handleCreateTerminal: vi.fn() },
+    terminalInput: { handleClearTerminal: vi.fn() },
+    documents: { markdownDocs: new Map() },
+    markdownActions: { copyMarkdownText: vi.fn(), discardMarkdownLocalContent: vi.fn() },
+    documentReaders: { readFileTab: vi.fn() },
+    hostFeatures: { browserHostSupport: { hardReload: false } },
+    contentCreate: { handleBrowserHardReload: vi.fn() },
+    bulkClose: { closeWithBulkActions: () => [] },
+    bot: { routeBot: null },
+    feedback: { showToast: vi.fn() }
   } as unknown as MobileSessionController
 }
 
@@ -242,7 +246,7 @@ describe('MobileSessionHeaderMoreMenu file sharing', () => {
       copyAction?.onPress()
       await Promise.resolve()
     })
-    expect(controller.copyMarkdownText).toHaveBeenCalledWith(
+    expect(controller.markdownActions.copyMarkdownText).toHaveBeenCalledWith(
       'orcaTabId: tab-chat-1\ntabKind: chat\norcaSessionId: sess-123',
       'Tab ID copied',
       'Could not copy tab ID'

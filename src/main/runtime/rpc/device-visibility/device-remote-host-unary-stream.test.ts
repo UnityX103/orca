@@ -4,7 +4,7 @@ import type { DeviceAccessPolicy } from '../../../../shared/remote-runtime/pairi
 import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import { holdPairedServerAsk } from '../../orchestration/db/federation/paired-server-asks-store'
 import { OrchestrationDb } from '../../orchestration/db/orchestration-db'
-import { listedBotsFacts } from '../methods/bots-list-facts'
+import { listedBotsFacts } from '../methods/bots/roster/list-facts'
 import { createDeviceRpcStreamEmitAdapter } from './device-rpc-dispatch-policy'
 import {
   filterDeviceRpcUnaryResult,

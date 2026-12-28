@@ -16,7 +16,7 @@ import {
   useNativeChatMediaViewerFocus,
   type NativeChatMediaViewerFocusSession
 } from './use-native-chat-media-viewer-focus'
-import { clearNativeChatComposerDraftsForTests } from '../../drafts/native-chat-draft-reset'
+import { clearNativeChatComposerDraftsForTests } from '../../../../store/native-chat/drafts/native-chat-draft-reset'
 
 beforeEach(() => {
   clearNativeChatComposerDraftsForTests()

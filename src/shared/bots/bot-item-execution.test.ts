@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { makeTestBotItem } from './bot-item.test-fixture'
-import type { BotItemLinkView } from './bot-items'
+import { makeTestBotItem } from './items/bot-item.test-fixture'
+import type { BotItemLinkView } from './items/bot-items'
 import {
   botItemExecution,
   botItemPromotedExecutionKeys,

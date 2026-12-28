@@ -35,6 +35,7 @@ export async function createLiveProfileStateStore(
   options: ProfileStateStoreFactoryOptions & {
     initializeHomeWorkspace?: boolean
     assignOnboardingAgentSurfaceCohort?: () => OnboardingAgentSurfaceCohort
+    leaveUsageSharingUnset?: boolean
   },
   workerOptions: ProfileStateWorkerAuthorityOptions = {}
 ): Promise<ProfileStateStoreFactoryResult> {

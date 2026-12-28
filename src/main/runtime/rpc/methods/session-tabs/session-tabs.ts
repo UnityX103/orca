@@ -1,12 +1,22 @@
+import {
+  assertSessionTabsSubscriptionAllowed,
+  createOrderedSessionTabsUpdateDeliverer,
+  verifySessionTabsSnapshot
+} from '../../device-visibility/device-remote-host-session-tabs-guard'
 import { isDeepStrictEqual } from 'node:util'
 import { readCreatedWorkspaceLaunch } from '../../../../agent-launch/agent-launch-created-workspace'
 import { getExplicitWorktreeIdSelector } from '../../../workspaces/catalog/runtime-worktree-selection'
 import { worktreeIdentityKey, worktreeIdsEqual } from '../../../../../shared/worktree/id'
 import { defineMethod, defineStreamingMethod } from '../../core'
 import { SessionTabListRead } from '../../../../../shared/rpc-contract/session-tabs/session-tabs-schemas-params'
+import { SessionTabsSubscribeAllParams } from '../../../../../shared/rpc-contract/session-tabs/session-tabs-params'
 import { unreadVerdictClient } from '../../../../bots/team-share/teammate-rules'
 import { SESSION_TAB_CLOSE_METHODS } from './session-tab-close-methods'
-import { listSessionTabsInventory, projectSessionTabsForClient } from './session-tabs-inventory'
+import {
+  listSessionTabsInventory,
+  projectSessionTabsForClient,
+  subscribeSessionTabsInventory
+} from './session-tabs-inventory'
 import { SESSION_TAB_MARKDOWN_METHODS } from './session-tab-markdown-methods'
 import { SESSION_TAB_MUTATION_METHODS } from './session-tab-mutation-methods'
 import { SESSION_TAB_SHELL_CHOICE_METHODS } from './session-tab-shell-choice-methods'
@@ -17,19 +27,12 @@ import { createSessionTabsSenderDelta } from './session-tabs-sender-delta'
 import { MOBILE_BRIDGE_STREAM_EVENT_PAYLOAD_BUDGET_BYTES } from '../../../../../shared/mobile-bridge/mobile-bridge-frame-bytes'
 import { resolveSessionTabUnread, sessionTabsShowAnyPane } from './session-tab-unread-projection'
 import { prepareStructuredTabsIfSupported } from './structured-session-tab-restore'
-import '../../../../../shared/remote-runtime/protocol/protocol-version'
 import { createSessionTabsTabDeltaEncoder } from '../../../../../shared/remote-runtime/session-graph/session-tabs-tab-delta'
 import {
-  SESSION_TABS_SUBSCRIBE_ALL_METHOD,
   SESSION_TABS_UNSUBSCRIBE_METHOD,
   SESSION_TABS_UNSUBSCRIBE_ALL_METHOD
 } from './session-tabs-unsubscribe'
 import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../../../shared/sidebar-list/feed/sidebar-inputs-switch'
-import {
-  assertSessionTabsSubscriptionAllowed,
-  createOrderedSessionTabsUpdateDeliverer,
-  verifySessionTabsSnapshot
-} from '../../device-visibility/device-remote-host-session-tabs-guard'
 
 export const SESSION_TAB_METHODS = [
   SESSION_TAB_LIST_METHOD,
@@ -37,6 +40,7 @@ export const SESSION_TAB_METHODS = [
     name: 'session.tabs.listAll',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'filtered', hostWindow: 'none' } },
     params: null,
     handler: async (_params, context) => {
       await prepareStructuredTabsIfSupported(context)
@@ -51,6 +55,7 @@ export const SESSION_TAB_METHODS = [
     name: 'session.tabs.subscribe',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: SessionTabListRead,
     handler: async (params, context, emit) => {
       const {
@@ -93,7 +98,7 @@ export const SESSION_TAB_METHODS = [
         // Switch point: a phone holding the workspace's session open is looking at it.
         const closePhoneSession =
           ORCA_SIDEBAR_INPUTS_IS_MAIN && clientKind === 'mobile' && !watching
-            ? runtime.sidebarFacts?.readAndHoldPhoneSession(worktreeId, callerScope)
+            ? runtime.parts.sidebar.sidebarFacts?.readAndHoldPhoneSession(worktreeId, callerScope)
             : undefined
         runtime.registerSubscriptionCleanup(
           subscriptionId,
@@ -177,7 +182,7 @@ export const SESSION_TAB_METHODS = [
       // Verdicts move on every agent step; project and re-send only when this workspace's unread tabs change.
       const stopObservingVerdicts =
         unreadClient === 'mobile'
-          ? runtime.onAgentListChanged((paneKeys) => {
+          ? runtime.agentList.subscribe((paneKeys) => {
               if (
                 released ||
                 !currentSnapshot ||
@@ -221,7 +226,7 @@ export const SESSION_TAB_METHODS = [
           return
         }
         const viewed = watching
-          ? await runtime.listViewedSessionTabs(params.worktree, watching)
+          ? await runtime.clientTabLists.readViewed(params.worktree, watching)
           : null
         const initial =
           viewed?.frame ?? (await runtime.listMobileSessionTabs(params.worktree, pairedDeviceId))
@@ -304,7 +309,14 @@ export const SESSION_TAB_METHODS = [
     }
   }),
   SESSION_TABS_UNSUBSCRIBE_METHOD,
-  SESSION_TABS_SUBSCRIBE_ALL_METHOD,
+  defineStreamingMethod({
+    name: 'session.tabs.subscribeAll',
+    permission: 'workspace',
+    share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'filtered', hostWindow: 'none' } },
+    params: SessionTabsSubscribeAllParams,
+    handler: (params, context, emit) => subscribeSessionTabsInventory(context, emit, params?.scope)
+  }),
   SESSION_TABS_UNSUBSCRIBE_ALL_METHOD,
   ...SESSION_TAB_MARKDOWN_METHODS
 ]

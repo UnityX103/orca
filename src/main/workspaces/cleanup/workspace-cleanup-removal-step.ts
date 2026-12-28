@@ -19,14 +19,9 @@ import {
   collectWorkspaceCleanupWorkspaces,
   type WorkspaceCleanupWorkspace
 } from './workspace-cleanup-run-evidence'
-import {
-  readPairedFolderChildren,
-  type PairedFolderChildren
-} from './workspace-cleanup-paired-folder-children'
-import {
-  readWorkspaceCleanupTerminalActivity,
-  TERMINAL_ACTIVITY_BLOCKER
-} from './workspace-cleanup-terminal-activity'
+import * as paired from './workspace-cleanup-paired-folder-children'
+import * as termAct from './workspace-cleanup-terminal-activity'
+import { tagCleanupFailure } from '../../telemetry/bot-cleanup-outcomes'
 import { evaluateWithCleanupBlocker } from './workspace-cleanup-host-evidence'
 import { keptRunOutcome } from './workspace-cleanup-run-summary'
 import {
@@ -36,7 +31,7 @@ import {
 import {
   createPassBotAutomationIndex,
   type BotAutomationIndex
-} from './workspace-cleanup-bot-holds'
+} from './scan/workspace-cleanup-bot-holds'
 
 /** The evaluator's verdict plus the checks only a live host can make; any doubt keeps the workspace. */
 async function decideWorkspaceCleanup(
@@ -61,12 +56,12 @@ async function decideWorkspaceCleanup(
   ) {
     return { action: 'keep', cause: 'archive-script', reason }
   }
-  const terminals = await readWorkspaceCleanupTerminalActivity(
+  const terminals = await termAct.readWorkspaceCleanupTerminalActivity(
     runtime,
     workspace.ref.worktreeId,
     workspace.paneAgentStates
   )
-  const terminalBlocker = TERMINAL_ACTIVITY_BLOCKER[terminals]
+  const terminalBlocker = termAct.TERMINAL_ACTIVITY_BLOCKER[terminals]
   if (terminalBlocker) {
     // Probed only for a would-remove verdict; the evaluator still owns the cause and its priority.
     return evaluateWithCleanupBlocker(workspace.input, terminalBlocker, workspace.policy, now)
@@ -96,7 +91,7 @@ export async function decideWorkspaceCleanups(
   workspaces: readonly WorkspaceCleanupWorkspace[],
   now: number,
   options?: {
-    readPairedFolderChildren?: () => Promise<PairedFolderChildren>
+    readPairedFolderChildren?: () => Promise<paired.PairedFolderChildren>
     store?: RuntimeStore
     signal?: AbortSignal
     usageLimitChecker?: BotUsageLimitHoldChecker | null
@@ -157,7 +152,7 @@ export type CleanupRemovalTarget<TRef> = {
 }
 
 type FolderRecheckResult =
-  | { kind: 'failed'; error: string }
+  | { kind: 'failed' | 'aborted'; error: string }
   | {
       kind: 'checked'
       allGoing: boolean
@@ -177,6 +172,7 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
   now: () => number
   readAutomationIndex?: () => BotAutomationIndex
   expectedBranches?: Readonly<Record<string, string>>
+  unattended?: boolean
   signal?: AbortSignal
 }): Promise<
   { ref: TRef; reason: NonNullable<WorkspaceCleanupRunRow['reason']>; outcome: RemovalOutcome }[]
@@ -226,7 +222,7 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
               ? { folderKey }
               : { worktreeId: workspace.ref.worktreeId, withFolderSiblings: false }),
             // Always re-read connected paired servers before removal so newly attached members hold the folder.
-            readPairedFolderChildren: () => readPairedFolderChildren(runtime),
+            readPairedFolderChildren: () => paired.readPairedFolderChildren(runtime),
             readAutomationIndex,
             signal
           })
@@ -261,14 +257,20 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
             })
           check = { kind: 'checked', allGoing, byId }
         } catch (error) {
-          check = { kind: 'failed', error: describeRemovalError(error) }
+          const kind = signal?.aborted ? 'aborted' : 'failed'
+          check = { kind, error: describeRemovalError(error) }
         }
         if (folderKey) {
           folderRechecks.set(folderKey, check)
         }
       }
-      if (check.kind === 'failed') {
-        results.push({ ref, reason, outcome: { outcome: 'failed', error: check.error } })
+      if (check.kind !== 'checked') {
+        const st = check.kind === 'aborted' || signal?.aborted ? 'aborted' : 'recheck_failed'
+        results.push({
+          ref,
+          reason,
+          outcome: tagCleanupFailure({ outcome: 'failed', error: check.error }, st)
+        })
         continue
       }
       const entry = check.byId.get(workspace.ref.worktreeId)
@@ -289,13 +291,10 @@ export async function removeWorkspacesForCleanup<TRef>(args: {
         continue
       }
       const outcome = await deleteCheckedWorkspace({
-        runtime,
-        store,
+        ...args,
         workspace: entry.workspace,
         recheck: entry.evaluation,
-        readAutomationIndex,
-        now: args.now,
-        signal
+        readAutomationIndex
       })
       if (folderKey && outcome.outcome !== 'removed' && outcome.outcome !== 'archived') {
         folderRechecks.delete(folderKey)

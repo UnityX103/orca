@@ -306,15 +306,49 @@ export function projectWorktreeRecycleActions(
   }
   const target = { kind: 'environment' as const, environmentId }
   return {
-    readAvailability: () => callRuntimeRpc(target, 'worktree.recycleAvailability', { repoId }),
-    readPool: (estimate) => callRuntimeRpc(target, 'worktree.recyclePool', { repoId, estimate }),
-    readRule: () => callRuntimeRpc(target, 'worktree.recycleRule', { repoId }),
-    approveRule: (hash) => callRuntimeRpc(target, 'worktree.approveRecycleRule', { repoId, hash }),
+    readAvailability: () =>
+      callRuntimeRpc<Awaited<ReturnType<RecycleActions['readAvailability']>>>(
+        target,
+        'worktree.recycleAvailability',
+        { repoId }
+      ),
+    readPool: (estimate) =>
+      callRuntimeRpc<Awaited<ReturnType<RecycleActions['readPool']>>>(
+        target,
+        'worktree.recyclePool',
+        { repoId, estimate }
+      ),
+    readRule: () =>
+      callRuntimeRpc<Awaited<ReturnType<RecycleActions['readRule']>>>(
+        target,
+        'worktree.recycleRule',
+        { repoId }
+      ),
+    approveRule: (hash) =>
+      callRuntimeRpc<Awaited<ReturnType<RecycleActions['approveRule']>>>(
+        target,
+        'worktree.approveRecycleRule',
+        { repoId, hash }
+      ),
     reconcile: (selection) =>
-      callRuntimeRpc(target, 'worktree.reconcileRecyclePool', { repoId, selection }),
+      callRuntimeRpc<Awaited<ReturnType<RecycleActions['reconcile']>>>(
+        target,
+        'worktree.reconcileRecyclePool',
+        { repoId, selection }
+      ),
     recycle: (request) =>
-      callRuntimeRpc(target, 'worktree.recycle', request, { timeoutMs: 240_000 }),
+      callRuntimeRpc<Awaited<ReturnType<RecycleActions['recycle']>>>(
+        target,
+        'worktree.recycle',
+        request,
+        { timeoutMs: 240_000 }
+      ),
     evict: (request) =>
-      callRuntimeRpc(target, 'worktree.evictRecyclePool', request, { timeoutMs: 240_000 })
+      callRuntimeRpc<Awaited<ReturnType<RecycleActions['evict']>>>(
+        target,
+        'worktree.evictRecyclePool',
+        request,
+        { timeoutMs: 240_000 }
+      )
   }
 }

@@ -8,7 +8,7 @@ import {
   sanitizeEnglishWorktreeBranchName,
   sanitizeEnglishWorktreeBranchSegments,
   sanitizeEnglishWorktreeName
-} from '../../ipc/worktrees/paths/worktree-name-sanitization'
+} from '../paths/worktree-name-sanitization'
 
 export type ResolvedEnglishCreateNames = {
   sanitizedName: string

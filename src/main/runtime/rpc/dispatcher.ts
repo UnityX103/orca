@@ -1,4 +1,11 @@
 import {
+  createDeviceDispatchRunner,
+  type DeviceAccessPolicyResolver,
+  type DevicePolicyHostLookups
+} from './device-visibility/device-rpc-dispatch-policy'
+import { MOBILE_TASK_FILE_METHODS } from './server/runtime-rpc-mobile-method-routing'
+import { afterRequestWrites } from '../../persistence/request-write-scope'
+import {
   isStreamingMethod,
   type RpcAnyMethodDeclaration,
   type RpcEnvelopeMeta,
@@ -18,33 +25,22 @@ import { mapDispatcherError } from './responses/dispatcher-error-response'
 import { createDispatcherStreamingFeatureEmitter } from './dispatch/dispatcher-streaming-feature-emitter'
 import { recordRuntimeFeatureInteraction } from './dispatch/runtime-feature-interaction'
 import type { RpcCallerScope } from './callers/rpc-caller-scope'
-import {
-  invokeLocalRpcMethodHandler,
-  routeUnaryBrowserRpc
-} from './dispatch/dispatcher-unary-handler'
+import { runWithActiveRpcCaller } from './callers/active-call'
+import { activeRpcDesktopBridgeRequester } from '../desktop-browser-bridge/desktop-browser-bridge-requester'
 import { admitRpcRequest } from './dispatch/rpc-request-admission-prologue'
 import { resolveOrcadFeatureRequirement, rpcMethodFeatureWait } from './startup/orcad-readiness'
 import { LazyRpcMethodLoader, type LazyRpcMethodGroup } from './lazy-rpc-method-group'
-import {
-  createDeviceDispatchRunner,
-  type DeviceAccessPolicyResolver,
-  type DeviceDispatchRunner,
-  type DevicePolicyHostLookups
-} from './device-visibility/device-rpc-dispatch-policy'
+import { trackOrchestrationRequest } from '../orchestration/pending-orchestration-requests'
 import { traceTrackedRpcCall } from '../../observability/slow-rpc-trace'
 
-export type DispatcherOptions = {
+export type DispatcherOptions = DevicePolicyHostLookups & {
+  resolveDeviceAccessPolicy?: DeviceAccessPolicyResolver
   runtime: OrcaRuntimeService
   methods: readonly RpcAnyMethodDeclaration[]
   /** Optional lazy method groups loaded on first dispatch of a matching method name. */
   lazyGroups?: readonly LazyRpcMethodGroup[]
   /** Pins every call to this scope, for in-process bridges that relay a non-owner caller. */
   callerScope?: RpcCallerScope
-  /** Optional per-device visibility and notification policy resolver for paired clients. */
-  resolveDeviceAccessPolicy?: DeviceAccessPolicyResolver
-  /** Optional host lookups used when evaluating per-device remote host exclusion. */
-  isOwnWslHost?: DevicePolicyHostLookups['isOwnWslHost']
-  listOwnWslEnvironmentIds?: DevicePolicyHostLookups['listOwnWslEnvironmentIds']
 }
 
 type AdmittedUnaryCall = {
@@ -59,7 +55,8 @@ export class RpcDispatcher {
   private readonly lazyLoader: LazyRpcMethodLoader
   private readonly orchestrationRouting: OrchestrationDispatchRouting
   private readonly pinnedCallerScope: RpcCallerScope | undefined
-  private readonly deviceDispatch: DeviceDispatchRunner
+
+  private readonly deviceDispatch: ReturnType<typeof createDeviceDispatchRunner>
 
   constructor({
     runtime,
@@ -67,15 +64,11 @@ export class RpcDispatcher {
     lazyGroups = [],
     callerScope,
     resolveDeviceAccessPolicy,
-    isOwnWslHost,
-    listOwnWslEnvironmentIds
+    ...lookups
   }: DispatcherOptions) {
+    this.deviceDispatch = createDeviceDispatchRunner(runtime, resolveDeviceAccessPolicy, lookups)
     this.runtime = runtime
     this.pinnedCallerScope = callerScope
-    this.deviceDispatch = createDeviceDispatchRunner(runtime, resolveDeviceAccessPolicy, {
-      isOwnWslHost,
-      listOwnWslEnvironmentIds
-    })
     this.lazyLoader = new LazyRpcMethodLoader(methods, lazyGroups)
     this.orchestrationRouting = new OrchestrationDispatchRouting(runtime)
   }
@@ -123,7 +116,9 @@ export class RpcDispatcher {
         await featureWait
       }
       options?.beforeInvoke?.()
-      return successResponse(request.id, meta, await this.runScopedUnary(admission, options))
+      const invocation = this.invokeUnary(admission, options)
+      const result = await trackOrchestrationRequest(request.method, invocation)
+      return successResponse(request.id, meta, result)
     } catch (error) {
       options?.onHandlerError?.(error)
       if (probeEmulator) {
@@ -162,42 +157,54 @@ export class RpcDispatcher {
       return
     }
     const { method, request, params, caller } = admission
+    const signals = [options?.signal, options?.connectionSignal]
+    const featureWait = rpcMethodFeatureWait(
+      resolveOrcadFeatureRequirement(method.requires, params),
+      signals
+    )
     try {
-      const featureWait = rpcMethodFeatureWait(
-        resolveOrcadFeatureRequirement(method.requires, params),
-        [options?.signal, options?.connectionSignal]
-      )
       if (featureWait) {
         await featureWait
       }
       if (!isStreamingMethod(method)) {
-        const result = await this.runScopedUnary({ method, request, params, caller }, options)
-        reply(successResponse(request.id, meta, result))
+        const trace = { scope: 'remote-server', method: request.method, params, signals } as const
+        const response = await traceTrackedRpcCall(trace, async () => {
+          const invocation = this.invokeUnary({ method, request, params, caller }, options)
+          const result = await trackOrchestrationRequest(request.method, invocation)
+          return successResponse(request.id, meta, result)
+        })
+        reply(response)
         return
       }
-      const { emit, recordedFeatureInteractions } = createDispatcherStreamingFeatureEmitter(
-        this.runtime,
-        request,
-        meta,
-        reply
-      )
+    } catch (error) {
+      reply(mapDispatcherError(request, meta, error))
+      return
+    }
+
+    const { emit, recordedFeatureInteractions } = createDispatcherStreamingFeatureEmitter(
+      this.runtime,
+      request,
+      meta,
+      reply
+    )
+    try {
       const result = await this.deviceDispatch.runStreaming(
         request.method,
         params,
         options,
         emit,
-        (filteredEmit, effectiveParams, scopedOptions) =>
+        (send, effective, scoped) =>
           method.handler(
-            effectiveParams,
+            effective,
             rpcCallContext(
               this.runtime,
               request,
-              scopedOptions,
+              scoped,
               this.pinnedCallerScope,
               caller,
-              effectiveParams
+              effective
             ),
-            filteredEmit
+            send
           )
       )
       recordRuntimeFeatureInteraction(
@@ -234,15 +241,47 @@ export class RpcDispatcher {
     return loadPending ? loadPending.then(runAdmit) : runAdmit()
   }
 
-  private async invokeUnary(
+  private invokeUnary(
+    call: AdmittedUnaryCall,
+    options: RpcDispatchStreamingOptions | undefined
+  ): Promise<unknown> {
+    return this.deviceDispatch.runUnary(
+      call.request.method,
+      call.params,
+      options,
+      (params, scoped) => this.invokeAdmittedUnary({ ...call, params }, scoped)
+    )
+  }
+
+  private async invokeAdmittedUnary(
     { request, method, params, caller }: AdmittedUnaryCall,
     options: RpcDispatchStreamingOptions | undefined
   ): Promise<unknown> {
     const { runtime, pinnedCallerScope: scope } = this
     const context = guardedRpcCallContext(runtime, request, options, scope, caller, params)
-    const browserRouted = await routeUnaryBrowserRpc(runtime, request, params, context)
-    if (browserRouted.handled) {
-      return browserRouted.result
+    // Runtime test fakes may omit client-hosted browser routing.
+    const clientHostedBrowser = await (runtime.browserRpcRouting?.routeToClientPages(
+      request.method,
+      params,
+      context.caller
+    ) ?? { handled: false as const })
+    if (clientHostedBrowser.handled) {
+      const { result } = clientHostedBrowser
+      recordRuntimeFeatureInteraction(runtime, request.method, result, undefined, request.params)
+      return result
+    }
+    const desktopBrowser = await (runtime.browserRpcRouting?.routeToDesktopBridge(
+      request.method,
+      params,
+      request.orchestrationCompatibilityEvidence
+        ? {
+            ...context,
+            orchestrationCompatibilityEvidence: request.orchestrationCompatibilityEvidence
+          }
+        : context
+    ) ?? { handled: false as const })
+    if (desktopBrowser.handled) {
+      return desktopBrowser.result
     }
 
     const { compatibility, legacyCoordinator } = await this.orchestrationRouting.resolveLegacy(
@@ -272,17 +311,43 @@ export class RpcDispatcher {
       effectiveParams,
       context,
       legacyCoordinator,
-      (callerFingerprint, mutation) =>
-        invokeLocalRpcMethodHandler({
-          method,
-          request,
-          effectiveParams,
-          context,
-          compatibility,
-          legacyCoordinator,
-          callerFingerprint,
-          mutation
-        })
+      (callerFingerprint, mutation) => {
+        const legacyCoordinatorRunId = legacyCoordinator?.revalidate()
+        // With main owning the layout, no reply goes out before the writes its call queued commit.
+        // A layout-write method's reply already waits, and names the frame after its writes.
+        const answer = (call: () => unknown): unknown =>
+          method.answersLayoutWrite !== true ? afterRequestWrites(async () => call()) : call()
+        return runWithActiveRpcCaller(
+          context.caller,
+          () =>
+            answer(() =>
+              method.handler(effectiveParams, {
+                ...context,
+                authenticatedCallerFingerprint:
+                  mutation?.identity.callerFingerprint ?? callerFingerprint,
+                recordMutationReceipt: mutation?.recordReceipt,
+                markWorkerDoneMutationEffectFree: mutation?.markWorkerDoneEffectFree,
+                markMutationEffectPossible: mutation?.markEffectPossible,
+                checkpointMutationReceipt: mutation?.checkpointReceipt,
+                pendingMutationCheckpoint: mutation?.pendingCheckpoint,
+                orchestrationMutation: mutation?.identity,
+                replayedMutationReceipt: mutation?.replayedReceipt,
+                legacyCoordinatorRunId,
+                legacyCoordinatorAuthority: legacyCoordinator?.authority,
+                revalidateLegacyCoordinator: legacyCoordinator?.revalidate,
+                orchestrationCompatibilityCallerAuthority:
+                  compatibility.orchestrationCompatibilityCallerAuthority,
+                orchestrationCompatibilityEvidence: request.orchestrationCompatibilityEvidence
+              })
+            ),
+          request.orchestrationCompatibilityEvidence?.agentSessionId,
+          context.deviceSelf?.clientInstanceId(),
+          context.clientKind === 'mobile' &&
+            context.clientCapabilities?.includes('mobile.task-folders.v1') === true &&
+            MOBILE_TASK_FILE_METHODS.has(request.method),
+          activeRpcDesktopBridgeRequester(context, request.orchestrationCompatibilityEvidence)
+        )
+      }
     )
     if (request.method.startsWith('orchestration.')) {
       queueMicrotask(() => {
@@ -293,18 +358,6 @@ export class RpcDispatcher {
     }
     recordRuntimeFeatureInteraction(runtime, request.method, result, undefined, request.params)
     return result
-  }
-
-  private runScopedUnary(
-    call: AdmittedUnaryCall,
-    options: RpcDispatchStreamingOptions | undefined
-  ): Promise<unknown> {
-    return this.deviceDispatch.runUnary(
-      call.request.method,
-      call.params,
-      options,
-      (params, scopedOptions) => this.invokeUnary({ ...call, params }, scopedOptions)
-    )
   }
 
   private meta(): RpcEnvelopeMeta {

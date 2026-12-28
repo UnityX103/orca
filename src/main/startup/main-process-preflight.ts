@@ -1,10 +1,10 @@
 import { installElectronNativeServices } from '../host/electron-native-services'
 import { captureBackendBootstrap } from '../backend-desktop/backend-supervisor'
 import { app } from 'electron'
+import os from 'node:os'
 import { join } from 'node:path'
 import { maybeRedirectCliLaunch } from './cli-launch/cli-launch-redirect'
 import { runProfileStateRecoveryPreflight } from './profile-startup/profile-state-recovery-preflight'
-import { configureSOrcaProfile } from './profile-startup/sorca-profile-preflight'
 import { argvRequestsServeMode, normalizeServeModeArgv } from './serve-launch/serve-mode-argv'
 import {
   configureDevUserDataPath,
@@ -32,8 +32,7 @@ import { configureLinuxDevShmUsage } from './linux-runtime/linux-dev-shm-policy'
 import {
   isStartupDiagnosticsEnabled,
   logStartupDiagnostic
-} from './diagnostics/startup-diagnostics'
-import { preLockStartupDiagnosticDetails } from './diagnostics/preflight-startup-diagnostic-details'
+} from '../diagnostics/startup-diagnostics'
 import { startEventLoopDelayProbe } from '../diagnostics/event-loop-delay-probe'
 import { readMainPowerContext } from '../power/read-main-power-context'
 import {
@@ -44,13 +43,17 @@ import {
 import { setSpawnObserver } from '@orca/process-host/spawn-observer'
 import { installMainProcessLaunchers } from './main-process-launchers'
 import { reserveServeStdoutForReadiness } from '../server/serve-stdout-boundary'
-import { createServeDesktopActivationGate } from './serve-launch/serve-desktop-activation'
+import {
+  createServeDesktopActivationGate,
+  type DesktopActivationRequest
+} from './serve-launch/serve-desktop-activation'
 import {
   shouldBypassSingleInstanceLock,
   shouldSkipSingleInstanceLock,
   acquireSingleInstanceLock,
   logSingleInstanceLockBypass,
-  logSingleInstanceLockFailure
+  logSingleInstanceLockFailure,
+  type SecondInstanceLaunchKind
 } from './profile-startup/single-instance-lock'
 import { SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE } from '../../shared/app-lifecycle/launch/single-instance-exit-code'
 import { setAppEnvironment } from '../../shared/app-lifecycle/app-environment'
@@ -62,7 +65,6 @@ import { selectLinuxKeyringBackend } from './linux-runtime/select-linux-keyring-
 import { initDataPath, getCanonicalUserDataPath } from '../persistence/loading-store/user-data-path'
 import { applyMacPressAndHoldDefaultAtStartup } from '../window/desktop-integration/macos-press-and-hold-default'
 import { configureSessionParseCachePersistence } from '../ai-vault/parse-cache/session-parse-cache-options'
-import '../orca-profiles/profile-index-store'
 // oxfmt-ignore
 import { getProfileUserDataPath, initOrcaProfilePaths } from '../orca-profiles/profile-storage-paths'
 import { recoverPendingProfileProjectMoves } from '../orca-profiles/project-transfer/profile-project-move-intent'
@@ -90,28 +92,28 @@ import { acquireProfileStateRuntimeAdmission } from '../persistence/profile-stat
 import { getActiveProfileStateLocation } from '../persistence/profile-state/offline-access/profile-state-active-location'
 import {
   acquireDesktopProfileLockOrExplain,
-  failMainProcessPreflight
+  handleMainProcessPreflightFailure
 } from './main-process-preflight-failure'
 import { ensureWindowsAppDataPath } from './windows-startup/windows-app-data-path'
 
 export type MainProcessPreflightOptions = {
-  focusExistingWindow: (request: { background?: boolean }) => void
-  requestDesktopActivation: (argv?: readonly string[]) => void
+  focusExistingWindow: (request: DesktopActivationRequest) => void
+  requestDesktopActivation: (argv: readonly string[], launchKind?: SecondInstanceLaunchKind) => void
 }
 
-type PreflightResult = boolean | Promise<boolean>
-
-export function runMainProcessPreflight(options: MainProcessPreflightOptions): PreflightResult {
+export function runMainProcessPreflight(options: MainProcessPreflightOptions): boolean {
   try {
-    const ready =
+    return (
       !serveUpdateHandoff.exitIfAppImagePostInstall() && initializeMainProcessPreflight(options)
-    return typeof ready === 'boolean' ? ready : ready.catch(failMainProcessPreflight)
+    )
   } catch (error) {
-    return failMainProcessPreflight(error)
+    console.error('[startup] Preflight failed:', error)
+    handleMainProcessPreflightFailure(error)
+    return false
   }
 }
 
-function initializeMainProcessPreflight(options: MainProcessPreflightOptions): PreflightResult {
+function initializeMainProcessPreflight(options: MainProcessPreflightOptions): boolean {
   const isDev = !app.isPackaged
   // Resolve Windows appData before recovery/instance-lock steps can read userData.
   ensureWindowsAppDataPath(app)
@@ -140,9 +142,10 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
   if (state.isServeMode) {
     reserveServeStdoutForReadiness()
   }
-  const devIdentity = getDevInstanceIdentity(isDev)
-  state.devInstanceIdentity = devIdentity
-  state.devAgentHookEndpointNamespace = devIdentity.isDev ? devIdentity.appUserModelId : undefined
+  state.devInstanceIdentity = getDevInstanceIdentity(isDev)
+  state.devAgentHookEndpointNamespace = state.devInstanceIdentity.isDev
+    ? state.devInstanceIdentity.appUserModelId
+    : undefined
   state.desktopActivationGate = createServeDesktopActivationGate({
     // Hold activation until the startup window exists; early second-instance activation otherwise opens a duplicate and aborts launch.
     initialState: 'initializing',
@@ -175,7 +178,7 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
   patchPackagedProcessPath()
   // The synchronous seed covers early IPC; packaged login-shell hydration adds rc PATH later.
   if (app.isPackaged && process.platform !== 'win32') {
-    void import('./shell-environment/hydrate-shell-path').then(
+    void import('../shell-environment/hydrate-shell-path').then(
       async ({ hydrateShellPath, mergePathSegments }) => {
         const result = await hydrateShellPath()
         if (result.ok) {
@@ -192,142 +195,144 @@ function initializeMainProcessPreflight(options: MainProcessPreflightOptions): P
   // Register before spawning so CLI/relay-shared tree killing can reach main's gate and breadcrumbs.
   installMainProcessTreeHooks()
   configureDevUserDataPath(isDev)
-  const finish = (): boolean => {
-    configureOrcaUserDataPathEnv()
-    // #16761: install the lazy environment accessor immediately after userData selection or early resolves can throw/memoize the wrong profile.
-    setAppEnvironment(new ElectronAppEnvironment())
-    // Capture after overrides, before ready-time app naming can change userData on case-sensitive filesystems.
-    initDataPath()
-    startEventLoopDelayProbe('main', getCanonicalUserDataPath(), process.env, readMainPowerContext)
-    if (process.platform === 'win32') {
-      void Promise.all([
-        import('../antigravity/hook-service'),
-        import('../daemon/executable-host/windows/daemon-host-relocation')
-      ]).then(([{ antigravityHookService }, { getRelocatedDaemonHost }]) =>
-        antigravityHookService.setWindowsRuntimePathProvider(
-          async () => (await getRelocatedDaemonHost())?.execPath ?? process.execPath
-        )
+  configureOrcaUserDataPathEnv()
+  // #16761: install the lazy environment accessor immediately after userData selection or early resolves can throw/memoize the wrong profile.
+  setAppEnvironment(new ElectronAppEnvironment())
+  // Capture after overrides, before ready-time app naming can change userData on case-sensitive filesystems.
+  initDataPath()
+  startEventLoopDelayProbe('main', getCanonicalUserDataPath(), process.env, readMainPowerContext)
+  if (process.platform === 'win32') {
+    void Promise.all([
+      import('../antigravity/hooks/hook-service'),
+      import('../daemon/executable-host/windows/daemon-host-relocation')
+    ]).then(([{ antigravityHookService }, { getRelocatedDaemonHost }]) => {
+      antigravityHookService.setWindowsRuntimePathProvider(
+        async () => (await getRelocatedDaemonHost())?.execPath ?? process.execPath
       )
-    }
-
-    // Electron fixes the Keychain service name before ready; dev userData is already pinned so renaming cannot shift it.
-    if (state.devInstanceIdentity && shouldApplyPreReadyAppName(state.devInstanceIdentity)) {
-      app.setName(state.devInstanceIdentity.appName)
-    }
-    state.startupDiagnosticsEnabled = isStartupDiagnosticsEnabled()
-    if (state.startupDiagnosticsEnabled) {
-      logStartupDiagnostic('before-single-instance-lock', preLockStartupDiagnosticDetails())
-      void import('./diagnostics/event-loop-stall-probe').then(({ startEventLoopStallProbe }) =>
-        startEventLoopStallProbe()
-      )
-    }
-    // Session-long main-thread diagnostics (#7576) distinguish cold cache from unstable filesystem stamps via hit/miss/unprovable counts.
-    if (isMainThreadDiagnosticsEnabled()) {
-      // Include process-host spawns too; Git-only probe sites miss rg/ps/PTY helpers.
-      setSpawnObserver(recordSubprocessSpawn)
-      let readDiffCacheStats: (() => Record<string, unknown>) | null = null
-      void import('../git/source-control/git-read-cache-invalidation')
-        .then(({ settledDiffCache }) => {
-          readDiffCacheStats = () => ({ diffCache: settledDiffCache.stats() })
-        })
-        .catch(() => {})
-      startMainThreadChurnProbe({ extraStats: () => readDiffCacheStats?.() ?? {} })
-    }
-    installMainProcessLaunchers()
-    // Lock after userData override so dev/packaged namespaces differ; concurrent dev copies also need separate profiles to avoid store corruption (#1326, #1312).
-    const bypass = shouldBypassSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
-    const skip = shouldSkipSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
-    if (bypass) {
-      // Allow diagnosis of false macOS lock loss before ordinary logs exist.
-      logSingleInstanceLockBypass()
-    }
-    const hasLock =
-      skip || bypass || acquireSingleInstanceLock(app, options.requestDesktopActivation)
-    if (state.startupDiagnosticsEnabled) {
-      logStartupDiagnostic('single-instance-lock-result', {
-        acquired: hasLock,
-        bypassed: bypass,
-        skippedForE2E: skip
-      })
-    }
-    if (!hasLock) {
-      // A false lock loss otherwise resembles a silent crash; stderr remains available to packaged macOS and dev callers.
-      logSingleInstanceLockFailure({
-        isDevDesktop: isDev && !state.isServeMode,
-        userDataPath: app.getPath('userData')
-      })
-      // Pre-ready graceful quit is deferred; exit now to avoid display-init SIGSEGV (#11935).
-      app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
-      return false
-    }
-    // Electron's lock fences desktops; the shared profile lock also fences orcad serve.
-    if (!skip && !bypass && !acquireDesktopProfileLockOrExplain(getCanonicalUserDataPath())) {
-      return false
-    }
-    state.profileStateAdmission = acquireProfileStateRuntimeAdmission(getCanonicalUserDataPath())
-    // Renderer and worker defaults must be fixed before any session exists.
-    initializeBrowserProcessUserAgent(
-      initializeBrowserIdentityModeStore(getCanonicalUserDataPath()).appliedMode
-    )
-    // Select Linux os_crypt before credential reads/config initialization; install lazy secret access before Store without triggering pre-ready Keychain resolution.
-    selectLinuxKeyringBackend()
-    setSecretStore(new ElectronSecretStore())
-    installElectronNativeServices()
-    // Couple only dev desktop lifetime; serve must outlive its CLI shim/background-shell parent.
-    const shouldCoupleToDevParent = isDev && !state.isServeMode
-    installDevParentDisconnectQuit(shouldCoupleToDevParent)
-    installDevParentWatchdog(shouldCoupleToDevParent)
-    installDevParentSignalQuit(shouldCoupleToDevParent)
-    // #16761: install supervisor disconnect after canonical path setup but before any await, which would allow orphaning before listener installation.
-    serveUpdateHandoff.installServeSupervisorDisconnectQuit(state.isServeMode)
-    // Use captured userData for the next-launch press-and-hold record.
-    applyMacPressAndHoldDefaultAtStartup(getCanonicalUserDataPath())
-    // Late app.getPath may change across restarts; persistence needs canonical userData.
-    configureSessionParseCachePersistence({
-      filePath: join(getCanonicalUserDataPath(), 'ai-vault', 'session-parse-cache.json'),
-      appVersion: app.getVersion()
     })
-    initOrcaProfilePaths()
-    // Recover cross-profile moves before Store opens either profile so no reader sees half-committed ownership.
-    const profileUserDataPath = getProfileUserDataPath()
-    recoverPendingProfileProjectMoves(
-      profileUserDataPath,
-      getActiveProfileStateLocation(profileUserDataPath)?.profileId
-    )
-    // Capture stats/usage paths before app naming can shift userData.
-    initStatsPath()
-    captureBackendBootstrap()
-    // Register preview privileges before ready freezes the table or webviews lose fetch/secure-origin access.
-    registerDocPreviewSchemePrivileges(PRIVILEGED_CUSTOM_SCHEMES)
-    // Install Crashpad before first renderer; earlier CHECK failures have exit-code evidence only.
-    startCrashpadCapture()
-    state.crashReports = CrashReportStore.fromUserData()
-    state.gpuCrashDiagnostics = createGpuCrashDiagnosticsRecorder()
-    recordCrashBreadcrumb('app_started', {
+  }
+
+  // Electron fixes the Keychain service name before ready; dev userData is already pinned so renaming cannot shift it.
+  if (state.devInstanceIdentity && shouldApplyPreReadyAppName(state.devInstanceIdentity)) {
+    app.setName(state.devInstanceIdentity.appName)
+  }
+  state.startupDiagnosticsEnabled = isStartupDiagnosticsEnabled()
+  if (state.startupDiagnosticsEnabled) {
+    logStartupDiagnostic('before-single-instance-lock', {
+      version: app.getVersion(),
       packaged: app.isPackaged,
       platform: process.platform,
-      ...getMainProcessLifecycleIdentity()
+      osRelease: os.release(),
+      userData: app.getPath('userData'),
+      e2eUserData: Boolean(process.env.ORCA_E2E_USER_DATA_DIR)
     })
-    // GPU fallback launches need the same disabled features.
-    configureDisabledChromiumFeatures()
-    configureElectronNetworkCompatibility()
-    configureLinuxDevShmUsage()
-    maybeApplyGpuFallbackForThisLaunch()
-    if (!state.gpuFallbackActiveThisLaunch) {
-      enableMainProcessGpuFeatures()
-    }
-    // Linux offscreen browser capability requires a usable X display.
-    state.headlessBrowserDisplayAvailable = ensureVirtualDisplayForHeadlessServe({
-      isServeMode: state.isServeMode
-    })
-    // Fail serve before displayless Ozone initialization can SIGSEGV (#17615).
-    if (state.isServeMode && !state.headlessBrowserDisplayAvailable) {
-      process.stderr.write(`${missingLinuxDisplayMessage(true)}\n`)
-      app.exit(1)
-    }
-    registerGpuLifecycleHandlers()
-    return true
+    void import('./diagnostics/event-loop-stall-probe').then(({ startEventLoopStallProbe }) =>
+      startEventLoopStallProbe()
+    )
   }
-  const profileSetup = configureSOrcaProfile()
-  return profileSetup ? profileSetup.then((ready) => ready && finish()) : finish()
+  // Session-long main-thread diagnostics (#7576) distinguish cold cache from unstable filesystem stamps via hit/miss/unprovable counts.
+  if (isMainThreadDiagnosticsEnabled()) {
+    // Include process-host spawns too; Git-only probe sites miss rg/ps/PTY helpers.
+    setSpawnObserver(recordSubprocessSpawn)
+    let readDiffCacheStats: (() => Record<string, unknown>) | null = null
+    void import('../git/source-control/git-read-cache-invalidation')
+      .then(({ settledDiffCache }) => {
+        readDiffCacheStats = () => ({ diffCache: settledDiffCache.stats() })
+      })
+      .catch(() => {})
+    startMainThreadChurnProbe({ extraStats: () => readDiffCacheStats?.() ?? {} })
+  }
+  installMainProcessLaunchers()
+  // Lock after userData override so dev/packaged namespaces differ; concurrent dev copies also need separate profiles to avoid store corruption (#1326, #1312).
+  const bypass = shouldBypassSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
+  const skip = shouldSkipSingleInstanceLock({ isDev, isServeMode: state.isServeMode })
+  if (bypass) {
+    // Allow diagnosis of false macOS lock loss before ordinary logs exist.
+    logSingleInstanceLockBypass()
+  }
+  const hasLock = skip || bypass || acquireSingleInstanceLock(app, options.requestDesktopActivation)
+  if (state.startupDiagnosticsEnabled) {
+    logStartupDiagnostic('single-instance-lock-result', {
+      acquired: hasLock,
+      bypassed: bypass,
+      skippedForE2E: skip
+    })
+  }
+  if (!hasLock) {
+    // A false lock loss otherwise resembles a silent crash; stderr remains available to packaged macOS and dev callers.
+    logSingleInstanceLockFailure({
+      isDevDesktop: isDev && !state.isServeMode,
+      userDataPath: app.getPath('userData')
+    })
+    // Pre-ready graceful quit is deferred; exit now to avoid display-init SIGSEGV (#11935).
+    app.exit(SINGLE_INSTANCE_ALREADY_RUNNING_EXIT_CODE)
+    return false
+  }
+  // Electron's lock fences desktops; the shared profile lock also fences orcad serve.
+  if (!skip && !bypass && !acquireDesktopProfileLockOrExplain(getCanonicalUserDataPath())) {
+    return false
+  }
+  state.profileStateAdmission = acquireProfileStateRuntimeAdmission(getCanonicalUserDataPath())
+  // Renderer and worker defaults must be fixed before any session exists.
+  initializeBrowserProcessUserAgent(
+    initializeBrowserIdentityModeStore(getCanonicalUserDataPath()).appliedMode
+  )
+  // Select Linux os_crypt before credential reads/config initialization; install lazy secret access before Store without triggering pre-ready Keychain resolution.
+  selectLinuxKeyringBackend()
+  setSecretStore(new ElectronSecretStore())
+  installElectronNativeServices()
+  // Couple only dev desktop lifetime; serve must outlive its CLI shim/background-shell parent.
+  const shouldCoupleToDevParent = isDev && !state.isServeMode
+  installDevParentDisconnectQuit(shouldCoupleToDevParent)
+  installDevParentWatchdog(shouldCoupleToDevParent)
+  installDevParentSignalQuit(shouldCoupleToDevParent)
+  // #16761: install supervisor disconnect after canonical path setup but before any await, which would allow orphaning before listener installation.
+  serveUpdateHandoff.installServeSupervisorDisconnectQuit(state.isServeMode)
+  // Use captured userData for the next-launch press-and-hold record.
+  applyMacPressAndHoldDefaultAtStartup(getCanonicalUserDataPath())
+  // Late app.getPath may change across restarts; persistence needs canonical userData.
+  configureSessionParseCachePersistence({
+    filePath: join(getCanonicalUserDataPath(), 'ai-vault', 'session-parse-cache.json'),
+    appVersion: app.getVersion()
+  })
+  initOrcaProfilePaths()
+  // Recover cross-profile moves before Store opens either profile so no reader sees half-committed ownership.
+  const profileUserDataPath = getProfileUserDataPath()
+  recoverPendingProfileProjectMoves(
+    profileUserDataPath,
+    getActiveProfileStateLocation(profileUserDataPath)?.profileId
+  )
+  // Capture stats/usage paths before app naming can shift userData.
+  initStatsPath()
+  captureBackendBootstrap()
+  // Register preview privileges before ready freezes the table or webviews lose fetch/secure-origin access.
+  registerDocPreviewSchemePrivileges(PRIVILEGED_CUSTOM_SCHEMES)
+  // Install Crashpad before first renderer; earlier CHECK failures have exit-code evidence only.
+  startCrashpadCapture()
+  state.crashReports = CrashReportStore.fromUserData()
+  state.gpuCrashDiagnostics = createGpuCrashDiagnosticsRecorder()
+  recordCrashBreadcrumb('app_started', {
+    packaged: app.isPackaged,
+    platform: process.platform,
+    ...getMainProcessLifecycleIdentity()
+  })
+  // GPU fallback launches need the same disabled features.
+  configureDisabledChromiumFeatures()
+  configureElectronNetworkCompatibility()
+  configureLinuxDevShmUsage()
+  maybeApplyGpuFallbackForThisLaunch()
+  if (!state.gpuFallbackActiveThisLaunch) {
+    enableMainProcessGpuFeatures()
+  }
+  // Linux offscreen browser capability requires a usable X display.
+  state.headlessBrowserDisplayAvailable = ensureVirtualDisplayForHeadlessServe({
+    isServeMode: state.isServeMode
+  })
+  // Fail serve before displayless Ozone initialization can SIGSEGV (#17615).
+  if (state.isServeMode && !state.headlessBrowserDisplayAvailable) {
+    process.stderr.write(`${missingLinuxDisplayMessage(true)}\n`)
+    app.exit(1)
+  }
+  registerGpuLifecycleHandlers()
+  return true
 }

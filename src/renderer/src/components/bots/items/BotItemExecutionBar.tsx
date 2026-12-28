@@ -14,16 +14,16 @@ import {
   type BotItemExecutionPhase,
   type BotItemExecutionSummary
 } from '../../../../../shared/bots/bot-item-execution'
-import { botItemWorkerRow } from '../../../../../shared/bots/bot-item-link-rows'
+import { botItemWorkerRow } from '../../../../../shared/bots/items/bot-item-link-rows'
 import {
   botChatTreeWorkerOpen,
   botChatTreeWorkerRunning,
   WorkerStateIcon
-} from '../BotChatTreeWorkerRow'
-import { openBotSession } from '../bot-session-open'
-import { useWorkerStop, WorkerActivityDetails } from '../WorkerActivityRow'
-import type { BotItemChatTarget } from './bot-item-chat-target'
-import { useBotItemLinkOpened } from './bot-item-link-opened'
+} from '../chat-tree/BotChatTreeWorkerRow'
+import { openBotSession } from '../chats/bot-session-open'
+import { useWorkerStop, WorkerActivityDetails } from '../work/WorkerActivityRow'
+import type { BotItemChatTarget } from './opening/bot-item-chat-target'
+import { useBotItemLinkOpened } from './links/bot-item-link-opened'
 
 export function BotItemExecutionStatusIcon({
   phase

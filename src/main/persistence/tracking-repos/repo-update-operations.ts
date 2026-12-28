@@ -10,6 +10,7 @@ import { isLegacyRepoForExternalWorktreeVisibility } from '../../../shared/workt
 import { applyExternalWorktreeImport } from '../../../shared/worktree/visibility/external-worktree-inbox'
 import type { ExternalWorktreeImportBase } from '../../../shared/worktree/visibility/external-worktree-inbox'
 import { normalizeRepoSourceControlAiOverrides } from '../../../shared/source-control/ai/settings/source-control-ai-repo-settings'
+import { isGitHubAvatarOf } from '../../../shared/repository/appearance/repo-icon'
 import { normalizeRepoWorkspaceCleanupPolicy } from '../../../shared/workspace-cleanup/workspace-cleanup-policy'
 import { normalizeWorktreeVisibilitySourcePreferences } from '../../../shared/worktree/visibility/visibility-sources'
 import type { GhAccountBinding } from '../../../shared/github/accounts/account-binding'
@@ -108,6 +109,7 @@ export class RepoUpdatePersistenceOperations {
         | 'worktreeRecycleApprovedRuleHash'
         | 'kind'
         | 'folderUpgradeGitRootPath'
+        | 'keepFolderKind'
         | 'executionHostId'
         | 'symlinkPaths'
         | 'dictationTerms'
@@ -157,6 +159,9 @@ export class RepoUpdatePersistenceOperations {
     const previousExecutionHostId = getRepoExecutionHostId(repo)
     const previousKind = repo.kind
     const sanitizedUpdates = sanitizeRepoUpdatesForPersistence(updates)
+    if (!isFolderRepo(repo) || sanitizedUpdates.kind === 'git') {
+      delete repo.keepFolderKind
+    }
     applyExternalWorktreeImport(repo, sanitizedUpdates)
     if (
       'executionHostId' in updates &&
@@ -227,6 +232,10 @@ export class RepoUpdatePersistenceOperations {
     if ('worktreeBasePath' in sanitizedUpdates && sanitizedUpdates.worktreeBasePath === undefined) {
       delete repo.worktreeBasePath
       delete sanitizedUpdates.worktreeBasePath
+    }
+    if ('worktreeBaseRef' in sanitizedUpdates && sanitizedUpdates.worktreeBaseRef === undefined) {
+      delete repo.worktreeBaseRef
+      delete sanitizedUpdates.worktreeBaseRef
     }
     if (
       'externalWorktreeVisibility' in sanitizedUpdates &&
@@ -301,6 +310,10 @@ export class RepoUpdatePersistenceOperations {
       if (sanitizedUpdates.ghAccount) {
         invalidateGhAccountTokenCache(sanitizedUpdates.ghAccount)
       }
+    }
+    // The avatar's label also names the project, so it would keep an unlinked repo filed there.
+    if (sanitizedUpdates.upstream === null && isGitHubAvatarOf(repo.repoIcon, repo.upstream)) {
+      delete repo.repoIcon
     }
     Object.assign(repo, sanitizedUpdates)
     const preservesRoutingCatalog =

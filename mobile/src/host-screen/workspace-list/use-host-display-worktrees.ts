@@ -13,6 +13,7 @@ import {
   resolveWorktreeHostId
 } from '../../worktree/row-presentation/worktree-host-context-labels'
 import { applyWorktreeRowDisplayState } from '../../worktree/row-presentation/worktree-host-row-identity'
+import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
 import type { HostScreenState } from '../use-host-screen-state'
 
 /** The desktop's platform: its own report, or the paired descriptor's before that lands. */
@@ -22,6 +23,33 @@ export function useResolvedHostPlatform(
 ): NodeJS.Platform | null {
   const descriptorPlatform = useHostDescriptor(hostId)?.platform ?? null
   return state.hostPlatform ?? descriptorPlatform
+}
+
+// Cached and partial catalog rows can omit text the list and Rename sheet read as strings.
+function hostListRows(desktop: readonly Worktree[], servers: readonly Worktree[]): Worktree[] {
+  const rows = desktop.concat(servers)
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    if (
+      typeof row.displayName === 'string' &&
+      typeof row.repo === 'string' &&
+      typeof row.branch === 'string' &&
+      typeof row.path === 'string'
+    ) {
+      continue
+    }
+    const displayName = typeof row.displayName === 'string' ? row.displayName : ''
+    const repo = typeof row.repo === 'string' ? row.repo : ''
+    const branch = typeof row.branch === 'string' ? row.branch : ''
+    rows[i] = {
+      ...row,
+      displayName: displayName || repo || branch || row.worktreeId,
+      repo,
+      branch,
+      path: typeof row.path === 'string' ? row.path : ''
+    }
+  }
+  return rows
 }
 
 export function useHostDisplayWorktrees(
@@ -67,7 +95,7 @@ export function useHostDisplayWorktrees(
         )
       : rawBase
     const worktrees = applyWorktreeRowDisplayState(
-      [...base, ...serverWorkspaces.worktrees],
+      hostListRows(base, serverWorkspaces.worktrees),
       state.sleptIds,
       state.optimisticActiveWorktreeIdentity
     )

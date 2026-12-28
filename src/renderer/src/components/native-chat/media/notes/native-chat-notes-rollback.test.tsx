@@ -7,34 +7,36 @@ import {
   appendToNativeChatComposerDraft,
   readNativeChatComposerDraft,
   updateNativeChatComposerDraft
-} from '../../drafts/native-chat-composer-draft-store'
-import { clearNativeChatComposerDraftsForTests } from '../../drafts/native-chat-draft-reset'
-import { hydrateNativeChatComposerDrafts } from '../../drafts/native-chat-composer-draft-load'
+} from '../../../../store/native-chat/drafts/native-chat-composer-draft-store'
+import { clearNativeChatComposerDraftsForTests } from '../../../../store/native-chat/drafts/native-chat-draft-reset'
+import { hydrateNativeChatComposerDrafts } from '../../../../store/native-chat/drafts/native-chat-composer-draft-load'
 import {
   createMemoryNativeChatComposerDraftStorage,
   setNativeChatComposerDraftStorageForTests
-} from '../../drafts/native-chat-composer-draft-storage'
-import { registerNativeChatComposerDestination } from '../../composer/focus/native-chat-composer-destination'
-import type { NativeChatComposerHandle } from '../../composer/native-chat-composer-types'
+} from '../../../../store/native-chat/drafts/native-chat-composer-draft-storage'
+import { registerNativeChatComposerDestination } from '../../../../store/native-chat/mounted-composers/native-chat-composer-destination'
+import type { NativeChatComposerHandle } from '@/store/native-chat/mounted-composers/native-chat-composer-handle'
 import { insertImageReferences } from '../../composer/editor/native-chat-composer-image-references'
 import { useNativeChatNotesEditor } from './use-native-chat-notes-editor'
 import { useNativeChatNotesDelivery } from './use-native-chat-notes-delivery'
 import { attachNativeChatNotes } from './native-chat-notes-handoff'
-import { resetNativeChatNotesNoticesForTests } from './native-chat-notes-notice'
 import type { NativeChatMediaNote } from './native-chat-media-notes'
-import type * as DraftJournal from '../../drafts/native-chat-composer-draft-journal'
-import { promptTextContent } from '../../composer/editor/native-chat-prompt-document-text'
+import type * as DraftJournal from '../../../../store/native-chat/drafts/native-chat-composer-draft-journal'
+import { promptTextContent } from '../../../../store/native-chat/drafts/native-chat-prompt-document-text'
 
 const journal = vi.hoisted(() => ({ refuse: false }))
-vi.mock('../../drafts/native-chat-composer-draft-journal', async (importOriginal) => {
-  const actual = await importOriginal<typeof DraftJournal>()
-  return {
-    ...actual,
-    journalNativeChatComposerDraftAddition: (
-      ...args: Parameters<typeof actual.journalNativeChatComposerDraftAddition>
-    ) => !journal.refuse && actual.journalNativeChatComposerDraftAddition(...args)
+vi.mock(
+  '../../../../store/native-chat/drafts/native-chat-composer-draft-journal',
+  async (importOriginal) => {
+    const actual = await importOriginal<typeof DraftJournal>()
+    return {
+      ...actual,
+      journalNativeChatComposerDraftAddition: (
+        ...args: Parameters<typeof actual.journalNativeChatComposerDraftAddition>
+      ) => !journal.refuse && actual.journalNativeChatComposerDraftAddition(...args)
+    }
   }
-})
+)
 
 vi.mock('./native-chat-media-notes-draw', () => ({
   drawNativeChatNotesImage: async () => new Blob(['png'], { type: 'image/png' })
@@ -118,7 +120,6 @@ function viewer(opener: { current: Element | null }) {
 beforeEach(async () => {
   localStorage.clear()
   clearNativeChatComposerDraftsForTests()
-  resetNativeChatNotesNoticesForTests()
   setNativeChatComposerDraftStorageForTests(createMemoryNativeChatComposerDraftStorage())
   await hydrateNativeChatComposerDrafts()
   vi.spyOn(console, 'error').mockImplementation(() => {})

@@ -1,4 +1,5 @@
-# `<file> <src/... literal>` pairs in config/, .github/ and tests/ that name no tracked file.
+# `<file> <src/... literal>` pairs in config/, .github/ and tests/, and `<file> <docs/*.md>` pairs
+# in src/ comments, that name no tracked file.
 # This is a RATCHET: the list may only SHRINK. Fix the reference, then prune:
 # pnpm check:path-literal-ratchet --prune
 .github/workflows/sorca-build.yml src/main/bobot/bobot-environment.test.ts

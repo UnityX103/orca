@@ -24,7 +24,11 @@ import {
   type HeldTabDragEnd
 } from '../../../runtime/workspace-layout/commands/tab-drag-layout-owner-hold'
 import { moveTabToGroup } from '../../tab-bar/pane-actions/tab-move-to-pane-column'
-import { displayedTabOrder } from '../../bots/bot-home-tab-order'
+import {
+  readHomeBotLookup,
+  reconciledTabOrder
+} from '@/lib/workspace/tabs/order/bot-home-tab-order'
+import { withBotHomeFirstTabIds } from '@/lib/workspace/tabs/order/pinned-home-order'
 import {
   reorderWithinDisplayedOrder,
   storedIndexForDisplayedDrop
@@ -36,7 +40,7 @@ import {
   resolveChatDropTargetAtPoint
 } from '../../native-chat/drop/native-chat-external-drop'
 import { activateWorkspaceTabById } from '../../native-chat/tab-reference/native-chat-tab-lookup'
-import { nativeChatComposerScopeDestination } from '../../native-chat/composer/focus/native-chat-composer-destination'
+import { nativeChatComposerScopeDestination } from '../../../store/native-chat/mounted-composers/native-chat-composer-destination'
 
 type AppState = ReturnType<typeof useAppStore.getState>
 
@@ -116,20 +120,27 @@ function resolveTabDragOutcome(
     if (!insertion) {
       return null
     }
-    // The bar draws a bot's Home first wherever it is stored, so the drop index follows what is drawn.
-    const displayedOrder = displayedTabOrder(
-      targetGroup.tabOrder,
-      (state.unifiedTabsByWorktree[worktreeId] ?? []).filter(
-        (tab) => tab.groupId === targetGroup.id
-      ),
-      worktreeId
+
+    // Resolve the gap in drawn order, but move only the dragged tab in the stored order.
+    const groupTabs = (state.unifiedTabsByWorktree[worktreeId] ?? []).filter(
+      (tab) => tab.groupId === targetGroup.id
     )
+    const storedOrder = reconciledTabOrder(targetGroup.tabOrder, groupTabs)
+    const displayedOrder = withBotHomeFirstTabIds(
+      storedOrder,
+      groupTabs,
+      readHomeBotLookup(worktreeId)
+    )
+    const afterHome = overData.fixedFirst && insertion.unifiedTabId === overData.unifiedTabId
+
     if (activeData.groupId === overData.groupId) {
       const nextOrder = reorderWithinDisplayedOrder(
         displayedOrder,
         activeData.unifiedTabId,
-        overData.unifiedTabId,
-        insertion.side
+        insertion.unifiedTabId,
+        insertion.side,
+        storedOrder,
+        afterHome
       )
       if (!nextOrder) {
         return null
@@ -158,8 +169,9 @@ function resolveTabDragOutcome(
           index: storedIndexForDisplayedDrop(
             targetGroup.tabOrder,
             displayedOrder,
-            overData.unifiedTabId,
-            insertion.side
+            insertion.unifiedTabId,
+            insertion.side,
+            afterHome
           )
         }
       }

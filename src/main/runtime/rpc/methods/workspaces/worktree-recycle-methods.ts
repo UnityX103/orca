@@ -66,6 +66,7 @@ function requireRecycleOwner(context: RpcContext): void {
 export const WORKTREE_RECYCLE_METHODS = [
   defineMethod({
     name: 'worktree.recycle',
+    callers: { phone: 'refused', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: WorktreeRecycle,
@@ -88,6 +89,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   }),
   defineMethod({
     name: 'worktree.recycleAvailability',
+    callers: { phone: 'refused', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: WorktreeRecyclePool,
@@ -95,6 +97,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   }),
   defineMethod({
     name: 'worktree.recyclePool',
+    callers: { phone: 'refused', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: WorktreeRecyclePoolStatus,
@@ -107,6 +110,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   }),
   defineMethod({
     name: 'worktree.recycleRule',
+    callers: { phone: 'refused', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: WorktreeRecyclePool,
@@ -117,6 +121,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   }),
   defineMethod({
     name: 'worktree.approveRecycleRule',
+    callers: { phone: 'refused', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: WorktreeRecycleApproval,
@@ -127,6 +132,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   }),
   defineMethod({
     name: 'worktree.evictRecyclePool',
+    callers: { phone: 'refused', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: WorktreeRecycleEviction,
@@ -137,6 +143,7 @@ export const WORKTREE_RECYCLE_METHODS = [
   }),
   defineMethod({
     name: 'worktree.reconcileRecyclePool',
+    callers: { phone: 'refused', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: WorktreeRecycleRecovery,

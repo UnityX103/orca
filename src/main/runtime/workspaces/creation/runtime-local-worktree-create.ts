@@ -1,8 +1,22 @@
 import path from 'node:path'
 import { worktreeCreateGit } from '../../../git/worktrees/creation/worktree-create-git-executor'
-import { resolveProjectPrimaryMembersForWorktree } from '../task-folder/project-worktree-companion-members'
+import { localBranchExists } from '../../../git/worktrees/removal/worktree-branch-removal'
+import { parseWslUncPath } from '#shared/file-access/wsl-paths'
+import {
+  hasGitCompanion,
+  resolveProjectPrimaryMembersForWorktree,
+  type ProjectMultiMemberWorktreePlan
+} from '../task-folder/project-worktree-companion-members'
+import { resolveTaskFolderForCheckout } from '../task-folder/task-folder-initial-commits'
 import { assertTaskFolderGitMembersShareRootFilesystem } from '../task-folder/task-folder-wsl-member-placement'
+import { taskFolderAnchorBases } from '../task-folder/task-folder-remote-base'
+import { runtimePathExists } from '../catalog/runtime-worktree-filesystem'
+import { GitCommandTimeoutError } from '../../../../shared/git/commands/git-command-timeout'
+import { shouldRunSetupForCreate } from '../../../workspace-hooks/effective-hook-config'
+import { getEffectiveHooksAsync } from '../../../workspace-hooks/hooks'
 import type { Repo } from '../../../../shared/repository/repo-types'
+import { reserveHostRecycledCheckout } from '../../../workspaces/recycle/worktree-recycle-host'
+import { composeWorktreeId, worktreeIdsEqual } from '../../../../shared/worktree/id'
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import {
@@ -10,79 +24,93 @@ import {
   getLocalProjectWorktreeGitOptions,
   getWorktreeCreationMirrorDistro
 } from '../../../workspaces/execution-host/project-runtime-git-options'
-import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
+import {
+  readDefaultBaseRefWithLocalGit,
+  type LocalGitExecOptions
+} from '../../../git/refs/resolution/repo-default-base-ref'
 
 import { resolveLocalGitUsername } from '../../../git/repositories/git-username'
 import {
   computeWorkspaceRoot,
   getWorktreePathSettings
-} from '../../../ipc/worktrees/paths/worktree-logic'
+} from '../../../workspaces/paths/worktree-logic'
+import {
+  resolveLocalWorktreeCreateBase,
+  type RemoteTrackingBaseProbes
+} from '../../../workspaces/creation/local-worktree-create-base'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
-import type {
-  RemoteFetchResult,
-  RemoteTrackingBase
-} from '../../repositories/runtime-remote-fetch-controller'
 import type { HostedReviewExecutionOptions } from '../../../source-control/hosted-review-git-options'
-import { canCheckoutExistingLocalBranch } from './runtime-worktree-create-git'
+import { canCheckoutExistingLocalBranch } from '../../../workspaces/creation/worktree-create-branch'
+import { isRefusedWorktreeAdd } from '../../../workspaces/creation/worktree-create-exact-name'
 import { resolveRuntimeLocalWorktreeCreateCandidate } from './runtime-local-worktree-create-candidate'
 import {
   createRuntimeLocalGitWorktree,
   startRuntimeLocalBaseRefRefresh
 } from './runtime-local-git-worktree-create'
 import { resolveRuntimeLocalWorktreeCreateBase } from './runtime-local-worktree-create-base'
-import { resolveRuntimeLocalWorktreeBaseBranch } from './runtime-local-worktree-create-base-selection'
 import { materializeRuntimeLocalWorktree } from './runtime-local-worktree-materialization'
 import {
   holdInFlightWorktreeCreate,
   openWorktreeCreatePathClaim,
   type WorktreeCreatePathClaim
 } from '../../../workspaces/creation/worktree-create-in-flight'
-import { assertRuntimeLocalWorktreeCreateSetupAllowed } from './runtime-local-worktree-setup'
-import { reserveHostRecycledCheckout } from '../../../workspaces/recycle/worktree-recycle-host'
-import { composeWorktreeId, worktreeIdsEqual } from '../../../../shared/worktree/id'
+import { resolveRuntimeSetupDecision } from './runtime-local-worktree-setup'
+import { WorktreeCreateSetupChoiceRefusedError } from './worktree-create-setup-choice-refusal'
 import type { PreparationRearmHolder } from '../../../workspaces/creation/preparation/worktree-create-preparation'
 import {
   localWorktreeCreateExecutionHost,
   type WorktreeCreateTimingRecorder
 } from '../../../workspaces/creation/worktree-create-timing'
 
-type RuntimeLocalWorktreeCreateArgs<T> = {
+type RuntimeLocalWorktreeCreateArgs<T> = RemoteTrackingBaseProbes & {
   request: RuntimeManagedWorktreeCreateArgs
   repo: Repo
   store: RuntimeStore
   createdWithAgent: RuntimeManagedWorktreeCreateArgs['createdWithAgent']
-  parentWorktreeId?: string
   hostedReviewExecutionContext?: HostedReviewExecutionOptions
-  resolveRemoteTrackingBase: (
-    path: string,
-    base: string,
-    options?: LocalGitExecOptions
-  ) => Promise<RemoteTrackingBase | null>
-  hasRemoteTrackingRef: (
-    path: string,
-    base: RemoteTrackingBase,
-    options?: LocalGitExecOptions
-  ) => Promise<boolean>
-  refreshRemoteTrackingBase: (
-    path: string,
-    base: RemoteTrackingBase,
-    options?: LocalGitExecOptions
-  ) => Promise<RemoteFetchResult>
-  fetchRemote: (path: string, remote: string, options?: LocalGitExecOptions) => Promise<void>
+  parentWorktreeId?: string
+  fetchMissingBase: (baseBranch: string, options?: LocalGitExecOptions) => Promise<void>
   onWorktreeMetadataPersisted: (worktree: Worktree) => T
   rearm: PreparationRearmHolder
   timing: WorktreeCreateTimingRecorder
 }
 
 export function createRuntimeLocalManagedWorktree<T>(args: RuntimeLocalWorktreeCreateArgs<T>) {
-  const pathClaim = openWorktreeCreatePathClaim()
   const poolPathClaim = openWorktreeCreatePathClaim()
+  const pathClaim = openWorktreeCreatePathClaim()
   return worktreeCreateGit
     .run(() => performRuntimeLocalWorktreeCreate(args, pathClaim, poolPathClaim))
     .finally(() => {
       poolPathClaim.release()
       pathClaim.release()
     })
+}
+
+/** Rollback keeps a branch it cannot prove unused, such as one a hook committed to. */
+async function createEffectMayRemain(args: {
+  repoPath: string
+  worktreePath: string
+  branchName: string
+  checkoutExistingBranch: boolean
+  gitOptions: LocalGitExecOptions
+  companions: ProjectMultiMemberWorktreePlan['companions'] | undefined
+}): Promise<boolean> {
+  const mayExist = (repoPath: string, gitOptions: LocalGitExecOptions): Promise<boolean> =>
+    localBranchExists(repoPath, args.branchName, gitOptions).catch(() => true)
+  // Opening a branch has no rollback, and a hook's own text can read as a refused add.
+  const primaryMayRemain = args.checkoutExistingBranch
+    ? runtimePathExists(args.worktreePath).catch(() => true)
+    : mayExist(args.repoPath, args.gitOptions)
+  if (await primaryMayRemain) {
+    return true
+  }
+  for (const { kind, sourcePath } of args.companions ?? []) {
+    const wslDistro = parseWslUncPath(sourcePath)?.distro
+    if (kind === 'git' && (await mayExist(sourcePath, wslDistro ? { wslDistro } : {}))) {
+      return true
+    }
+  }
+  return false
 }
 
 async function performRuntimeLocalWorktreeCreate<T>(
@@ -108,11 +136,24 @@ async function performRuntimeLocalWorktreeCreate<T>(
   const gitExecOptions = getLocalProjectGitExecOptions(store, repo)
   const worktreeGitOptions = getLocalProjectWorktreeGitOptions(store, repo)
   args.timing.recordExecutionHost(localWorktreeCreateExecutionHost(gitExecOptions))
-  await assertRuntimeLocalWorktreeCreateSetupAllowed(repo, request)
+  // Resolve ask setup before Git work; checking after add formerly orphaned refused worktrees.
+  if ((await getEffectiveHooksAsync(repo))?.scripts.setup) {
+    try {
+      shouldRunSetupForCreate(repo, resolveRuntimeSetupDecision(request))
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === 'Setup decision required for this repository'
+      ) {
+        throw new WorktreeCreateSetupChoiceRefusedError(error.message, { cause: error })
+      }
+      throw error
+    }
+  }
   // Overlap independent username/base reads to remove one serial Git/config round trip.
   const usernamePromise =
     !request.branchNameOverride && settings.branchPrefix === 'git-username'
-      ? resolveLocalGitUsername(repo.path)
+      ? resolveLocalGitUsername(repo, store)
       : Promise.resolve('')
   const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo, request)
   assertTaskFolderGitMembersShareRootFilesystem(
@@ -120,46 +161,52 @@ async function performRuntimeLocalWorktreeCreate<T>(
     () => computeWorkspaceRoot(repo.path, pathSettings),
     gitExecOptions.wslDistro
   )
-  const baseSelectionPromise = resolveRuntimeLocalWorktreeBaseBranch({
+  const chosenBasePromise = taskFolderAnchorBases(
+    repo.path,
+    anchorMemberPlan?.anchor,
     request,
-    repo,
-    store: args.store,
-    gitExecOptions,
-    worktreeGitOptions,
-    resolveRemoteTrackingBase: args.resolveRemoteTrackingBase,
-    hasRemoteTrackingRef: args.hasRemoteTrackingRef
-  })
-  const [username, { baseBranch, reusedTrackingBase }] = await Promise.all([
-    usernamePromise,
-    baseSelectionPromise
-  ])
-  if (!baseBranch) {
+    worktreeGitOptions
+  ).then(({ anchorOverrideBase, anchorDefaultBase }) =>
+    resolveLocalWorktreeCreateBase({
+      repoPath: repo.path,
+      requestedBaseBranch: anchorOverrideBase ?? request.baseBranch,
+      repoWorktreeBaseRef: anchorDefaultBase ?? repo.worktreeBaseRef,
+      resolveDefaultBaseRef: () => readDefaultBaseRefWithLocalGit(gitExecOptions),
+      explicitBaseHint: 'pass an explicit --base-branch',
+      gitOptions: worktreeGitOptions,
+      probes: args
+    })
+  )
+  const [username, chosenBase] = await Promise.all([usernamePromise, chosenBasePromise])
+  if (!chosenBase) {
     throw new Error(
       'Could not resolve a default base ref for this repo. Pass an explicit --base-branch and try again.'
     )
   }
+  const { baseBranch, trackingBase, refreshResult } = chosenBase
   const base = await resolveRuntimeLocalWorktreeCreateBase({
     repoPath: repo.path,
     baseBranch,
     localWorktreeGitOptions: worktreeGitOptions,
     allowLocalBaseFallback: request.allowLocalBaseFallback === true,
-    preprobed: reusedTrackingBase ? { remoteTrackingBase: reusedTrackingBase } : undefined,
+    preprobed: trackingBase ? { remoteTrackingBase: trackingBase } : undefined,
     resolveRemoteTrackingBase: args.resolveRemoteTrackingBase,
     hasRemoteTrackingRef: args.hasRemoteTrackingRef,
-    refreshRemoteTrackingBase: args.refreshRemoteTrackingBase,
+    refreshRemoteTrackingBase: args.getOrStartRemoteTrackingBaseRefresh,
+    fetchMissingBase: args.fetchMissingBase,
     timing: args.timing
   })
   const baseRefRefresh = startRuntimeLocalBaseRefRefresh({
     repoPath: repo.path,
     base,
+    refreshResult,
     allowLocalBaseFallback: request.allowLocalBaseFallback === true,
     localWorktreeGitOptions: worktreeGitOptions,
     hasRemoteTrackingRef: args.hasRemoteTrackingRef,
-    refreshRemoteTrackingBase: args.refreshRemoteTrackingBase,
-    fetchRemote: args.fetchRemote,
+    refreshRemoteTrackingBase: args.getOrStartRemoteTrackingBaseRefresh,
+    fetchMissingBase: args.fetchMissingBase,
     timing: args.timing
   })
-  const workspaceRoot = computeWorkspaceRoot(repo.path, pathSettings)
   const resolveCandidate = () =>
     args.timing.time('resolve_name', () =>
       resolveRuntimeLocalWorktreeCreateCandidate({
@@ -167,8 +214,9 @@ async function performRuntimeLocalWorktreeCreate<T>(
         repo,
         settings,
         worktreePathSettings: pathSettings,
-        workspaceRoot,
+        workspaceRoot: computeWorkspaceRoot(repo.path, pathSettings),
         username,
+        hasGitCompanion: hasGitCompanion(anchorMemberPlan),
         store,
         baseBranch: base.remoteTrackingBase ? base.remoteTrackingBase.ref : base.baseBranch,
         remoteTrackingBase: base.remoteTrackingBase,
@@ -199,8 +247,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
     pathClaim.release()
     candidate = await resolveCandidate()
   }
-  const materializationPlan = resolveProjectPrimaryMembersForWorktree(store, repo, request)
-  const multiMemberPlan = materializationPlan?.companions.length ? materializationPlan : null
+  const multiMemberPlan = await resolveTaskFolderForCheckout(store, repo, request)
   const taskFolderRootPath = multiMemberPlan ? candidate.worktreePath : undefined
   const eligibleRecycle =
     !multiMemberPlan &&
@@ -216,7 +263,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
   const recycle = await reserveHostRecycledCheckout({
     store,
     repo,
-    root: workspaceRoot,
+    root: computeWorkspaceRoot(repo.path, pathSettings),
     options: worktreeGitOptions,
     branch: candidate.branchName,
     baseRef: base.remoteTrackingBase?.ref ?? base.baseBranch,
@@ -225,82 +272,111 @@ async function performRuntimeLocalWorktreeCreate<T>(
     pathClaim: poolPathClaim,
     acceptsPath: (path) => !isParentPath(path)
   })
-  const worktreePath =
+  const effectiveWorktreePath =
     multiMemberPlan && taskFolderRootPath
       ? path.join(taskFolderRootPath, multiMemberPlan.anchor.segment)
       : (recycle?.path ?? candidate.worktreePath)
   let releaseInFlightHold: (() => void) | undefined
   try {
-    if (isParentPath(worktreePath)) {
+    if (isParentPath(effectiveWorktreePath)) {
       throw new Error('A worktree cannot parent itself.')
     }
     releaseInFlightHold = await holdInFlightWorktreeCreate(
       repo.id,
-      worktreePath,
+      effectiveWorktreePath,
       worktreeGitOptions
     )
-    const git = await createRuntimeLocalGitWorktree({
-      request,
-      repo,
-      store,
-      settings,
-      base,
-      workspaceRoot,
-      branchName: candidate.branchName,
-      worktreePath,
-      recycle,
-      effectiveSanitizedName: candidate.effectiveSanitizedName,
-      effectiveNameWasGenerated: candidate.effectiveNameWasGenerated,
-      checkoutExistingBranch: candidate.checkoutExistingBranch,
-      localWorktreeGitOptions: worktreeGitOptions,
-      baseRefRefresh,
-      rearm: args.rearm,
-      timing: args.timing
-    })
-    const materialized = await materializeRuntimeLocalWorktree({
-      request,
-      repo,
-      store,
-      settings,
-      created: git.created,
-      remoteTrackingBase: base.remoteTrackingBase,
-      sparseDirectories: git.sparseDirectories,
-      configuredPushTarget: git.configuredPushTarget,
-      checkoutExistingBranch: candidate.checkoutExistingBranch,
-      baseBranch: base.baseBranch,
-      branchName: candidate.branchName,
-      effectiveRequestedName: candidate.effectiveRequestedName,
-      requestedDisplayName: candidate.requestedDisplayName,
-      displayNameKind: candidate.displayNameKind,
-      effectiveSanitizedName: candidate.effectiveSanitizedName,
-      effectiveCreatedWithAgent: args.createdWithAgent,
-      localWorktreeGitOptions: worktreeGitOptions,
-      recycle,
-      multiMemberPlan,
-      taskFolderRootPath,
-      onMetadataPersisted: (worktree) => {
-        releaseInFlightHold?.()
-        return args.onWorktreeMetadataPersisted(worktree)
-      },
-      timing: args.timing
-    })
-    const staleBaseWarning = [git.staleBaseWarning, materialized.staleBaseWarning]
-      .filter(Boolean)
-      .join(' ')
-    return {
-      ...materialized,
-      worktreePath,
-      reusedFromPool: Boolean(recycle),
-      created: git.created,
-      addResult: git.addResult,
-      ...(staleBaseWarning ? { staleBaseWarning } : {}),
-      ...(base.baseFallback ? { baseFallback: base.baseFallback } : {})
-    }
-  } finally {
+    let checkoutAdded = false
+    let registered = false
     try {
-      await recycle?.finish()
+      const git = await createRuntimeLocalGitWorktree({
+        recycle,
+        request,
+        repo,
+        store,
+        settings,
+        base,
+        workspaceRoot: computeWorkspaceRoot(repo.path, pathSettings),
+        branchName: candidate.branchName,
+        worktreePath: effectiveWorktreePath,
+        effectiveSanitizedName: candidate.effectiveSanitizedName,
+        checkoutExistingBranch: candidate.checkoutExistingBranch,
+        gitOptions: worktreeGitOptions,
+        baseRefRefresh,
+        rearm: args.rearm,
+        timing: args.timing
+      })
+      checkoutAdded = true
+      const materialized = await materializeRuntimeLocalWorktree({
+        recycle,
+        request,
+        repo,
+        store,
+        settings,
+        created: git.created,
+        remoteTrackingBase: base.remoteTrackingBase,
+        sparseDirectories: git.sparseDirectories,
+        configuredPushTarget: git.configuredPushTarget,
+        checkoutExistingBranch: candidate.checkoutExistingBranch,
+        baseBranch: base.baseBranch,
+        branchName: candidate.branchName,
+        effectiveRequestedName: candidate.effectiveRequestedName,
+        requestedDisplayName: candidate.requestedDisplayName,
+        displayNameKind: candidate.displayNameKind,
+        effectiveSanitizedName: candidate.effectiveSanitizedName,
+        effectiveCreatedWithAgent: args.createdWithAgent,
+        localWorktreeGitOptions: worktreeGitOptions,
+        multiMemberPlan,
+        taskFolderRootPath,
+        onMetadataPersisted: (worktree) => {
+          releaseInFlightHold?.()
+          registered = true
+          return args.onWorktreeMetadataPersisted(worktree)
+        },
+        timing: args.timing
+      })
+      const staleBaseWarning = [git.staleBaseWarning, materialized.staleBaseWarning]
+        .filter(Boolean)
+        .join(' ')
+      return {
+        ...materialized,
+        reusedFromPool: Boolean(recycle),
+        worktreePath: effectiveWorktreePath,
+        created: git.created,
+        addResult: git.addResult,
+        ...(staleBaseWarning ? { staleBaseWarning } : {}),
+        ...(base.baseFallback ? { baseFallback: base.baseFallback } : {})
+      }
+    } catch (error) {
+      // Checked after any rollback; a timed-out add skips its rollback and can leave only its branch.
+      // A refused add made no checkout, so whatever is at the path belongs to someone else.
+      if (
+        !registered &&
+        request.onUnregisteredCheckoutLeft &&
+        (checkoutAdded || !isRefusedWorktreeAdd(error)) &&
+        (error instanceof GitCommandTimeoutError ||
+          (await runtimePathExists(candidate.worktreePath).catch(() => true)))
+      ) {
+        request.onUnregisteredCheckoutLeft(composeWorktreeId(repo.id, candidate.worktreePath))
+      } else if (
+        !registered &&
+        request.onUnregisteredBranchLeft &&
+        (await createEffectMayRemain({
+          repoPath: repo.path,
+          worktreePath: candidate.worktreePath,
+          branchName: candidate.branchName,
+          checkoutExistingBranch: candidate.checkoutExistingBranch,
+          gitOptions: worktreeGitOptions,
+          companions: checkoutAdded ? multiMemberPlan?.companions : undefined
+        }))
+      ) {
+        request.onUnregisteredBranchLeft()
+      }
+      throw error
     } finally {
       releaseInFlightHold?.()
     }
+  } finally {
+    await recycle?.finish()
   }
 }

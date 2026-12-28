@@ -6,7 +6,8 @@ import { useTranslate } from '@/i18n/use-translate'
 import { useAppStore } from '@/store/index'
 import {
   NativeChatMarkdownImageOwnerContext,
-  nativeChatImageFileLinkContext,
+  nativeChatTranscriptFileLinkContext,
+  nativeChatTranscriptFilesContext,
   type NativeChatMarkdownImageOwner
 } from '../native-chat-markdown-image-owner'
 import {
@@ -41,7 +42,7 @@ type GallerySession = {
 
 /** Who may read the captured images: a new session, runtime or host must not keep showing them. */
 function galleryFence(owner: NativeChatMarkdownImageOwner): string {
-  return `${owner.sessionId ?? ''}\0${getLocalImageCacheKey('', null, owner.runtimeContext ?? undefined, FENCE_ACCESS)}`
+  return `${owner.sessionId ?? ''}\0${getLocalImageCacheKey('', null, nativeChatTranscriptFilesContext(owner) ?? undefined, FENCE_ACCESS)}`
 }
 
 function focusable(element: Element | null | undefined): HTMLElement | null {
@@ -222,7 +223,7 @@ export function NativeChatImageGallery({
           entries={liveEntries}
           onSelect={select}
           announcement={session.announcement}
-          fileLinkContext={nativeChatImageFileLinkContext(owner)}
+          fileLinkContext={nativeChatTranscriptFileLinkContext(owner)}
           onBlocked={() => {
             // A changed local file can fail validation after this gallery was captured.
             const previous = live.lastIndexOf(true, session.index - 1)

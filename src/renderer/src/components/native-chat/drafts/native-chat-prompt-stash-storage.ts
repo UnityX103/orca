@@ -16,7 +16,7 @@ import {
   indexedDbConnection,
   settledRequest
 } from '@/app-shell/storage/indexeddb-connection'
-import type { NativeChatComposerDraftImage } from './native-chat-composer-draft-storage'
+import type { NativeChatComposerDraftImage } from '../../../store/native-chat/drafts/native-chat-composer-draft-storage'
 
 export { MAX_NATIVE_CHAT_STASH_ENTRIES, MAX_NATIVE_CHAT_STASH_ENTRY_ATTACHMENT_CHARS }
 

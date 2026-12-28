@@ -92,7 +92,7 @@ function parseEntryList(raw: unknown): StoredNativeChatStashEntry[] {
 
 async function callScopeRpc<T>(
   scope: NativeChatStashScope,
-  method: string,
+  method: Extract<Parameters<typeof callRuntimeRpc>[1], `promptStash.${string}`>,
   extra: Record<string, unknown> = {},
   background = false
 ): Promise<T | null> {

@@ -7,8 +7,8 @@ export function workerWorkspaceIsCurrent(
   db: OrchestrationDb,
   dispatchId: string
 ): boolean {
-  const resource = db.getWorkerTerminalResourceByOwner(dispatchId)
-  const id = resource?.worktree_id ?? db.getWorkerDispatch(dispatchId)?.worktree_id
+  const resource = db.workerTerminals.getWorkerTerminalResourceByOwner(dispatchId)
+  const id = resource?.worktree_id ?? db.workerDispatches.getWorkerDispatch(dispatchId)?.worktree_id
   if (!id) {
     return true
   }

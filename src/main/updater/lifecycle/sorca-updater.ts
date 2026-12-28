@@ -26,6 +26,7 @@ import { SOrcaReleaseUpdater } from './sorca-release-updater'
 import { clearCompletedSOrcaWindowsUpdates } from '../local-package/sorca-windows-update-package'
 
 export class SOrcaUpdater extends SOrcaReleaseUpdater {
+  private delayedUpdate: ReturnType<typeof toDelayedUpdate> | null = null
   private forkCheck?: { userInitiated: boolean }
   private offeredInstaller: SOrcaReleaseBuild | undefined
 
@@ -37,21 +38,14 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     if (!this.usesFork) {
       return super.setupAutoUpdater(mainWindow, opts)
     }
-    this.getMainWindow = opts?.getMainWindow ?? (() => mainWindow)
-    this.getAutomaticUpdateMode = opts?.getAutomaticUpdateMode ?? null
-    this.getAutomaticUpdates = opts?.getAutomaticUpdates ?? null
-    this.getWindowsUpdateInstallMode = opts?.getWindowsUpdateInstallMode ?? null
-    this.persistLastUpdateCheckAt = opts?.setLastUpdateCheckAt ?? null
-    this.getUpdateDelayDays = opts?.getUpdateDelayDays ?? null
-    this.getTeamUpdatePolicy = opts?.getTeamUpdatePolicy ?? null
-    this.onBeforeQuitCleanup = opts?.onBeforeQuit ?? null
-    this.onBeforeQuitFailure = opts?.onBeforeQuitFailure ?? 'continue'
-    this.updateInstallMode = opts?.installMode ?? 'interactive'
+    this.updater.status.connectWindow(opts?.getMainWindow ?? (() => mainWindow))
+    this.updater.settings.connect(opts ?? {})
+    this.updater.preparation.connect(opts ?? {})
     if (!this.forkInitialized) {
       this.forkInitialized = true
-      let managed = managesUpdates(this.getTeamUpdatePolicy?.())
+      let managed = managesUpdates(this.updater.settings.teamPolicy())
       opts?.onTeamUpdatePolicyChanged?.(() => {
-        const next = managesUpdates(this.getTeamUpdatePolicy?.())
+        const next = managesUpdates(this.updater.settings.teamPolicy())
         if (next !== managed) {
           managed = next
           if (!this.holdForkUpdateForTeam()) {
@@ -59,7 +53,7 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
           }
         }
       })
-      if (process.platform === 'win32' && this.updateInstallMode === 'interactive') {
+      if (process.platform === 'win32' && this.updater.settings.installMode === 'interactive') {
         void this.resumeWindowsUpdateChecks()
       } else {
         this.runBackgroundUpdateCheck()
@@ -72,12 +66,12 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
       app.getPath('userData'),
       app.getVersion()
     ).catch((error: unknown) => console.warn(error))
-    if (this.currentStatus.state !== 'idle') {
+    if (this.updater.status.current.state !== 'idle') {
       return
     }
     if (receipt && receipt.outcome !== 'installed') {
       if (!this.holdForkUpdateForTeam()) {
-        this.sendStatus({
+        this.updater.status.send({
           state: 'error',
           version: receipt.version,
           failurePhase: 'install',
@@ -108,8 +102,8 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     this.checkFork(true, options)
   }
 
-  protected override runBackgroundUpdateCheck(): boolean {
-    return this.usesFork ? this.checkFork(false) : super.runBackgroundUpdateCheck()
+  protected runBackgroundUpdateCheck(): boolean {
+    return this.checkFork(false)
   }
 
   override listAvailableReleaseBuilds(
@@ -130,7 +124,7 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
       return
     }
     const offer = this.offeredInstaller
-    const state = this.currentStatus
+    const state = this.updater.status.current
     if (
       !offer ||
       (state.state !== 'available' &&
@@ -143,9 +137,17 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
       compareSOrcaBuilds(offer.version, app.getVersion()) > 0
     ) {
       void this.downloadStagedRelease(offer, automatic)
-    } else if (!automatic && offer.installerUrl && this.updateInstallMode === 'interactive') {
+    } else if (
+      !automatic &&
+      offer.installerUrl &&
+      this.updater.settings.installMode === 'interactive'
+    ) {
       void shell.openExternal(offer.installerUrl).catch((error: unknown) => {
-        this.sendStatus({ state: 'error', message: String(error), failurePhase: 'download' })
+        this.updater.status.send({
+          state: 'error',
+          message: String(error),
+          failurePhase: 'download'
+        })
       })
     }
   }
@@ -158,18 +160,18 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
       return
     }
     if (
-      !this.isAutomaticDownloadAndInstallEnabled() &&
+      !this.updater.settings.isAutomaticDownloadAndInstallEnabled() &&
       this.stagedRelease?.automatic &&
       !this.quitAndInstallInProgress
     ) {
       this.cancelStagedRelease()
       this.sendForkOffer(this.offeredInstaller)
     }
-    if (!this.areBackgroundUpdateChecksEnabled()) {
+    if (!this.updater.settings.areBackgroundChecksEnabled()) {
       this.clearAutomaticUpdateTimers()
       if (this.forkCheck && !this.forkCheck.userInitiated) {
         this.forkCheck = undefined
-        this.sendStatus({ state: 'idle' })
+        this.updater.status.send({ state: 'idle' })
       }
       return
     }
@@ -195,13 +197,13 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
   }
 
   protected holdForkUpdateForTeam(userInitiated = false): boolean {
-    if (!managesUpdates(this.getTeamUpdatePolicy?.())) {
+    if (!managesUpdates(this.updater.settings.teamPolicy())) {
       return false
     }
     this.offeredInstaller = undefined
     this.delayedUpdate = null
     this.cancelStagedRelease()
-    this.sendStatus({
+    this.updater.status.send({
       state: 'error',
       retryable: false,
       ...updaterCodedMessage('teamUpdatePolicy'),
@@ -211,7 +213,7 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
   }
 
   protected sendForkOffer(offer: SOrcaReleaseBuild | undefined, userInitiated = false): void {
-    this.sendStatus(
+    this.updater.status.send(
       offer
         ? {
             state: 'available',
@@ -227,7 +229,7 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     const tag = options?.targetTag
     if (
       (!userInitiated &&
-        (!this.areBackgroundUpdateChecksEnabled() ||
+        (!this.updater.settings.areBackgroundChecksEnabled() ||
           SORCA_DEVELOPMENT_VERSION.test(app.getVersion()))) ||
       (this.forkCheck && (!userInitiated || this.forkCheck.userInitiated)) ||
       this.stagedRelease ||
@@ -242,7 +244,7 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     this.forkCheck = check
     this.offeredInstaller = undefined
     this.delayedUpdate = null
-    this.sendStatus({ state: 'checking', userInitiated })
+    this.updater.status.send({ state: 'checking', userInitiated })
     let delay = AUTO_UPDATE_CHECK_INTERVAL_MS
     void listSOrcaReleaseBuilds()
       .then((builds) => {
@@ -253,14 +255,14 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
           ? builds.find((build) => build.tag === tag)
           : builds.find((build) => compareSOrcaBuilds(build.version, app.getVersion()) > 0)
         const available = this.respectUpdateDelay(candidate, options)
-        this.recordCompletedUpdateCheck()
+        this.updater.schedule.recordCompletedCheck()
         this.offeredInstaller = available
         this.sendForkOffer(available, userInitiated)
         if (
           !userInitiated &&
           available &&
           this.hasStagedReleaseAsset(available) &&
-          this.isAutomaticDownloadAndInstallEnabled()
+          this.updater.settings.isAutomaticDownloadAndInstallEnabled()
         ) {
           this.downloadUpdate(true)
         }
@@ -268,7 +270,7 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
       .catch((error: unknown) => {
         delay = AUTO_UPDATE_RETRY_INTERVAL_MS
         if (this.forkCheck === check && !this.holdForkUpdateForTeam(userInitiated)) {
-          this.sendStatus({ state: 'error', ...updaterErrorMessage(error), userInitiated })
+          this.updater.status.send({ state: 'error', ...updaterErrorMessage(error), userInitiated })
         }
       })
       .finally(() => {
@@ -278,8 +280,8 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
         this.forkCheck = undefined
         // Fast download failures already decided their retry delay; do not overwrite it with the long check interval.
         if (
-          this.currentStatus.state === 'error' &&
-          this.currentStatus.failurePhase === 'download'
+          this.updater.status.current.state === 'error' &&
+          this.updater.status.current.failurePhase === 'download'
         ) {
           return
         }
@@ -294,7 +296,7 @@ export class SOrcaUpdater extends SOrcaReleaseUpdater {
     candidate: SOrcaReleaseBuild | undefined,
     options: UpdateCheckOptions | undefined
   ): SOrcaReleaseBuild | undefined {
-    const delayDays = this.getUpdateDelayDays?.() ?? 0
+    const delayDays = this.updater.settings.updateDelayDays?.() ?? 0
     if (!candidate || options?.targetTag || options?.ignoreUpdateDelay || delayDays <= 0) {
       return candidate
     }

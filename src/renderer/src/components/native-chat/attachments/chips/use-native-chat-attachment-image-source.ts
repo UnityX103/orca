@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { basename, dirname } from '@/lib/path'
 import { useLocalImageSrcResult } from '@/components/editor/document-images/useLocalImageSrc'
 import { localImagePathToSrc } from '@/components/editor/document-images/local-image-src-path'
-import { useIsNativeChatStagedFileInScope } from '../../drafts/native-chat-draft-attachment-staging'
+import { useIsNativeChatStagedFileInScope } from '../../../../store/native-chat/drafts/native-chat-draft-attachment-staging'
 import { isAgentSessionAttachmentStorePath } from '../../../../../../shared/agent-session/agent-session-attachments'
 import { isNativeChatPastedImagePath } from '../../../../../../shared/native-chat/attachments/native-chat-image-label'
 import { chatImageAccess } from '@/lib/files/access/local-file-access'
@@ -12,7 +12,7 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { NativeChatImageRuntimeContext } from '../../media/images/native-chat-image-runtime-context'
 import { useNativeChatImageOriginal } from '../../media/images/native-chat-image-original'
 import { useNativeChatImageThumbnail } from '../../media/images/native-chat-image-thumbnail'
-import type { NativeChatComposerImageAttachment } from './native-chat-image-attachment'
+import type { NativeChatComposerImageAttachment } from '../../../../store/native-chat/attachments/native-chat-image-attachment'
 
 // Named annotations keep their filename and put the paste ID on the parent folder.
 const NAMED_PASTE_FOLDER = /^orca-paste-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i

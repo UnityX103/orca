@@ -5,7 +5,7 @@ import {
   isLiveBotItemWorker,
   type BotItem,
   type BotItemLinkView
-} from './bot-items'
+} from './items/bot-items'
 
 export type BotItemDispatchLink = Extract<BotItemLinkView, { kind: 'dispatch' }>
 

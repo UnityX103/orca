@@ -31,8 +31,6 @@ export const ReadVisualParams = lazyZodSchema(() =>
     })
 )
 
-export type AgentSessionReadVisualParams = z.infer<typeof ReadVisualParams>
-
 /** Positive host observations only; transport loss or an older host means unavailable/retryable, never these errors. */
 export const AGENT_SESSION_VISUAL_READ_ERRORS = [
   'session_not_found',

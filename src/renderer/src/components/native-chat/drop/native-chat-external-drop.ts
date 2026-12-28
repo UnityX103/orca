@@ -11,10 +11,10 @@ import { activateTerminalTabOnOwner } from '@/lib/workspace/tabs/terminal-tab-ow
 import {
   nativeChatComposerScopeDestination,
   nativeChatPrimaryComposer
-} from '../composer/focus/native-chat-composer-destination'
-import { requestNativeChatComposerFocus } from '../composer/focus/native-chat-composer-focus-intent'
-import { insertNativeChatComposerDraftText } from '../drafts/native-chat-composer-draft-insertion'
-import { structuredAgentSessionDraftScopeKey } from '../drafts/native-chat-draft-scope'
+} from '../../../store/native-chat/mounted-composers/native-chat-composer-destination'
+import { requestNativeChatComposerFocus } from '../../../lib/text-input/focus/native-chat-composer-focus-intent'
+import { insertNativeChatComposerDraftText } from '../../../store/native-chat/drafts/native-chat-composer-draft-insertion'
+import { structuredAgentSessionDraftScopeKey } from '../../../store/native-chat/drafts/native-chat-draft-scope'
 
 const DROP_TARGET_ATTR = 'data-native-chat-drop-target'
 

@@ -1,21 +1,5 @@
-import type { ComposerModel } from '../composer-model'
-import type { ComposerAgentRows } from '../card-projection/composer-agent-rows-target'
-
-type WorkspaceIdentityStateInput = Pick<
-  ComposerModel,
-  | 'initialBaseBranch'
-  | 'initialParentWorktreeId'
-  | 'initialLinearBranchName'
-  | 'initialLinkedWorkItem'
-  | 'linkedWorkItem'
-  | 'linkedWorkItemSeedIdentity'
-  | 'name'
-  | 'newWorkspaceDraft'
-  | 'persistDraft'
-  | 'selectedRepoConnectionId'
-  | 'selectedRepoRuntimeEnvironmentId'
-  | 'settings'
-> & { agentLaunchWorkspace: ComposerAgentRows['target']['workspace'] | undefined }
+import type { ComposerGroups } from '../composer-groups'
+import { resolveComposerAgentRows } from '../card-projection/composer-agent-rows-target'
 
 import { useState, useMemo, useCallback, type SetStateAction } from 'react'
 import type { CreateWorktreeArgs } from '../../../../../shared/worktree/create-types'
@@ -32,9 +16,10 @@ import {
 } from '../../../../../shared/agent-launch/catalog/tui-agent-selection'
 import { getAgentCatalog } from '@/lib/agent-catalog/agent-catalog'
 import { useAppStoreFields } from '@/store/use-app-store-keys'
-import { useAgentMenuLaunchFacts } from '@/components/agent/launch-menu/agent-menu-launch-facts'
+import { useAgentMenuLaunchFacts } from '@/lib/agent-session/launch/routing/agent-menu-launch-facts'
 import { useHostAgentMenuSettings } from '@/runtime/agent-launch-settings/use-host-agent-launch-preferences'
 import { appStoreActions } from '@/store/actions'
+import { useComposerBaseBranch } from '../workspace-start-point/parent-branch-start-point'
 
 /** Older drafts lack naming intent; restore baseBranch as the branch pick it represented when saved. */
 export function resolveDraftBaseBranchNamesWorkspace(args: {
@@ -46,9 +31,9 @@ export function resolveDraftBaseBranchNamesWorkspace(args: {
 
 /** Derive legacy provider-specific slots only when the initial item belongs to that provider. */
 export function resolveInitialLinkedWorkItemSlots(args: {
-  initialLinkedWorkItem: WorkspaceIdentityStateInput['initialLinkedWorkItem']
-  linkedWorkItemSeedIdentity: WorkspaceIdentityStateInput['linkedWorkItemSeedIdentity']
-  newWorkspaceDraft: WorkspaceIdentityStateInput['newWorkspaceDraft']
+  initialLinkedWorkItem: ComposerGroups['composerTargetStore']['initialLinkedWorkItem']
+  linkedWorkItemSeedIdentity: ComposerGroups['sourceContextState']['linkedWorkItemSeedIdentity']
+  newWorkspaceDraft: ComposerGroups['composerTargetStore']['newWorkspaceDraft']
   persistDraft: boolean
 }): {
   linkedIssue: string
@@ -94,22 +79,24 @@ export function resolveInitialLinkedWorkItemSlots(args: {
   return { linkedIssue, linkedPR, linkedGitLabIssue, linkedGitLabMR }
 }
 
-export function useWorkspaceIdentityState(input: WorkspaceIdentityStateInput) {
+export function useWorkspaceIdentityState(
+  groups: Pick<
+    ComposerGroups,
+    'composerTargetStore' | 'initialTargetState' | 'runtimeTargetSelection' | 'sourceContextState'
+  >
+) {
   const {
-    agentLaunchWorkspace,
-    initialBaseBranch,
+    initialBaseBranchStartPoint,
     initialParentWorktreeId,
-    initialLinearBranchName,
     initialLinkedWorkItem,
-    linkedWorkItem,
-    linkedWorkItemSeedIdentity,
-    name,
     newWorkspaceDraft,
     persistDraft,
-    selectedRepoConnectionId,
-    selectedRepoRuntimeEnvironmentId,
     settings
-  } = input
+  } = groups.composerTargetStore
+  const { selectedRepoConnectionId, selectedRepoRuntimeEnvironmentId } =
+    groups.runtimeTargetSelection
+  const { initialLinearBranchName, linkedWorkItem, linkedWorkItemSeedIdentity, name } =
+    groups.sourceContextState
 
   const initialSlots = resolveInitialLinkedWorkItemSlots({
     initialLinkedWorkItem,
@@ -130,15 +117,15 @@ export function useWorkspaceIdentityState(input: WorkspaceIdentityStateInput) {
     () => initialSlots.linkedGitLabMR
   )
 
-  const [baseBranch, setBaseBranch] = useState<string | undefined>(
-    persistDraft ? newWorkspaceDraft?.baseBranch : initialBaseBranch
-  )
+  const { baseBranch, setBaseBranch, parentBranchPrefill } = useComposerBaseBranch(groups)
   // Branch-as-name selections get source pills; checkout-base picks must not hide the typed name.
-  const [baseBranchNamesWorkspace, setBaseBranchNamesWorkspace] = useState(() =>
-    resolveDraftBaseBranchNamesWorkspace({
-      persistDraft,
-      draftValue: newWorkspaceDraft?.baseBranchNamesWorkspace
-    })
+  const [baseBranchNamesWorkspace, setBaseBranchNamesWorkspace] = useState(
+    () =>
+      !initialBaseBranchStartPoint &&
+      resolveDraftBaseBranchNamesWorkspace({
+        persistDraft,
+        draftValue: newWorkspaceDraft?.baseBranchNamesWorkspace
+      })
   )
 
   const [compareBaseRef, setCompareBaseRef] = useState<string | undefined>(
@@ -180,7 +167,9 @@ export function useWorkspaceIdentityState(input: WorkspaceIdentityStateInput) {
   const [forkPushWarning, setForkPushWarning] = useState<string | null>(null)
 
   // The agent runs on the picker rows' host, so submit accepts exactly what those rows offer.
-  const hostFacts = useAgentMenuLaunchFacts(agentLaunchWorkspace ?? { kind: 'floating' })
+  const hostFacts = useAgentMenuLaunchFacts(
+    resolveComposerAgentRows(groups)?.target.workspace ?? { kind: 'floating' }
+  )
   const launchSettings = useHostAgentMenuSettings(hostFacts, settings, true, false).settings
 
   const disabledTuiAgentKey = (launchSettings?.disabledTuiAgents ?? []).join('\u0000')
@@ -257,6 +246,7 @@ export function useWorkspaceIdentityState(input: WorkspaceIdentityStateInput) {
     setLinkedGitLabMR,
     baseBranch,
     setBaseBranch,
+    parentBranchPrefill,
     baseBranchNamesWorkspace,
     setBaseBranchNamesWorkspace,
     compareBaseRef,
@@ -282,16 +272,13 @@ export function useWorkspaceIdentityState(input: WorkspaceIdentityStateInput) {
     setStartFromResetHint,
     forkPushWarning,
     setForkPushWarning,
-    disabledTuiAgentKey,
     disabledTuiAgents,
-    enabledCatalogAgents,
     fallbackDefaultAgent,
     tuiAgent,
     setTuiAgent,
     connectionId,
     isRemote,
     runtimeEnvironmentId,
-    detectedAgentList,
     ensureDetectedAgents,
     ensureRemoteDetectedAgents,
     ensureRuntimeDetectedAgents,

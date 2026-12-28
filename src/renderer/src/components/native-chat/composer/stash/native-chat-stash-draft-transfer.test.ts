@@ -9,13 +9,13 @@ import {
 import {
   readNativeChatComposerDraft,
   updateNativeChatComposerDraft
-} from '../../drafts/native-chat-composer-draft-store'
-import { clearNativeChatComposerDraftsForTests } from '../../drafts/native-chat-draft-reset'
-import { hydrateNativeChatComposerDrafts } from '../../drafts/native-chat-composer-draft-load'
+} from '../../../../store/native-chat/drafts/native-chat-composer-draft-store'
+import { clearNativeChatComposerDraftsForTests } from '../../../../store/native-chat/drafts/native-chat-draft-reset'
+import { hydrateNativeChatComposerDrafts } from '../../../../store/native-chat/drafts/native-chat-composer-draft-load'
 import {
   createMemoryNativeChatComposerDraftStorage,
   setNativeChatComposerDraftStorageForTests
-} from '../../drafts/native-chat-composer-draft-storage'
+} from '../../../../store/native-chat/drafts/native-chat-composer-draft-storage'
 
 const SCOPE = 'tab:leaf'
 

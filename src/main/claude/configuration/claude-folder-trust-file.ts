@@ -8,22 +8,18 @@ import { createClaudeGlobalConfig } from './claude-global-config-creation'
 import { parseWslUncPath } from '../../../shared/file-access/wsl-paths'
 import { parseJsonWithoutByteOrderMark } from '../../../shared/text/byte-order-mark'
 import { runWslProcess } from '../../wsl/execution/wsl-runner'
+import { isPlainRecord } from '../../../shared/validation/plain-record'
+import { isDefinitiveAbsence } from '../../../shared/errors/definitive-filesystem-absence'
 
 export {
   claudeGlobalConfigCandidates,
   resolveClaudeGlobalConfigFile,
-  shouldPreferLegacyClaudeConfig,
-  type ClaudeConfigFileStat
+  shouldPreferLegacyClaudeConfig
 } from './claude-folder-trust-file-async'
 
 export type ClaudeTrustPathStyle = 'posix' | 'win32'
 
-export type ClaudeFolderTrustOutcome =
-  | 'granted'
-  | 'unchanged'
-  | 'missing-config'
-  | 'locked'
-  | 'unreadable'
+type ClaudeFolderTrustOutcome = 'granted' | 'unchanged' | 'missing-config' | 'locked' | 'unreadable'
 
 function pathApi(style: ClaudeTrustPathStyle): typeof posix {
   return style === 'win32' ? win32 : posix
@@ -35,42 +31,33 @@ export function toClaudeTrustKey(folderPath: string, style: ClaudeTrustPathStyle
   return style === 'win32' ? normalized.replaceAll('\\', '/') : normalized
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-export type ClaudeGlobalConfigChange =
+type ClaudeGlobalConfigChange =
   | { kind: 'unchanged' }
   | { kind: 'refuse' }
   | { kind: 'changed'; config: Record<string, unknown> }
 
-export function applyClaudeFolderTrust(
+function applyClaudeFolderTrust(
   config: Record<string, unknown>,
   folderKeys: readonly string[]
 ): ClaudeGlobalConfigChange {
-  if (config.projects !== undefined && !isPlainObject(config.projects)) {
+  if (config.projects !== undefined && !isPlainRecord(config.projects)) {
     return { kind: 'refuse' }
   }
   const projects: Record<string, unknown> = { ...config.projects }
   const alreadyTrusted = folderKeys.every((key) => {
     const entry = projects[key]
-    return isPlainObject(entry) && entry.hasTrustDialogAccepted === true
+    return isPlainRecord(entry) && entry.hasTrustDialogAccepted === true
   })
   if (alreadyTrusted) {
     return { kind: 'unchanged' }
   }
   for (const key of folderKeys) {
     const entry = projects[key]
-    projects[key] = isPlainObject(entry)
+    projects[key] = isPlainRecord(entry)
       ? { ...entry, hasTrustDialogAccepted: true }
       : { hasTrustDialogAccepted: true }
   }
   return { kind: 'changed', config: { ...config, projects } }
-}
-
-function isMissingFileError(error: unknown): boolean {
-  const code = error instanceof Error && 'code' in error ? error.code : undefined
-  return code === 'ENOENT' || code === 'ENOTDIR'
 }
 
 type ConfigTarget = { kind: 'file'; path: string } | { kind: 'missing' } | { kind: 'unreadable' }
@@ -82,7 +69,7 @@ async function resolveConfigTarget(configFile: string): Promise<ConfigTarget> {
     const path = entry.isSymbolicLink() ? await realpath(configFile) : configFile
     return (await stat(path)).isFile() ? { kind: 'file', path } : { kind: 'unreadable' }
   } catch (error) {
-    return { kind: isMissingFileError(error) ? 'missing' : 'unreadable' }
+    return { kind: isDefinitiveAbsence(error) ? 'missing' : 'unreadable' }
   }
 }
 
@@ -95,11 +82,16 @@ async function readConfigAt(
   if (target.kind === 'unreadable') {
     return 'unreadable'
   }
+  const config = await readConfigObject(target.path)
+  return config ? { path: target.path, config } : 'unreadable'
+}
+
+async function readConfigObject(target: string): Promise<Record<string, unknown> | null> {
   try {
-    const config: unknown = parseJsonWithoutByteOrderMark(await readFile(target.path, 'utf-8'))
-    return isPlainObject(config) ? { path: target.path, config } : 'unreadable'
+    const parsed: unknown = parseJsonWithoutByteOrderMark(await readFile(target, 'utf-8'))
+    return isPlainRecord(parsed) ? parsed : null
   } catch {
-    return 'unreadable'
+    return null
   }
 }
 
@@ -162,9 +154,7 @@ export async function grantClaudeFolderTrust(args: {
   return outcome === 'updated' ? 'granted' : outcome
 }
 
-export type ClaudeGlobalConfigUpdateOutcome =
-  | Exclude<ClaudeFolderTrustOutcome, 'granted'>
-  | 'updated'
+type ClaudeGlobalConfigUpdateOutcome = Exclude<ClaudeFolderTrustOutcome, 'granted'> | 'updated'
 
 /** Keep change pure: it runs before locking and again against the latest config under the lock. */
 export function updateClaudeGlobalConfig(
@@ -199,7 +189,6 @@ async function updateClaudeGlobalConfigNow(args: {
     return planned === 'refuse' ? 'unreadable' : 'unchanged'
   }
 
-  // Copy guest permissions before taking the config lock.
   const replacement = await createReplacementFile(probe.path)
   try {
     return await underClaudeConfigLock(args.configFile, async () => {
@@ -225,27 +214,6 @@ async function updateClaudeGlobalConfigNow(args: {
   }
 }
 
-async function claudeTrustKeysForHostPath(
-  workspacePath: string,
-  keyStyle: ClaudeTrustPathStyle,
-  toClaudePath: (hostPath: string) => string | null = (hostPath) => hostPath
-): Promise<string[]> {
-  const forms = [resolve(workspacePath)]
-  try {
-    forms.push(await realpath(workspacePath))
-  } catch {
-    // The resolved form alone still matches an unsymlinked path.
-  }
-  const keys = new Set<string>()
-  for (const form of forms) {
-    const claudePath = toClaudePath(form)
-    if (claudePath) {
-      keys.add(toClaudeTrustKey(claudePath, keyStyle))
-    }
-  }
-  return [...keys]
-}
-
 export type ClaudeTrustConfigTarget = {
   configFile: string
   keyStyle: ClaudeTrustPathStyle
@@ -258,17 +226,23 @@ export async function grantClaudeWorkspaceTrust(
   workspacePath: string,
   extraPaths: readonly string[] = []
 ): Promise<ClaudeFolderTrustOutcome> {
-  const folderKeys = [
-    ...new Set(
-      (
-        await Promise.all(
-          [workspacePath, ...extraPaths].map((path) =>
-            claudeTrustKeysForHostPath(path, target.keyStyle, target.toClaudePath)
-          )
-        )
-      ).flat()
-    )
-  ]
+  const toClaudePath = target.toClaudePath ?? ((hostPath: string) => hostPath)
+  const keys = new Set<string>()
+  for (const candidate of [workspacePath, ...extraPaths]) {
+    const forms = [resolve(candidate)]
+    try {
+      forms.push(await realpath(candidate))
+    } catch {
+      // The resolved form alone still matches an unsymlinked path.
+    }
+    for (const form of forms) {
+      const claudePath = toClaudePath(form)
+      if (claudePath) {
+        keys.add(toClaudeTrustKey(claudePath, target.keyStyle))
+      }
+    }
+  }
+  const folderKeys = [...keys]
   return folderKeys.length === 0
     ? 'unchanged'
     : grantClaudeFolderTrust({ configFile: target.configFile, folderKeys })

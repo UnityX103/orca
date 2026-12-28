@@ -1,12 +1,12 @@
 import { isBrowserAttachmentToken } from '@/lib/files/drop/browser-attachment-files'
 import { isAgentSessionAttachmentStorePath } from '../../../../../../shared/agent-session/agent-session-attachments'
-import { stageNativeChatDraftFile } from '../../drafts/native-chat-draft-attachment-staging'
+import { stageNativeChatDraftFile } from '../../../../store/native-chat/drafts/native-chat-draft-attachment-staging'
 import {
   readNativeChatComposerDraft,
   updateNativeChatComposerDraft,
   isNativeChatComposerDraftUnsaved
-} from '../../drafts/native-chat-composer-draft-store'
-import { nativeChatComposerDraftWriteSettled } from '../../drafts/native-chat-composer-draft-persistence'
+} from '../../../../store/native-chat/drafts/native-chat-composer-draft-store'
+import { nativeChatComposerDraftWriteSettled } from '../../../../store/native-chat/drafts/native-chat-composer-draft-persistence'
 import { takeNativeChatStashEntry } from '../../drafts/native-chat-prompt-stash-store'
 import type {
   NativeChatStashScope,

@@ -56,6 +56,8 @@ export const BRIDGE_RELAYED_GROUP_ROUTE_GRANT = 'relayedGroupRoute'
 // This shell forwards orca://<source>/link return links into the focused page; older shells never do.
 export const BRIDGE_CONNECTOR_RETURN_GRANT = 'connectorReturn'
 
+// This shell accepts chat composer dismiss-zone bounds for native interactive keyboard dismissal.
+export const BRIDGE_CHAT_DISMISS_ZONE_GRANT = 'chatDismissZone'
 // This shell accepts `source: 'videos'` and 200 MB file staging in native.media.pick; older shells refuse `'videos'` and cap at 18 MB.
 export const BRIDGE_MEDIA_VIDEOS_GRANT = 'mediaVideos'
 
@@ -72,3 +74,11 @@ export const BRIDGE_SHELL_GRANTS: readonly string[] = [
   BRIDGE_WORKSPACE_PEER_ROUTES_GRANT,
   BRIDGE_MEDIA_VIDEOS_GRANT
 ]
+
+// The dismiss zone is granted only by a shell that consumes it (iOS).
+export const bridgeShellGrants = (host: {
+  readonly onChatDismissZone?: unknown
+}): readonly string[] =>
+  host.onChatDismissZone
+    ? [...BRIDGE_SHELL_GRANTS, BRIDGE_CHAT_DISMISS_ZONE_GRANT]
+    : BRIDGE_SHELL_GRANTS

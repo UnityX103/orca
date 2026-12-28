@@ -20,6 +20,7 @@ import {
   recordHostLocalWslExecutionHostIds,
   subscribeClientExcludeRemoteHosts
 } from '../../host-catalog/host-remote-hosts-preference'
+import { subscribeToNothing } from '../../../../src/shared/collections/subscribe-to-nothing'
 
 // Count polling cadence from the last completed read.
 const RELAY_HOSTS_POLL_MS = 3000
@@ -325,8 +326,6 @@ export function relayHostsFeed(client: RpcClient): RelayHostsFeed {
   return feed
 }
 
-const noSubscription = (): (() => void) => () => {}
-
 /** `all` keeps servers this phone also pairs with directly, for resolving a route already open. */
 export function useRelayHosts(
   client: RpcClient | null,
@@ -336,7 +335,7 @@ export function useRelayHosts(
   const feed = client ? relayHostsFeed(client) : null
   const pushed = hostCapabilities.includes(MOBILE_RELAY_HOSTS_CHANGED_EVENT_RUNTIME_CAPABILITY)
   const subscribe = useCallback(
-    (listener: () => void) => (feed ? feed.subscribe(listener, pushed) : noSubscription()),
+    (listener: () => void) => (feed ? feed.subscribe(listener, pushed) : subscribeToNothing()),
     [feed, pushed]
   )
   const readHosts = () => (scope === 'all' ? feed?.getAllSnapshot() : feed?.getSnapshot()) ?? null

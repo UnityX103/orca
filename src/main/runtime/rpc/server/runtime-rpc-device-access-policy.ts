@@ -6,7 +6,7 @@ import {
   RUNTIME_IDLE_STOPPED_ERROR_CODE,
   RUNTIME_IDLE_STOPPED_MESSAGE
 } from '../../../../shared/remote-runtime/orcad-lifecycle/orcad-idle-stop-signal'
-import { listRelayableEnvironments } from '../../../ipc/runtime-environments/mobile-relay/relayable-runtime-environments'
+import { listRelayableEnvironments } from '../../environments/mobile-relay/relayable-runtime-environments'
 import type { RpcResponse } from '../core'
 import type { MobileSocketWiring } from '../mobile/mobile-socket-wiring'
 import { errorResponse } from '../responses/rpc-response'

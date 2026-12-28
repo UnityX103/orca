@@ -1,6 +1,5 @@
 import { closeAllWatchers } from '../../ipc/filesystem/watchers/filesystem-watcher-shutdown'
-import { disposeWatcherProcessAndWait } from '../../ipc/filesystem/watcher-process/parcel-watcher-process'
-import { disposeWorktreeBaseDirectoryWatchers } from '../../ipc/worktrees/creation/worktree-base-directory-watcher'
+import { disposeWorktreeBaseDirectoryWatchers } from '../../workspaces/watchers/base-directory/worktree-base-directory-watcher'
 import { stopLazyFolderRepoGitUpgradeWatch } from '../../ipc/worktrees/listing/lazy-folder-repo-git-upgrade'
 import { mainProcessState as state } from '../main-process-state'
 
@@ -11,7 +10,7 @@ export function shutdownWatchersOnce(): Promise<void> {
     return Promise.resolve()
   }
   if (!watcherShutdownPromise) {
-    // Await native watcher unsubscribe and sidecar exit so Windows updates never hit a lingering binary in $INSTDIR.
+    // Await native watcher unsubscribe before Node environment teardown.
     stopLazyFolderRepoGitUpgradeWatch()
     watcherShutdownPromise = Promise.allSettled([
       closeAllWatchers(),
@@ -23,9 +22,6 @@ export function shutdownWatchersOnce(): Promise<void> {
             console.error('[filesystem-watcher] shutdown failed:', result.reason)
           }
         }
-        return disposeWatcherProcessAndWait().catch((error: unknown) => {
-          console.error('[filesystem-watcher] watcher process exit wait failed:', error)
-        })
       })
       .then(() => {
         state.core.watcherShutdownDone = true

@@ -1,6 +1,6 @@
 import { containsNonAscii } from '../../../../shared/worktree/naming/english-branch-name'
 import { selectSuggestedCreatureName } from '../../../../shared/worktree/naming/worktree-name-suggestion'
-import { sanitizeEnglishWorktreeBranchSegments } from '../../../ipc/worktrees/paths/worktree-name-sanitization'
+import { sanitizeEnglishWorktreeBranchSegments } from '../../../workspaces/paths/worktree-name-sanitization'
 import { runTaskFolderGit } from './task-folder-git'
 
 /** Ensure newly created companion branches use English ASCII and avoid existing local branch collisions. */

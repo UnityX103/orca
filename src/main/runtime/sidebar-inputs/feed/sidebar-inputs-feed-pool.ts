@@ -112,7 +112,7 @@ export function createRuntimeSidebarInputsFeedPool(
     () => sidebarInputsFeedDomains(sources()),
     emit,
     store,
-    visibilityRuntime
+    visibilityRuntime ? () => visibilityRuntime : undefined
   )
 }
 
@@ -124,7 +124,7 @@ export class SidebarInputsFeedPool {
     private readonly domains: () => readonly SidebarInputsFeedDomain[],
     private readonly emit: (event: SidebarInputsChangedEvent) => void,
     private readonly store: () => RuntimeStore | null,
-    private readonly visibilityRuntime?: DeviceVisibilityRuntime
+    private readonly visibilityRuntime?: () => DeviceVisibilityRuntime
   ) {
     this.defaultFeed = new SidebarInputsFeed(domains, emit)
   }
@@ -196,7 +196,7 @@ export class SidebarInputsFeedPool {
     const refreshScope = async (): Promise<void> => {
       if (restricted && policy.visibility?.mode === 'restricted' && this.visibilityRuntime) {
         scope = await collectDeviceWorkspaceScope(
-          this.visibilityRuntime,
+          this.visibilityRuntime(),
           policy.visibility.allowedBotIds
         )
       }

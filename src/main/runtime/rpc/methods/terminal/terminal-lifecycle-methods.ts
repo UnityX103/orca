@@ -7,6 +7,7 @@ import {
 import { bindTerminalToCallingWorker } from '../../../orchestration/workers/lifecycle/worker-created-terminal-owner'
 import { terminalCreateFeatureRequirement } from '../../startup/agent-launch-feature-requirement'
 import { terminalImageViewerSupported } from '../../../terminal/launch/terminal-image-viewer-env'
+import { colorDeviceOf } from '../../../terminal/view/terminal-view-attribute-store'
 import { TERMINAL_WORKSPACE_STOP_METHODS } from './terminal-workspace-stop-methods'
 import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../../../shared/sidebar-list/feed/sidebar-inputs-switch'
 import { notShared, defineMethod } from '../../core'
@@ -30,6 +31,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
   defineMethod({
     name: 'terminal.wait',
     ...notShared('workspace'),
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalWait,
     handler: async (params, { runtime, signal }) => ({
       wait: await runtime.waitForTerminal(params.terminal, {
@@ -43,6 +45,10 @@ export const TERMINAL_LIFECYCLE_METHODS = [
     name: 'terminal.create',
     requires: terminalCreateFeatureRequirement,
     ...notShared('workspace'),
+    callers: {
+      phone: 'execution-host',
+      teammate: { class: 'scoped', hostWindow: 'none', homeTabs: 'ownWorkspace' }
+    },
     params: TerminalCreateParams,
     handler: async (params, context) => {
       const { runtime, pairedDeviceId, clientId, clientKind } = context
@@ -99,45 +105,57 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         )
       }
       // A teammate's create in their own Home runs there, in their own workspace.
-      const holder = await runtime.tabListHolderOf(params.worktree, context.callerScope)
+      const holder = await runtime.callerTabLists.holderOf(params.worktree, context.callerScope)
       const terminal = await runtime.dedupeTerminalCreate(
         pairedDeviceId ?? clientId ?? 'local',
         params.worktree,
         params.clientMutationId,
         params.reconcileExisting === true,
-        (canonicalWorktreeSelector, preAllocatedHandle) =>
-          runInWorkspace(() =>
-            runtime.createTerminal(canonicalWorktreeSelector, {
-              checkResume:
-                clientKind === 'runtime' && params.resumeOrigin === 'saved' ? 'saved' : 'command',
-              // A CLI command (typed or an agent's) or a window's create is the user's act.
-              wslUserAct: true,
-              ...startup,
-              ...(params.resumeOrigin ? { resumeOrigin: params.resumeOrigin } : {}),
-              ...(params.terminalKittyKeyboardProtocol === true
-                ? { terminalKittyKeyboardProtocol: true }
-                : {}),
-              ...(params.terminalColorQueryReplies
-                ? {
-                    terminalColorQueryReplies: params.terminalColorQueryReplies,
-                    terminalViewAttributes: params.terminalViewAttributes
-                  }
-                : {}),
-              // As terminal rename: the name is stored trimmed, a blank one means the automatic title.
-              title: params.title?.trim() || undefined,
-              focus,
-              activate,
-              presentation,
-              tabId,
-              leafId,
-              ...(params.callerPaneKey ? { callerPaneKey: params.callerPaneKey } : {}),
-              ...(params.spawnIntent ? { spawnIntent: params.spawnIntent } : {}),
-              // A paired window starts its mounted panes here, activation spawns included, and can't tell them apart.
-              ...(clientKind === 'runtime' ? { reopensPane: true as const } : {}),
-              ...(preAllocatedHandle ? { preAllocatedHandle } : {}),
-              ...(holder ? { holder } : {})
-            })
-          ),
+        async (canonicalWorktreeSelector, preAllocatedHandle) => {
+          return runtime.createTerminal(canonicalWorktreeSelector, {
+            checkResume:
+              clientKind === 'runtime' && params.resumeOrigin === 'saved' ? 'saved' : 'command',
+            // A CLI command (typed or an agent's) or a window's create is the user's act.
+            wslUserAct: true,
+            command: params.command,
+            terminalImageViewerSupported: terminalImageViewerSupported(context),
+            ...(params.shell ? { shellOverride: params.shell } : {}),
+            startupCommandDelivery: params.startupCommandDelivery,
+            env: params.env,
+            envToDelete: params.envToDelete,
+            ...(params.launchConfig ? { launchConfig: params.launchConfig } : {}),
+            ...(params.resumeProviderSession
+              ? { resumeProviderSession: params.resumeProviderSession }
+              : {}),
+            ...(params.resumeOrigin ? { resumeOrigin: params.resumeOrigin } : {}),
+            ...(params.launchToken ? { launchToken: params.launchToken } : {}),
+            ...(params.launchAgent ? { launchAgent: params.launchAgent } : {}),
+            ...(params.trustWorktreeId ? { trustWorktreeId: params.trustWorktreeId } : {}),
+            ...(params.terminalKittyKeyboardProtocol === true
+              ? { terminalKittyKeyboardProtocol: true }
+              : {}),
+            ...(params.terminalColorQueryReplies
+              ? {
+                  terminalColorQueryReplies: params.terminalColorQueryReplies,
+                  terminalViewAttributes: params.terminalViewAttributes,
+                  colorDevice: colorDeviceOf(context)
+                }
+              : {}),
+            // As terminal rename: the name is stored trimmed, a blank one means the automatic title.
+            title: params.title?.trim() || undefined,
+            focus,
+            activate,
+            presentation,
+            tabId: params.tabId,
+            leafId: params.leafId,
+            ...(params.callerPaneKey ? { callerPaneKey: params.callerPaneKey } : {}),
+            ...(params.spawnIntent ? { spawnIntent: params.spawnIntent } : {}),
+            // A paired window starts its mounted panes here, activation spawns included, and can't tell them apart.
+            ...(clientKind === 'runtime' ? { reopensPane: true as const } : {}),
+            ...(preAllocatedHandle ? { preAllocatedHandle } : {}),
+            ...(holder ? { holder } : {})
+          })
+        },
         { wslUserAct: true }
       )
       // Switch point. A CLI start is work in the workspace; a window or phone tab is a person opening one.
@@ -146,7 +164,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         context.caller?.kind === 'local-cli' &&
         !terminal.isReattach
       ) {
-        runtime.sidebarFacts?.sortStamps.noteTerminalStarted(
+        runtime.parts.sidebar.sidebarFacts?.sortStamps.noteTerminalStarted(
           terminal.worktreeId,
           terminal.executionHostId
         )
@@ -162,6 +180,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
   defineLayoutWriteMethod({
     name: 'terminal.split',
     ...notShared('workspace'),
+    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'namedTerminal' } },
     params: TerminalSplit,
     handler: async (params, context) => {
       const { runtime, caller } = context
@@ -206,6 +225,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
   defineMethod({
     name: 'terminal.resizeForClient',
     ...notShared('workspace'),
+    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalResizeForClient,
     handler: async (params, { runtime, pairedDeviceId }) => {
       // Reject stale handles before resize can reach the wrong PTY (#7718).
@@ -231,9 +251,10 @@ export const TERMINAL_LIFECYCLE_METHODS = [
   defineLayoutWriteMethod({
     name: 'terminal.focus',
     ...notShared('workspace'),
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalFocus,
     handler: async (params, { runtime, clientKind }) => ({
-      focus: await runtime.focusTerminal(params.terminal, {
+      focus: await runtime.terminalFocus.focus(params.terminal, {
         navigateHost: navigationTargetsHost(
           resolveRuntimeNavigationTarget({ navigation: params.navigation, clientKind })
         )
@@ -244,6 +265,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
     // Keep reveal separate from host-side focus: only the desktop showing a remote pane can reveal it (#24688).
     name: 'terminal.reveal',
     ...notShared('workspace'),
+    callers: { phone: 'refused', teammate: { class: 'scoped', hostWindow: 'always' } },
     params: TerminalReveal,
     handler: async (params, { runtime, clientKind }) => {
       // Local callers may move this window; paired callers need explicit host-navigation intent through focus.
@@ -254,7 +276,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         )
       }
       return {
-        reveal: await runtime.revealTerminalPane({
+        reveal: await runtime.terminalFocus.revealPane({
           worktreeId: params.worktreeId,
           tabId: params.tabId,
           leafId: params.leafId ?? null,
@@ -266,6 +288,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
   defineLayoutWriteMethod({
     name: 'terminal.close',
     ...notShared('workspace'),
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalHandle,
     handler: async (params, context) => ({
       close: await withTerminalCloseAttribution(
@@ -273,13 +296,14 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         context,
         'terminal',
         params.terminal,
-        () => context.runtime.closeTerminal(params.terminal)
+        () => context.runtime.parts.tabClose.closeTerminal(params.terminal)
       )
     })
   }),
   defineLayoutWriteMethod({
     name: 'terminal.closeTab',
     ...notShared('workspace'),
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: TerminalHandle,
     handler: async (params, context) => ({
       close: await withTerminalCloseAttribution(
@@ -287,7 +311,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
         context,
         'terminal-tab',
         params.terminal,
-        () => context.runtime.closeTerminalTab(params.terminal)
+        () => context.runtime.parts.tabClose.closeTerminalTab(params.terminal)
       )
     })
   }),

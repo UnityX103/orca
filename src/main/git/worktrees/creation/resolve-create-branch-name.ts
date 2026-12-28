@@ -1,7 +1,8 @@
+import { getWorktreeNameGitPlatform } from '../../../workspaces/paths/worktree-logic'
 import { isLocalBranchNamespaceBlocked } from '../../refs/resolution/repo-branch-conflict'
 import type { LocalGitExecOptions } from '../../refs/resolution/repo-default-base-ref'
 import { gitExecFileAsync } from '../../command-runner/git-exec-file'
-import { computeValidatedBranchName } from '../../../ipc/worktrees/creation/worktree-branch-name'
+import { computeValidatedBranchName } from '../../../workspaces/creation/worktree-branch-name'
 
 export async function resolveCreateBranchName(
   repoPath: string,
@@ -13,7 +14,12 @@ export async function resolveCreateBranchName(
   allowNamespaceFallback = true
 ): Promise<string> {
   if (!branchNameOverride) {
-    const branch = computeValidatedBranchName(sanitizedName, settings, username)
+    const branch = computeValidatedBranchName(
+      sanitizedName,
+      settings,
+      username,
+      getWorktreeNameGitPlatform(repoPath, gitOptions)
+    )
     return allowNamespaceFallback &&
       settings.branchPrefix === 'git-username' &&
       !sanitizedName.includes('/') &&

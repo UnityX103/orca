@@ -32,7 +32,7 @@ type MobileFileTapHandlerOptions<T extends FileTapSessionTab> = {
   getSessionTabs: () => readonly T[]
   getActiveSessionTabId: () => string | null
   getActiveSessionTabType: () => string | null
-  switchSessionTab: (tab: T) => void
+  switchSessionTab: (tab: T, fromChatId?: string | null) => void
   scheduleDelayedAction: (callback: () => void, delayMs: number) => unknown
   reportChatTapFailure: (message: string) => void
   getSendCompletionGeneration: () => number

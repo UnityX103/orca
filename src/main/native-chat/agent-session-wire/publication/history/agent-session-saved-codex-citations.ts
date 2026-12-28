@@ -6,7 +6,7 @@ import { codexWebCitationMessage } from '../../../../codex/structured/items/code
 import { resolveSessionFilePath } from '../../../session-file-resolver'
 import { readCodexRolloutBytes } from '../../../transcript-history/codex/codex-rollout-history-stream'
 import { splitTranscriptStreamLines } from '../../../transcript-streaming/transcript-stream-lines'
-import type { SqlAgentSessionJournal } from '../../../agent-session-journal/journal-sql-store'
+import type { SqlAgentSessionJournal } from '../../../agent-session-journal/store/journal-sql-store'
 import {
   historyContentBytes,
   submissionBytesByItemId,

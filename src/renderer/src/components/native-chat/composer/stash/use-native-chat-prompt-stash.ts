@@ -6,15 +6,15 @@ import { useTranslate } from '@/i18n/use-translate'
 import { onPromptStashChanged } from '@/lib/prompt-stash-changed-window-event'
 import { createNonSecureContextUuid } from '../../../../../../shared/identifiers/non-secure-context-uuid'
 import { isBrowserAttachmentToken } from '@/lib/files/drop/browser-attachment-files'
-import { leaseNativeChatStagedFiles } from '../../drafts/native-chat-draft-attachment-staging'
-import { nativeChatPendingAttachmentSnapshot } from '../../attachments/chips/native-chat-pending-attachment-cache'
+import { leaseNativeChatStagedFiles } from '../../../../store/native-chat/drafts/native-chat-draft-attachment-staging'
+import { nativeChatPendingAttachmentSnapshot } from '../../../../store/native-chat/attachments/native-chat-pending-attachment-cache'
 import {
   clearStashedDraft,
   measureStashAttachment,
   stashableDraft
 } from './native-chat-stash-draft-transfer'
 import { restoreNativeChatStashEntryToComposer } from './native-chat-stash-restore'
-import { readNativeChatComposerDraft } from '../../drafts/native-chat-composer-draft-store'
+import { readNativeChatComposerDraft } from '../../../../store/native-chat/drafts/native-chat-composer-draft-store'
 import { useNativeChatStashScope } from '../../drafts/native-chat-stash-owner'
 import {
   NO_STASH_ENTRIES,
@@ -31,7 +31,7 @@ import {
   type NativeChatStashScope,
   type StoredNativeChatStashEntry
 } from '../../drafts/native-chat-prompt-stash-storage'
-import type { NativeChatComposerDraftImage } from '../../drafts/native-chat-composer-draft-storage'
+import type { NativeChatComposerDraftImage } from '../../../../store/native-chat/drafts/native-chat-composer-draft-storage'
 
 export type NativeChatPromptStash = {
   readonly scope: NativeChatStashScope | null

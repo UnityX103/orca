@@ -33,9 +33,9 @@ export function MobilePairedDevicesSection({
           {hasQrCode
             ? t(
                 'auto.components.settings.MobilePane.1592afcc7a',
-                'No devices paired yet. Scan the QR code with the Orca mobile app.'
+                'No phones paired yet. Scan the QR code with the Orca mobile app.'
               )
-            : t('auto.components.settings.MobilePane.1b1b70279a', 'No devices paired yet.')}
+            : t('auto.components.settings.MobilePane.1b1b70279a', 'No phones paired yet.')}
         </p>
       ) : (
         <div className="space-y-2">
@@ -102,7 +102,7 @@ export function MobilePairedDevicesSection({
                     size="sm"
                     onClick={() => onRevokeDevice(device.deviceId)}
                     aria-label={t(
-                      'auto.components.mobile.MobileHero.34f878d04f',
+                      'auto.components.settings.RuntimeAccessGrantList.6f6d5188ed',
                       'Revoke {{value0}}',
                       {
                         value0: device.name
@@ -121,7 +121,7 @@ export function MobilePairedDevicesSection({
         <p className="text-muted-foreground mt-3 text-xs">
           {t(
             'auto.components.settings.MobilePane.3939fd062c',
-            'Revoking a device disconnects it immediately.'
+            'Removing a phone disconnects it immediately.'
           )}
         </p>
       )}

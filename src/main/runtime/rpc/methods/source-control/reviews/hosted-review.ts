@@ -1,7 +1,7 @@
 import { readTaskFolderReview } from '../../../../../source-control/task-folder-review'
 import { defineMethod } from '../../../core'
 import { supportsHostedReviewCreation } from '../../../../../../shared/source-control/hosted-review/hosted-review-creation-providers'
-import { UNSUPPORTED_HOSTED_REVIEW_PROVIDER } from '../../../../../source-control/hosted-review-creation'
+import { UNSUPPORTED_HOSTED_REVIEW_PROVIDER } from '../../../../../source-control/hosted-review-creation-blocking'
 import {
   CnbHostedReviewMutation,
   HostedReviewCreate,
@@ -15,6 +15,7 @@ export const HOSTED_REVIEW_METHODS = [
     name: 'hostedReview.detectProvider',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: HostedReviewDetectProvider,
     handler: async (params, { runtime }) => runtime.detectHostedReviewProvider(params.repo)
   }),
@@ -22,6 +23,7 @@ export const HOSTED_REVIEW_METHODS = [
     name: 'hostedReview.forBranch',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: HostedReviewForBranch,
     handler: async (params, { runtime }) => {
       if (params.taskFolderWorktreeId) {
@@ -53,6 +55,7 @@ export const HOSTED_REVIEW_METHODS = [
   }),
   defineMethod({
     name: 'hostedReview.mutateCnb',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbHostedReviewMutation,
@@ -62,6 +65,7 @@ export const HOSTED_REVIEW_METHODS = [
     name: 'hostedReview.getCreationEligibility',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: HostedReviewCreationEligibility,
     handler: async (params, { runtime }) => {
       const fallbackGitHubPR =
@@ -90,6 +94,7 @@ export const HOSTED_REVIEW_METHODS = [
     name: 'hostedReview.create',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: HostedReviewCreate,
     handler: async (params, { runtime }) => {
       // Refuse an unknown host-issued provider token here; schema rejection would be unreadable to the client.
@@ -113,6 +118,7 @@ export const HOSTED_REVIEW_METHODS = [
     name: 'hostedReview.createStacked',
     permission: 'workspace',
     share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: { class: 'scoped', hostWindow: 'none' } },
     params: HostedReviewCreate,
     handler: async (params, { runtime }) => {
       if (!supportsHostedReviewCreation(params.provider)) {

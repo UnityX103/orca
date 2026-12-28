@@ -20,7 +20,7 @@ export async function openClosedWorkerTerminal(
   db: OrchestrationDb,
   handle: string
 ): Promise<OrchestrationPartyLocation | null> {
-  const resource = db.getWorkerTerminalResourceByHandle(handle)
+  const resource = db.workerTerminals.getWorkerTerminalResourceByHandle(handle)
   const session = readWorkerResumeSession(resource)
   if (
     !resource?.worktree_id ||
@@ -42,11 +42,17 @@ export async function openClosedWorkerTerminal(
     return { kind: 'terminal', handle: held }
   }
   const reopened = await reopenWorkerTerminal(
-    runtime,
+    runtime.parts.mobileTerminals,
     resource.worktree_id,
     session,
     mutationId,
-    resource.workspace_instance_id ?? undefined
+    undefined,
+    () =>
+      runtime.assertWorkspaceLocatorInstance(
+        resource.worktree_id!,
+        resource.workspace_instance_id ?? undefined,
+        'local'
+      )
   )
   uncertain.delete(resource.id)
   return reopened ? { kind: 'terminal', handle: reopened.handle } : null

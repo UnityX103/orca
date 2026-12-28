@@ -28,7 +28,7 @@ export function useMobileNativeChatFiles({
   worktreeHostId?: string | null
   imageSource: MobileNativeChatImageSource | undefined
   connState: ConnectionState
-  onOpenFile: (pathText: string, cwd?: string, options?: MobileNativeChatOpenFileOptions) => void
+  onOpenFile?: (pathText: string, cwd?: string, options?: MobileNativeChatOpenFileOptions) => void
 }) {
   // Set only for a structured chat on a host with item detail; hosts that pin sub-folders also have
   // the status feed, and an older host's refusal leaves the workspace as the base.
@@ -68,12 +68,13 @@ export function useMobileNativeChatFiles({
     worktreeHostId,
     knownWorkspaceRoots,
     pathBase,
-    isWorking: controller.nativeChatTurnActive
+    isWorking: controller.nativeChatTurnActive,
+    linksBareGitHubReferences: controller.nativeChatLinksBareGitHubReferences
   })
   const openFile = useCallback(
     (pathText: string, options?: MobileNativeChatOpenFileOptions) =>
-      onOpenFile(pathText, pathBase ?? undefined, options),
+      onOpenFile?.(pathText, pathBase ?? undefined, options),
     [onOpenFile, pathBase]
   )
-  return { mentionFiles, markdownLinks, openFile }
+  return { mentionFiles, markdownLinks, openFile: onOpenFile && openFile }
 }

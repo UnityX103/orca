@@ -1,3 +1,4 @@
+import { useAttachmentImageSource } from './use-native-chat-attachment-image-source'
 import { useEffect, useRef, useState } from 'react'
 import { FileText, Image as ImageIcon, ImageOff, X } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
@@ -8,13 +9,13 @@ import { useNativeChatImageExport } from '../../media/images/native-chat-image-d
 import { observeTranscriptVisibility } from '../../media/images/native-chat-image-visibility'
 import { NativeChatMediaViewer } from '../../media/notes/NativeChatMediaViewer'
 import { nativeChatSentNotesNumberMax } from '../../media/notes/native-chat-media-notes'
-import { readNativeChatComposerDraft } from '../../drafts/native-chat-composer-draft-store'
+import { readNativeChatComposerDraft } from '@/store/native-chat/drafts/native-chat-composer-draft-store'
 import {
   NativeChatUploadFailedAlert,
   NativeChatUploadPendingDisc,
   NativeChatUploadProgressRing
 } from '../../files/NativeChatUploadProgressRing'
-import { retryNativeChatStagedUpload } from '../../drafts/native-chat-staged-uploads'
+import { retryNativeChatStagedUpload } from '../../../../store/native-chat/drafts/native-chat-staged-uploads'
 import { useComposerUploadState } from '../uploads/native-chat-upload-refusal-copy'
 import {
   copyableNativeChatImageSrc,
@@ -25,8 +26,7 @@ import {
   isAgentInlineImagePath
 } from '../../../../../../shared/native-chat/input/composer/agent-inline-image-types'
 import { isNativeChatPastedImagePath } from '../../../../../../shared/native-chat/attachments/native-chat-image-label'
-import { useAttachmentImageSource } from './use-native-chat-attachment-image-source'
-import type { NativeChatComposerImageAttachment } from './native-chat-image-attachment'
+import type { NativeChatComposerImageAttachment } from '@/store/native-chat/attachments/native-chat-image-attachment'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { nativeChatImageNumberLabel } from '../../composer/editor/NativeChatImageReferencePill'
 
@@ -38,7 +38,7 @@ type Props = {
   hostEnvironmentId?: string
   terminalHost?: NativeChatImageRuntimeContext
   /** The message box draft holding this chip. Set, Annotate puts a marked copy and its notes there;
-   *  outside a chat's message box (an item comment, the browser's annotation strip) it only views. */
+   *  unset (the browser's annotation strip), it only views. */
   notesScopeKey?: string
   /** Absent where the image only shows, as an answer held to send later does. */
   onRemove?: (id: string) => void

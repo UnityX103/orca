@@ -4,12 +4,12 @@ import { ArrowUpRight } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import type { Bot } from '../../../../../shared/bot-types'
-import { formatBotItemNumber, type BotItem } from '../../../../../shared/bots/bot-items'
+import { formatBotItemNumber, type BotItem } from '../../../../../shared/bots/items/bot-items'
 import { botItemExecution } from '../../../../../shared/bots/bot-item-execution'
-import { botItemWorkerRow } from '../../../../../shared/bots/bot-item-link-rows'
-import { botChatTreeWorkerOpen } from '../BotChatTreeWorkerRow'
-import { openBotSession } from '../bot-session-open'
-import { botItemChatTarget } from './bot-item-chat-target'
+import { botItemWorkerRow } from '../../../../../shared/bots/items/bot-item-link-rows'
+import { botChatTreeWorkerOpen } from '../chat-tree/BotChatTreeWorkerRow'
+import { openBotSession } from '../chats/bot-session-open'
+import { botItemChatTarget } from './opening/bot-item-chat-target'
 import {
   BotItemExecutionStatusIcon,
   botItemExecutionStatusLabel,

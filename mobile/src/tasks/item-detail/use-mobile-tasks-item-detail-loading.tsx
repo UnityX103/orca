@@ -124,6 +124,7 @@ export function useMobileTasksItemDetailLoading<Model extends ItemDetailLoadingI
             provider: 'github',
             targetKey: githubTaskKey(actionItem.source),
             body: details.body ?? '',
+            bodyUnavailable: details.bodyUnavailable,
             comments: details.comments ?? [],
             labels: details.item?.labels ?? actionItem.source.labels,
             assignees: details.assignees ?? [],
@@ -165,6 +166,7 @@ export function useMobileTasksItemDetailLoading<Model extends ItemDetailLoadingI
             comments: details.comments ?? [],
             labels: details.item?.labels ?? actionItem.source.labels,
             assignees: details.assignees ?? [],
+            ...(details.headSha ? { headSha: details.headSha } : {}),
             pipelineJobs: details.pipelineJobs ?? []
           })
           const checksSummary = buildGitLabCheckSummary(
@@ -284,7 +286,7 @@ export function useMobileTasksItemDetailLoading<Model extends ItemDetailLoadingI
         return
       }
 
-      // Interpret after Promise.all to preserve fail-fast transport and issue-before-comment policy precedence; startRpcOperation would await slower peers.
+      // Interpret after Promise.all to preserve fail-fast transport and issue-before-comment policy precedence.
       const [issueReply, commentsReply] = await Promise.all([
         linearIssueRead.request(
           client,

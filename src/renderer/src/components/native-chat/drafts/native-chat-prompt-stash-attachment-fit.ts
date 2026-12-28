@@ -4,7 +4,7 @@ import {
   MAX_NATIVE_CHAT_STASH_ENTRY_ATTACHMENT_CHARS,
   type StoredNativeChatStashDraft
 } from './native-chat-prompt-stash-storage'
-import type { NativeChatComposerDraftImage } from './native-chat-composer-draft-storage'
+import type { NativeChatComposerDraftImage } from '../../../store/native-chat/drafts/native-chat-composer-draft-storage'
 import { basename } from '@/lib/path'
 
 /** Measures one attachment's real on-disk payload; unknown sizes return 0 so its reference counts. */

@@ -22,6 +22,7 @@ import {
 export const PROMPT_STASH_METHODS = [
   defineMethod({
     name: 'promptStash.list',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: PromptStashListParams,
@@ -37,6 +38,7 @@ export const PROMPT_STASH_METHODS = [
   }),
   defineMethod({
     name: 'promptStash.create',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: PromptStashCreateParams,
@@ -59,6 +61,7 @@ export const PROMPT_STASH_METHODS = [
   }),
   defineMethod({
     name: 'promptStash.update',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: PromptStashUpdateParams,
@@ -79,6 +82,7 @@ export const PROMPT_STASH_METHODS = [
   }),
   defineMethod({
     name: 'promptStash.take',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: PromptStashEntryActionParams,
@@ -97,6 +101,7 @@ export const PROMPT_STASH_METHODS = [
   }),
   defineMethod({
     name: 'promptStash.delete',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: PromptStashEntryActionParams,
@@ -115,6 +120,7 @@ export const PROMPT_STASH_METHODS = [
   }),
   defineMethod({
     name: 'promptStash.deleteScope',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: PromptStashDeleteScopeParams,
@@ -132,6 +138,7 @@ export const PROMPT_STASH_METHODS = [
   }),
   defineMethod({
     name: 'promptStash.import',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: PromptStashImportParams,

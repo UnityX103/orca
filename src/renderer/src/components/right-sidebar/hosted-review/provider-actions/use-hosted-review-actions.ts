@@ -1,8 +1,8 @@
 import { gitLabApiFor } from '@/runtime/repository-gitlab/gitlab-owner-api'
 import { getRepoExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { toast } from 'sonner'
-import { useConfirmationDialog } from '@/components/dismiss/confirmation/confirmation-dialog-context'
+import { useConfirmationDialog } from '@/lib/confirmation/confirmation-dialog-context'
 import type { GitHubPRAutoMergeAction } from '@/components/github/github-pr-merge-state'
 import type { HostedReviewInfo } from '../../../../../../shared/source-control/hosted-review/hosted-review-contracts'
 import type {
@@ -19,6 +19,7 @@ import { translate } from '@/i18n/i18n'
 import { getHostedReviewStateChangeCopy } from './hosted-review-state-change-copy'
 import { buildGitHubPRStackMergeConfirmation } from './github-pr-stack-confirmation'
 import { useReadyHostedReviewAction } from './use-ready-hosted-review-action'
+import type { HostedReviewActionState } from './use-hosted-review-action-state'
 import { codeHostErrorText } from '@/lib/source-control/remote/code-host-error-copy'
 import { runCnbHostedReviewAction } from './hosted-review-cnb-actions'
 import { useCnbSourceBranchAction } from './use-cnb-source-branch-action'
@@ -38,6 +39,7 @@ export type HostedReviewActionInfo = Pick<
       | 'mergeQueueRequired'
       | 'mergeStateStatus'
       | 'gitlabProject'
+      | 'headSha'
     >
   >
 
@@ -50,6 +52,7 @@ export function useHostedReviewActions({
   reviewLabel,
   defaultMergeMethod,
   autoMergeAction,
+  actionState,
   onRefreshReview
 }: {
   review: HostedReviewActionInfo
@@ -60,12 +63,17 @@ export function useHostedReviewActions({
   reviewLabel: string
   defaultMergeMethod: GitHubPRMergeMethod
   autoMergeAction: GitHubPRAutoMergeAction | null
+  actionState: HostedReviewActionState
   onRefreshReview: () => Promise<void>
-}) {
+}): ReturnType<typeof useCnbSourceBranchAction> & {
+  handleMerge: (method?: GitHubPRMergeMethod) => Promise<void>
+  handleAutoMerge: () => Promise<void>
+  handleMarkReadyForReview: () => Promise<void>
+  handleCloseReview: () => Promise<void>
+  handleReopenReview: () => Promise<void>
+} {
   const confirm = useConfirmationDialog()
-  const [merging, setMerging] = useState(false)
-  const [stateUpdating, setStateUpdating] = useState<'open' | 'closed' | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const { setMerging, stateUpdating, setStateUpdating, setActionError } = actionState
   const isCnb = review.provider === 'cnb'
   const sourceBranchAction = useCnbSourceBranchAction({
     review,
@@ -73,7 +81,7 @@ export function useHostedReviewActions({
     onRefreshReview,
     setActionError
   })
-  const { readying, handleMarkReadyForReview } = useReadyHostedReviewAction({
+  const { handleMarkReadyForReview } = useReadyHostedReviewAction({
     reviewNumber: review.number,
     gitlabProject: review.gitlabProject,
     githubPR,
@@ -82,7 +90,7 @@ export function useHostedReviewActions({
     shortLabel,
     reviewLabel,
     onRefreshReview,
-    setActionError
+    actionState
   })
 
   const handleMerge = useCallback(
@@ -125,7 +133,8 @@ export function useHostedReviewActions({
                   repoId: repo.id,
                   iid: review.number,
                   projectRef: review.gitlabProject,
-                  method
+                  method,
+                  expectedHeadSha: review.headSha ?? null
                 })
               : await mergeGitHubHostedReview({
                   repo,
@@ -157,9 +166,11 @@ export function useHostedReviewActions({
       repo,
       review.headSha,
       review.gitlabProject,
+      review.url,
       review.mergeQueueRequired,
       review.number,
-      review.url
+      setActionError,
+      setMerging
     ]
   )
 
@@ -195,7 +206,9 @@ export function useHostedReviewActions({
     defaultMergeMethod,
     onRefreshReview,
     repo,
-    review.number
+    review.number,
+    setActionError,
+    setMerging
   ])
 
   const handleReviewStateChange = useCallback(
@@ -278,6 +291,8 @@ export function useHostedReviewActions({
       review.number,
       review.url,
       reviewLabel,
+      setActionError,
+      setStateUpdating,
       shortLabel,
       stateUpdating
     ]
@@ -292,11 +307,7 @@ export function useHostedReviewActions({
   }, [handleReviewStateChange])
 
   return {
-    merging,
-    readying,
-    stateUpdating,
     ...sourceBranchAction,
-    actionError,
     handleMerge,
     handleAutoMerge,
     handleMarkReadyForReview,

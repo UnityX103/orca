@@ -36,7 +36,8 @@ const storedHydrationSchema = z.object({
   ui: z.object({ taskResumeState: z.looseObject({}).optional() }).nullable(),
   glabInstalled: z.boolean(),
   linearConnected: z.boolean(),
-  cnbAvailable: z.boolean().optional()
+  cnbAvailable: z.boolean().optional(),
+  linearWorkspaceId: z.string().nullable().optional()
 })
 
 export const taskHydrationStorage: PersistedHostFamily<TaskHydration> = {
@@ -53,7 +54,10 @@ export const taskHydrationStorage: PersistedHostFamily<TaskHydration> = {
       ui: hydration.ui && { taskResumeState: hydration.ui.taskResumeState },
       glabInstalled: hydration.glabInstalled,
       linearConnected: hydration.linearConnected,
-      ...(hydration.cnbAvailable !== undefined ? { cnbAvailable: hydration.cnbAvailable } : {})
+      ...(hydration.cnbAvailable !== undefined ? { cnbAvailable: hydration.cnbAvailable } : {}),
+      ...(hydration.linearWorkspaceId === undefined
+        ? {}
+        : { linearWorkspaceId: hydration.linearWorkspaceId })
     })
   }
 }
@@ -109,6 +113,23 @@ export const taskListStorage: PersistedHostFamily<TaskListSnapshot> = {
   }
 }
 
+/** The Tasks tabs' other reads; a family of its own, as a new GitHub list read cancels every `tasks.list` one. */
+export const taskStreamStorage: PersistedHostFamily<TaskListSnapshot> = {
+  ...taskListStorage,
+  family: 'tasks.stream'
+}
+
+// Older GitHub and GitLab rows lack a host. Linear and Jira caches remain valid offline.
+export function taskCacheParams(params: HostQueryParams): HostQueryParams {
+  return params.provider === 'github' || params.provider === 'gitlab' || params.provider === 'cnb'
+    ? { ...params, scopedRepoIds: true }
+    : params
+}
+
+export function taskStreamKey(hostId: string, params: HostQueryParams) {
+  return hostQueryKey(hostId, taskStreamStorage.family, TASKS_TARGET, taskCacheParams(params))
+}
+
 /** Per provider, the inputs of the list it showed last, so the next launch knows which stored list to draw. */
 export const taskLastListStorage: PersistedHostFamily<HostQueryParams> = {
   family: 'tasks.lastList',
@@ -128,7 +149,7 @@ export function taskLastListKey(hostId: string, provider: string) {
 }
 
 export function taskListKey(hostId: string, params: HostQueryParams) {
-  return hostQueryKey(hostId, taskListStorage.family, TASKS_TARGET, params)
+  return hostQueryKey(hostId, taskListStorage.family, TASKS_TARGET, taskCacheParams(params))
 }
 
 /** What the Tasks screen draws before its first read: the view, Jira's status and which list each provider showed. */

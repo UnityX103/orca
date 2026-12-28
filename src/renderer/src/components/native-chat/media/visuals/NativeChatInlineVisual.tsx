@@ -31,7 +31,7 @@ import {
 import { useNativeChatVisualDocument } from './use-native-chat-visual-document'
 import type { AgentSessionVisualReadError } from '../../../../../../shared/rpc-contract/structured-agent-session/agent-session-visual-params'
 import type { ArtifactWriteRequest } from '../../../../../../shared/artifacts/artifacts'
-import type { NativeChatVisualOwner } from './native-chat-visual-owner'
+import type { NativeChatVisualOwner } from '@/lib/agent-session/tab-identity/native-chat-visual-owner'
 
 /** Cap the wide surface at 1024px (Codex's contract) and centre it in the transcript column. */
 const WIDE_MAX_WIDTH_PX = 1024
@@ -306,13 +306,16 @@ export function NativeChatInlineVisual({
               onOpenChange={setShareOpen}
             />
           </div>
-          <NativeChatVisualFrame
-            document={state.document}
-            title={label}
-            themeScope={boxRef}
-            onRetired={() => setRetired(true)}
-            onReaderGesture={forwardGesture ?? undefined}
-          />
+          {/* Pages carry no side padding; this keeps them off the border, in the page's own color. */}
+          <div className="bg-chat-canvas p-3">
+            <NativeChatVisualFrame
+              document={state.document}
+              title={label}
+              themeScope={boxRef}
+              onRetired={() => setRetired(true)}
+              onReaderGesture={forwardGesture ?? undefined}
+            />
+          </div>
         </>
       ) : (
         <div

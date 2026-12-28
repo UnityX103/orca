@@ -15,7 +15,7 @@ import {
   activateTerminalTabOnOwner
 } from '@/lib/workspace/tabs/terminal-tab-owner-activation'
 import { readStructuredChatTabName } from '@/runtime/native-chat/naming/structured-chat-tab-name'
-import { getEditorDisplayLabel } from '@/components/editor/panel/header/editor-labels'
+import { getEditorDisplayLabel } from '@/store/slices/editor/presentation/editor-labels'
 import { ownWorkspaceEntries } from '@/lib/workspace/ownership/own-workspace-entries'
 import { getBrowserTabLabel } from '../../tab-bar/browser-tabs/browser-tab-label'
 

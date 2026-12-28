@@ -214,7 +214,7 @@ describe('CNB mobile tasks fix workflow creation', () => {
 
     const actions = mountCreateActions({ client, onPush: (href) => navigated.push(href) })
     await act(async () => {
-      await actions.createWorkspace(cnbIssueItem, undefined, undefined, 'claude')
+      await actions.createWorkspace({ item: cnbIssueItem, agentOverride: 'claude' })
     })
 
     const launchCall = calls.find((entry) => entry.method === 'agent.launchReplay')
@@ -287,7 +287,7 @@ describe('CNB mobile tasks fix workflow creation', () => {
 
     const actions = mountCreateActions({ client, onPush: (href) => navigated.push(href) })
     await act(async () => {
-      await actions.createWorkspace(cnbPrItem, undefined, undefined, 'claude')
+      await actions.createWorkspace({ item: cnbPrItem, agentOverride: 'claude' })
     })
 
     const prBaseCall = calls.find((entry) => entry.method === 'cnb.resolvePrBase')

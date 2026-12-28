@@ -1,8 +1,11 @@
+import { TERMINAL_SETTINGS_STORAGE_KEYS } from '../../page-storage/page-storage-keys'
+import type { BridgeClientNotifications } from './bridge-client-notifications'
 import {
-  isRefreshedShellSettingKey,
-  TERMINAL_SETTINGS_STORAGE_KEYS
-} from '../../page-storage/page-storage-keys'
-import { readShellSession, type BridgeShellSession } from './bridge-client-session'
+  readShellSession,
+  refreshShellSettings,
+  type PendingSetting,
+  type BridgeShellSession
+} from './bridge-client-session'
 import { bridgeRouteMoved } from '../page-lifecycle/bridge-route-update'
 import {
   sameSafeAreaInsets,
@@ -26,12 +29,18 @@ import type {
 } from '../protocol/bridge-envelope'
 import type { BridgeConnectionSnapshot } from '../protocol/bridge-connection-snapshot'
 import type { BridgeInitRoute } from '../protocol/bridge-init-route'
+import { createListenerSet } from '../../../../../src/shared/collections/listener-set'
 
 type InitMessage = Extract<BridgeHostMessage, { type: 'init' }>
 
 // Same-session init preserves exchanges; replacement drops prior work before publishing the new session to listeners.
 export type BridgeClientShellSession = {
   current: () => BridgeShellSession | null
+  writeStorage: (
+    key: string,
+    value: string | null,
+    post: BridgeClientNotifications['notifyStorageWrite']
+  ) => boolean
   accept: (message: InitMessage) => void
   onReady: (listener: () => void) => () => void
   /**
@@ -97,7 +106,9 @@ export function createBridgeClientShellSession(args: {
   prime: (connection: BridgeConnectionSnapshot) => void
 }): BridgeClientShellSession {
   let session: BridgeShellSession | null = null
-  const storageListeners = new Set<() => void>()
+  const storageListeners = createListenerSet()
+  let writeId = 0
+  const pending = new Map<string, PendingSetting>()
   const readyListeners = new Set<() => void>()
   const routeUpdateListeners = new Set<(route: BridgeInitRoute | null) => void>()
   const insetsListeners = new Set<(insets: BridgeSafeAreaInsets) => void>()
@@ -110,36 +121,31 @@ export function createBridgeClientShellSession(args: {
 
   return {
     current: () => session,
+    writeStorage: (key, value, post) => {
+      if (!TERMINAL_SETTINGS_STORAGE_KEYS.some((setting) => setting === key)) {
+        return post(key, value)
+      }
+      const id = ++writeId
+      if (!post(key, value, id)) {
+        return false
+      }
+      pending.set(key, { id, value })
+      return true
+    },
     accept: (message) => {
       const held = session
       const update = held !== null && held.sessionId === message.sessionId ? held : null
       if (held !== null && update === null) {
         args.onReplaced()
       }
-      const refreshSettings = update !== null && message.refreshTerminalShortcuts === true
-      const sentStorage = message.storage ?? {}
-      const sentOversize = message.storageOversize ?? []
-      const storage = refreshSettings ? { ...update.storage } : undefined
-      const storageOversize = refreshSettings
-        ? [
-            ...update.storageOversize.filter((key) => !isRefreshedShellSettingKey(key)),
-            ...sentOversize.filter((key) => isRefreshedShellSettingKey(key))
-          ]
-        : update?.storageOversize
-      if (refreshSettings && storage) {
-        const refreshedKeys = new Set<string>([
-          ...TERMINAL_SETTINGS_STORAGE_KEYS,
-          ...Object.keys(update.storage).filter(isRefreshedShellSettingKey),
-          ...Object.keys(sentStorage).filter(isRefreshedShellSettingKey)
-        ])
-        for (const key of refreshedKeys) {
-          if (sentStorage[key] === undefined) {
-            delete storage[key]
-          } else {
-            storage[key] = sentStorage[key]
-          }
-        }
+      if (!update) {
+        writeId = message.storageWriteId ?? 0
+        pending.clear()
       }
+      const settings =
+        update && message.refreshTerminalShortcuts
+          ? refreshShellSettings(update, message, pending)
+          : undefined
       const sent = message.safeAreaInsets ?? ZERO_SAFE_AREA_INSETS
       const movedInsets = held !== null && !sameSafeAreaInsets(held.safeAreaInsets, sent)
       // Reuse equal values’ identity so repeated ready cannot rerender keyed readers.
@@ -170,8 +176,7 @@ export function createBridgeClientShellSession(args: {
             }
           : {
               ...update,
-              storage: storage ?? update.storage,
-              storageOversize: storageOversize ?? update.storageOversize,
+              ...settings,
               route: message.route ?? null,
               safeAreaInsets,
               keyboardInset,
@@ -192,10 +197,8 @@ export function createBridgeClientShellSession(args: {
         listener()
       }
       readyListeners.clear()
-      if (refreshSettings) {
-        for (const listener of storageListeners) {
-          listener()
-        }
+      if (settings) {
+        storageListeners.notify()
       }
       if (movedInsets) {
         for (const listener of insetsListeners) {
@@ -254,12 +257,7 @@ export function createBridgeClientShellSession(args: {
     },
     // Not fired on subscribe, and no replay: a listener that arrives late reads the route it wants
     // off `current`, and what this publishes is the fact that one moved.
-    onStorageUpdate: (listener) => {
-      storageListeners.add(listener)
-      return () => {
-        storageListeners.delete(listener)
-      }
-    },
+    onStorageUpdate: storageListeners.subscribe,
     onRouteUpdate: (listener) => {
       routeUpdateListeners.add(listener)
       return () => {
@@ -310,6 +308,7 @@ export function createBridgeClientShellSession(args: {
     },
     close: () => {
       session = null
+      pending.clear()
       readyListeners.clear()
     }
   }

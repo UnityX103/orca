@@ -10,7 +10,7 @@ import { reserveRecycledCheckout } from './worktree-recycle-claim'
 import { captureRecycleCheckoutProof, recycleGit } from './worktree-recycle-git'
 import { isReservedWorktreeCreatePath } from './worktree-recycle-host'
 import { withLocalRecycleFileAction } from './worktree-recycle-action-fence'
-import { createWorktreeCopiedPathsWithMetrics } from '../../ipc/worktrees/linked-paths/worktree-symlinks'
+import { createWorktreeCopiedPathsWithMetrics } from '../linked-paths/worktree-symlinks'
 import {
   closeWorktreeRecycleLogs,
   flushWorktreeRecycleLogs,

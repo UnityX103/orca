@@ -4,7 +4,8 @@ import type {
   SetupTrustMismatch
 } from '../../../../shared/worktree/create-types'
 import type { WorkspaceHookOwner } from '../../../../shared/workspace-setup/hooks/workspace-hook-owner'
-import { getEffectiveHooksAsync, loadHooksAsync, runHook } from '../../../workspace-hooks/hooks'
+import type { SetupGitBashProbe } from '../../../pty/shell-startup/git-bash'
+import { loadHooksAsync, runHook } from '../../../workspace-hooks/hooks'
 import {
   createSetupRunnerScript,
   resolveSetupRunnerShellAsync
@@ -26,7 +27,6 @@ import { scopeHooksToRepoKind } from '../../../../shared/folder-workspaces/folde
 import { isFolderRepo } from '../../../../shared/repository/repo-kind'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
-import { WorktreeCreateSetupChoiceRefusedError } from './worktree-create-setup-choice-refusal'
 
 /** Build committed host setup trust from a RuntimeStore for callers that omit approval hashes. */
 export function storeSetupTrustContext(store: RuntimeStore): UnattendedSetupTrustContext {
@@ -40,24 +40,6 @@ export function resolveRuntimeSetupDecision(
   return request.runHooks ? 'run' : (request.setupDecision ?? 'inherit')
 }
 
-// Resolve ask setup before Git work; checking after add formerly orphaned refused worktrees.
-export async function assertRuntimeLocalWorktreeCreateSetupAllowed(
-  repo: WorkspaceHookOwner,
-  request: Pick<RuntimeManagedWorktreeCreateArgs, 'runHooks' | 'setupDecision'>
-): Promise<void> {
-  if (!(await getEffectiveHooksAsync(repo))?.scripts.setup) {
-    return
-  }
-  try {
-    shouldRunSetupForCreate(repo, resolveRuntimeSetupDecision(request))
-  } catch (error) {
-    if (error instanceof Error && error.message === 'Setup decision required for this repository') {
-      throw new WorktreeCreateSetupChoiceRefusedError(error.message, { cause: error })
-    }
-    throw error
-  }
-}
-
 export async function prepareRuntimeLocalWorktreeSetup(args: {
   request: Pick<
     RuntimeManagedWorktreeCreateArgs,
@@ -67,6 +49,7 @@ export async function prepareRuntimeLocalWorktreeSetup(args: {
   worktreePath: string
   settings: ReturnType<RuntimeStore['getSettings']>
   runtimeTarget: { wslDistro?: string } | undefined
+  gitBashProbe?: SetupGitBashProbe
   shouldUseSetupRunner: boolean
   warning?: string
   /** Committed host trust (or store to derive it from) used when a caller omits approval hashes. */
@@ -140,7 +123,9 @@ export async function prepareRuntimeLocalWorktreeSetup(args: {
           worktreePath,
           hooks.scripts.setup,
           args.runtimeTarget,
-          await resolveSetupRunnerShellAsync(settings),
+          await resolveSetupRunnerShellAsync(settings, process.platform, {
+            gitBashProbe: args.gitBashProbe
+          }),
           yamlHooks?.setupAgentStartupPolicy,
           args.identity
         )

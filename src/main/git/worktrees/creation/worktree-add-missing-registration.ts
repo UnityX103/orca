@@ -5,6 +5,7 @@ import {
   isLockedWorktreeRemovalError,
   isSubmoduleWorktreeRemovalRefusal
 } from '../../../../shared/worktree/removal/removal'
+import { errorMessage } from '../../../../shared/errors/error-message'
 import { getLocalWorktreePathAccess } from '../../../workspaces/removal/local-worktree-filesystem'
 import { isWorktreePathMissing } from '../../../workspaces/removal/worktree-removal-safety'
 import { gitExecFileAsync } from '../../command-runner/git-exec-file'
@@ -14,10 +15,10 @@ import {
   getErrorCode,
   gitExecOptions,
   normalizeLocalBranchRef,
+  resolveWorktreeAddTimeoutMs,
   type AddWorktreeOptions,
   type GitWorktreeExecOptions
 } from '../worktree-operation-options'
-import { runWorktreeAddGit } from './worktree-add-git'
 import { findRegisteredWorktreeAtPath } from './worktree-registered-at-path'
 
 const MISSING_REGISTERED_WORKTREE_ADD_PATTERN =
@@ -143,6 +144,9 @@ export async function runWorktreeAddWithMissingRegistrationRecovery(args: {
   checkoutWorkersArgs: Promise<string[]> | string[]
   noCheckout: boolean
   options: AddWorktreeOptions
+  /** Let the add run as long as its checkout hooks need. */
+  noTimeout?: boolean
+  onStderr?: (stderrChunk: string) => void
 }): Promise<void> {
   const {
     repoPath,
@@ -242,12 +246,13 @@ export async function runWorktreeAddWithMissingRegistrationRecovery(args: {
     }
   }
   const runGitWorktreeAdd = async (): Promise<void> => {
-    await runWorktreeAddGit(
-      repoPath,
-      [...(await checkoutWorkersArgs), ...addArgs],
-      noCheckout,
-      options
-    )
+    await gitExecFileAsync([...(await checkoutWorkersArgs), ...addArgs], {
+      ...gitExecOptions(repoPath, options),
+      ...(!noCheckout ? { admissionClass: 'checkout' as const } : {}),
+      // Resolve per call so later environment overrides take effect.
+      ...(args.noTimeout ? {} : { timeout: resolveWorktreeAddTimeoutMs() }),
+      ...(args.onStderr ? { onStderr: args.onStderr } : {})
+    })
   }
   try {
     await runGitWorktreeAdd()
@@ -288,7 +293,7 @@ export async function runWorktreeAddWithMissingRegistrationRecovery(args: {
       if (cleanupError === firstError) {
         throw firstError
       }
-      const message = cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+      const message = errorMessage(cleanupError)
       if (
         options.signal?.aborted ||
         isLockedWorktreeRemovalError(message) ||

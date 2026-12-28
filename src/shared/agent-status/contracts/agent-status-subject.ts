@@ -4,6 +4,9 @@ import {
 } from '../../agent-session/lifecycle/agent-session-record'
 import { isAgentStatusRunId, type AgentStatusRunId } from './agent-status-run'
 import { canonicalExecutionHostId, parseExecutionHostId } from '../../execution-host/execution-host'
+import { isPlainRecord } from '../../validation/plain-record'
+import { isWorkspaceIdSpacingValid } from '../../worktree/id'
+import { hasOnlyKeys } from './agent-status-record-keys'
 
 const SUBJECT_KEY_PREFIX = 'agent-status-subject-v1:'
 const MAX_SCOPE_PART_LENGTH = 512
@@ -40,32 +43,19 @@ type AgentStatusSubjectKeyTuple = readonly [
   identity: string
 ]
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 const OPTIONAL_SCOPE_KEYS = ['workspaceInstanceId'] as const
 
-function hasExactKeys(
-  record: Record<string, unknown>,
-  required: readonly string[],
-  optional: readonly string[] = []
-): boolean {
-  const actualKeys = Object.keys(record)
-  return (
-    required.every((key) => Object.hasOwn(record, key)) &&
-    actualKeys.every((key) => required.includes(key) || optional.includes(key))
-  )
-}
-
-function isBoundedIdentity(value: unknown, maxLength: number): value is string {
+function isBoundedText(value: unknown, maxLength: number): value is string {
   return (
     typeof value === 'string' &&
     value.length > 0 &&
     value.length <= maxLength &&
-    value === value.trim() &&
     !value.includes('\0')
   )
+}
+
+function isBoundedIdentity(value: unknown, maxLength: number): value is string {
+  return isBoundedText(value, maxLength) && value === value.trim()
 }
 
 function parseExecutionScope(record: Record<string, unknown>): AgentStatusExecutionScope | null {
@@ -78,7 +68,8 @@ function parseExecutionScope(record: Record<string, unknown>): AgentStatusExecut
     canonicalExecutionHostId(record.executionHostId) !== record.executionHostId ||
     (parsedHost.kind !== 'local' && record.wslDistro !== null) ||
     (record.wslDistro !== null && !isBoundedIdentity(record.wslDistro, MAX_SCOPE_PART_LENGTH)) ||
-    !isBoundedIdentity(record.workspaceId, MAX_SCOPE_PART_LENGTH) ||
+    !isBoundedText(record.workspaceId, MAX_SCOPE_PART_LENGTH) ||
+    !isWorkspaceIdSpacingValid(record.workspaceId) ||
     (record.workspaceInstanceId !== undefined &&
       !isBoundedIdentity(record.workspaceInstanceId, MAX_SCOPE_PART_LENGTH)) ||
     (record.workspaceKind !== 'git-worktree' && record.workspaceKind !== 'folder')
@@ -95,8 +86,8 @@ function parseExecutionScope(record: Record<string, unknown>): AgentStatusExecut
 
 export function parseAgentStatusExecutionScope(value: unknown): AgentStatusExecutionScope | null {
   if (
-    !isRecord(value) ||
-    !hasExactKeys(
+    !isPlainRecord(value) ||
+    !hasOnlyKeys(
       value,
       ['executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind'],
       OPTIONAL_SCOPE_KEYS
@@ -109,7 +100,7 @@ export function parseAgentStatusExecutionScope(value: unknown): AgentStatusExecu
 
 /** Strictly decode an untrusted subject without trimming or dropping unknown fields. */
 export function parseAgentStatusSubject(value: unknown): AgentStatusSubject | null {
-  if (!isRecord(value)) {
+  if (!isPlainRecord(value)) {
     return null
   }
   const scope = parseExecutionScope(value)
@@ -118,7 +109,7 @@ export function parseAgentStatusSubject(value: unknown): AgentStatusSubject | nu
   }
   if (
     value.kind === 'pty-run' &&
-    hasExactKeys(
+    hasOnlyKeys(
       value,
       ['kind', 'executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind', 'runId'],
       OPTIONAL_SCOPE_KEYS
@@ -129,7 +120,7 @@ export function parseAgentStatusSubject(value: unknown): AgentStatusSubject | nu
   }
   if (
     value.kind === 'pty' &&
-    hasExactKeys(
+    hasOnlyKeys(
       value,
       ['kind', 'executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind', 'paneKey'],
       OPTIONAL_SCOPE_KEYS
@@ -140,7 +131,7 @@ export function parseAgentStatusSubject(value: unknown): AgentStatusSubject | nu
   }
   if (
     value.kind === 'structured-session' &&
-    hasExactKeys(
+    hasOnlyKeys(
       value,
       ['kind', 'executionHostId', 'wslDistro', 'workspaceId', 'workspaceKind', 'sessionId'],
       OPTIONAL_SCOPE_KEYS
@@ -241,28 +232,6 @@ export function agentStatusSubjectsEqual(
   right: AgentStatusSubject
 ): boolean {
   return serializeAgentStatusSubject(left) === serializeAgentStatusSubject(right)
-}
-
-export function makePtyRunAgentStatusSubject(
-  scope: AgentStatusExecutionScope,
-  runId: AgentStatusRunId
-): AgentStatusPtyRunSubject {
-  const subject = parseAgentStatusSubject({ ...scope, kind: 'pty-run', runId })
-  if (!subject || subject.kind !== 'pty-run') {
-    throw new Error('Invalid PTY run agent status subject')
-  }
-  return subject
-}
-
-export function makePtyAgentStatusSubject(
-  scope: AgentStatusExecutionScope,
-  paneKey: string
-): AgentStatusPtySubject {
-  const subject = parseAgentStatusSubject({ ...scope, kind: 'pty', paneKey })
-  if (!subject || subject.kind !== 'pty') {
-    throw new Error('Invalid PTY fallback agent status subject')
-  }
-  return subject
 }
 
 export function makeStructuredAgentStatusSubject(

@@ -38,6 +38,15 @@ type SOrcaReleaseUpdate = {
 }
 
 export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
+  protected quitAndInstallInProgress = false
+  private autoUpdateCheckTimer?: NodeJS.Timeout
+
+  protected clearAutomaticUpdateTimers(): void {
+    clearTimeout(this.autoUpdateCheckTimer)
+    this.autoUpdateCheckTimer = undefined
+  }
+
+  protected abstract runBackgroundUpdateCheck(): boolean
   protected forkInitialized = false
   protected stagedRelease: SOrcaReleaseUpdate | undefined
 
@@ -50,7 +59,8 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
 
   protected scheduleForkCheck(delay: number): void {
     if (this.supportsStagedReleases && !SORCA_DEVELOPMENT_VERSION.test(app.getVersion())) {
-      this.scheduleAutomaticUpdateCheck(delay)
+      this.clearAutomaticUpdateTimers()
+      this.autoUpdateCheckTimer = setTimeout(() => this.runBackgroundUpdateCheck(), delay)
       this.autoUpdateCheckTimer?.unref()
     }
   }
@@ -63,7 +73,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
 
   protected get supportsStagedReleases(): boolean {
     return (
-      this.updateInstallMode === 'interactive' &&
+      this.updater.settings.installMode === 'interactive' &&
       ((process.platform === 'darwin' && process.arch === 'arm64') ||
         (process.platform === 'win32' && process.arch === 'x64'))
     )
@@ -76,16 +86,12 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     )
   }
 
-  protected override getPendingInstallVersion(): string {
-    return this.stagedRelease?.offer.version ?? super.getPendingInstallVersion()
-  }
-
   override getRemoteServerUpdateSupport(): RemoteServerUpdateSupport {
     return this.usesFork
       ? resolveSOrcaRemoteServerUpdateSupport({
           forkInitialized: this.forkInitialized,
           supportsStagedReleases: this.supportsStagedReleases,
-          installMode: this.updateInstallMode
+          installMode: this.updater.settings.installMode
         })
       : super.getRemoteServerUpdateSupport()
   }
@@ -104,14 +110,13 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     trigger: UpdateInstallTrigger = 'manual'
   ): QuitAndInstallAdmission {
     const update = this.stagedRelease
-    const rejectReason = this.holdForkUpdateForTeam(true)
-      ? 'team-policy'
-      : !update || !hasStagedSOrcaPublishedUpdate(update.canInstall)
-        ? 'unsupported-install'
-        : null
-    if (rejectReason || !update) {
-      this.sendToMainWindow('updater:quitAndInstallAborted')
-      return { accepted: false, reason: rejectReason ?? 'unsupported-install' }
+    if (this.holdForkUpdateForTeam(true)) {
+      this.updater.status.notifyWindow('updater:quitAndInstallAborted')
+      return { accepted: false, reason: 'team-policy' }
+    }
+    if (!update || !hasStagedSOrcaPublishedUpdate(update.canInstall)) {
+      this.updater.status.notifyWindow('updater:quitAndInstallAborted')
+      return { accepted: false, reason: 'unsupported-install' }
     }
     this.quitAndInstallInProgress = true
     void this.restartIntoStagedRelease(update, trigger)
@@ -119,12 +124,10 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
   }
 
   protected cancelStagedReleaseRestart(): void {
-    if (!this.quittingForUpdate) {
+    if (!this.updater.handoff.isQuittingForUpdate) {
       return
     }
-    this.cancelRendererInstallPreparation?.()
-    this.cancelRendererInstallPreparation = null
-    this.quittingForUpdate = false
+    this.updater.handoff.reset()
     this.quitAndInstallInProgress = false
     const update = this.stagedRelease
     if (update && setSOrcaPublishedUpdateRestart(update.canInstall, false)) {
@@ -134,7 +137,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
         this.applyAutomaticUpdatesSetting()
       }
     }
-    this.sendToMainWindow('updater:quitAndInstallAborted')
+    this.updater.status.notifyWindow('updater:quitAndInstallAborted')
   }
 
   private async restartIntoStagedRelease(
@@ -150,7 +153,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
       if (blockers.length > 0) {
         const instances = await describeMacUpdateBlockers(executable, blockers)
         if (this.stagedRelease === update) {
-          this.sendInstallFailureStatus({
+          this.updater.requiredRestart.sendInstallFailure({
             state: 'error',
             version: offer.version,
             retryAction: 'install',
@@ -163,34 +166,35 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
       if (process.platform === 'win32') {
         await sorcaWindowsInstallDirectory(executable)
       }
-      await this.runBeforeUpdateQuitCleanup()
-      if (trigger !== 'manual' && !(await this.prepareRendererForInstall(offer.version))) {
+      await this.updater.preparation.runBeforeQuitCleanup()
+      if (
+        trigger !== 'manual' &&
+        !(await this.updater.preparation.prepareRenderer(offer.version))
+      ) {
         return
       }
       if (
         this.stagedRelease !== update ||
         this.holdForkUpdateForTeam(true) ||
         !setSOrcaPublishedUpdateRestart(canInstall, true, {
-          interactive: trigger === 'manual' && this.getWindowsUpdateInstallMode?.() !== 'silent'
+          interactive:
+            trigger === 'manual' && this.updater.settings.windowsUpdateInstallMode !== 'silent'
         })
       ) {
-        this.cancelRendererInstallPreparation?.()
-        this.cancelRendererInstallPreparation = null
+        this.updater.handoff.reset()
         return
       }
-      this.quittingForUpdate = true
+      this.updater.handoff.begin()
       if (trigger !== 'manual') {
         releaseSessionsForInstaller()
       }
       app.quit()
     } catch (error) {
-      this.cancelRendererInstallPreparation?.()
-      this.cancelRendererInstallPreparation = null
-      this.quittingForUpdate = false
+      this.updater.handoff.reset()
       setSOrcaPublishedUpdateRestart(canInstall, false)
       if (this.stagedRelease === update) {
         console.warn('[sorca-update] Restart preflight failed', error)
-        this.sendInstallFailureStatus({
+        this.updater.requiredRestart.sendInstallFailure({
           state: 'error',
           version: offer.version,
           retryAction: 'install',
@@ -198,10 +202,13 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
         })
       }
     } finally {
-      if (this.quitAndInstallInProgress && !this.quittingForUpdate) {
+      if (this.quitAndInstallInProgress && !this.updater.handoff.isQuittingForUpdate) {
         this.quitAndInstallInProgress = false
-        this.sendToMainWindow('updater:quitAndInstallAborted')
-        if (this.stagedRelease?.automatic && !this.isAutomaticDownloadAndInstallEnabled()) {
+        this.updater.status.notifyWindow('updater:quitAndInstallAborted')
+        if (
+          this.stagedRelease?.automatic &&
+          !this.updater.settings.isAutomaticDownloadAndInstallEnabled()
+        ) {
           this.applyAutomaticUpdatesSetting()
         }
       }
@@ -216,8 +223,11 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     }
   }
 
-  private sendStagedReleaseReady({ offer, automatic }: SOrcaReleaseUpdate, installing = false) {
-    this.sendStatus({
+  private sendStagedReleaseReady(
+    { offer, automatic }: SOrcaReleaseUpdate,
+    installing = false
+  ): void {
+    this.updater.status.send({
       state: 'downloaded',
       version: offer.version,
       releaseUrl: offer.releaseUrl,
@@ -232,8 +242,10 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     automatic: boolean
   ): Promise<void> {
     const canInstall = (restartRequested: boolean): boolean =>
-      !managesUpdates(this.getTeamUpdatePolicy?.()) &&
-      (restartRequested || !automatic || this.isAutomaticDownloadAndInstallEnabled())
+      !managesUpdates(this.updater.settings.teamPolicy()) &&
+      (restartRequested ||
+        !automatic ||
+        this.updater.settings.isAutomaticDownloadAndInstallEnabled())
     const update = { offer, automatic, canInstall }
     const downloadStatus: Extract<UpdateStatus, { state: 'downloading' }> = {
       state: 'downloading',
@@ -244,13 +256,16 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     try {
       const preparation = stageSOrcaPublishedUpdate(
         offer,
-        (percent) =>
-          this.stagedRelease === update && this.sendStatus({ ...downloadStatus, percent }),
+        (percent) => {
+          if (this.stagedRelease === update) {
+            this.updater.status.send({ ...downloadStatus, percent })
+          }
+        },
         canInstall
       )
       if (!preparation) {
         if (!automatic && getSOrcaLocalUpdateStatus()?.pendingVersion) {
-          this.sendStatus({
+          this.updater.status.send({
             state: 'error',
             version: offer.version,
             failurePhase: 'download',
@@ -261,7 +276,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
         return
       }
       this.stagedRelease = update
-      this.sendStatus(downloadStatus)
+      this.updater.status.send(downloadStatus)
       const result = await preparation
       if (this.stagedRelease !== update) {
         return
@@ -281,7 +296,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
             : result.reason === 'system-version'
               ? 'sorcaMacSystemVersion'
               : 'sorcaMacStagingFailed'
-        this.sendStatus({
+        this.updater.status.send({
           state: 'error',
           version: offer.version,
           failurePhase: 'download',
@@ -297,7 +312,7 @@ export abstract class SOrcaReleaseUpdater extends UpdaterSetup {
     } catch (error) {
       if (this.stagedRelease === update) {
         this.cancelStagedRelease()
-        this.sendStatus({
+        this.updater.status.send({
           state: 'error',
           version: offer.version,
           failurePhase: 'download',

@@ -9,7 +9,7 @@ import {
   sanitizeWorktreeBranchName,
   sanitizeWorktreeName,
   type getWorktreePathSettings
-} from '../../../ipc/worktrees/paths/worktree-logic'
+} from '../../../workspaces/paths/worktree-logic'
 import { resolveCreateBranchName } from '../../../git/worktrees/creation/resolve-create-branch-name'
 import {
   resolveEnglishNewWorktreeNames,
@@ -17,12 +17,12 @@ import {
 } from '../../../workspaces/creation/english-worktree-create-name'
 import { getRetiredNameRegistryForRepo } from '../../../workspaces/removal/retirement/worktree-name-retirement'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
-import { getSelectedReviewBranch } from '../../integrations/reviews/selected-review-branch'
+import { getSelectedReviewBranch } from '../../../workspaces/creation/selected-review-branch'
 import type { RemoteTrackingBase } from '../../repositories/runtime-remote-fetch-controller'
 import { resolveExplicitReuseBranch } from './runtime-local-worktree-create-explicit-reuse'
 import { resolveLegacyRemoteBranch } from './runtime-local-worktree-create-legacy-branch'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
-import { canCheckoutExistingLocalBranch } from './runtime-worktree-create-git'
+import { canCheckoutExistingLocalBranch } from '../../../workspaces/creation/worktree-create-branch'
 
 export type InitialCandidateNaming = {
   sanitizedName: string
@@ -73,10 +73,7 @@ export async function resolveInitialCandidateNaming(args: {
     containsNonAscii(args.request.name) ||
     Boolean(args.request.branchNameOverride && containsNonAscii(args.request.branchNameOverride))
   const retiredNameRegistry =
-    needsRetiredRegistry &&
-    args.store?.getRetiredWorktreeNameRegistry &&
-    args.store.addRetiredWorktreeName &&
-    args.store.mergeRetiredWorktreeNames
+    needsRetiredRegistry && args.store
       ? await getRetiredNameRegistryForRepo(
           args.store as Parameters<typeof getRetiredNameRegistryForRepo>[0],
           args.repo,

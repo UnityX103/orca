@@ -4,7 +4,6 @@ import type { ProjectLoadingActionsModel } from '../project-board/use-mobile-tas
 import { clearMobileTaskCopyFeedbackTimer } from '../screen/mobile-task-copy-feedback-timer'
 import { dropFailedGitHubRepoSlugEntries } from '../project-board/github-project-repo-match'
 import { useCallback, useLayoutEffect, useEffect } from 'react'
-import { getTaskPresetQuery } from '../../../../src/shared/work-items/task-preset-query'
 import { scopeGitHubTaskSearch } from '../../../../src/shared/work-items/task-github-search'
 import {
   linearComposerTeamListRead,
@@ -19,16 +18,14 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
     appliedGithubProjectSearch,
     appliedQuery,
     client,
+    connectedSources,
     connState,
     copiedLinkResetTimerRef,
+    createSource,
     githubKind,
     githubMode,
-    githubPreset,
     hostedRepos,
-    linearConnected,
     linearFilter,
-    jiraFilter,
-    refreshJiraConnection,
     linearMetadataItem,
     loadGitHubProjectTable,
     loadGitHubProjects,
@@ -43,7 +40,6 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
     setAppliedQuery,
     setCreateRepoId,
     setCreateTeamId,
-    setCreatingTask,
     setError,
     setGithubProjectError,
     setGithubRepoSlugCache,
@@ -86,18 +82,6 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
   }, [])
 
   useEffect(() => {
-    if (!taskUiReady || provider !== 'github' || githubMode !== 'items') {
-      return
-    }
-    const trimmed = appliedQuery.trim()
-    persistTaskResumeState({
-      githubMode: 'items',
-      githubItemsPreset: trimmed === getTaskPresetQuery(githubPreset) ? githubPreset : null,
-      githubItemsQuery: trimmed
-    })
-  }, [appliedQuery, githubMode, githubPreset, persistTaskResumeState, provider, taskUiReady])
-
-  useEffect(() => {
     if (!taskUiReady || provider !== 'linear') {
       return
     }
@@ -106,47 +90,6 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
       linearQuery: appliedQuery.trim()
     })
   }, [appliedQuery, linearFilter, persistTaskResumeState, provider, taskUiReady])
-
-  useEffect(() => {
-    if (!taskUiReady || provider !== 'jira') {
-      return
-    }
-    persistTaskResumeState({
-      jiraPreset: jiraFilter,
-      jiraQuery: appliedQuery.trim()
-    })
-  }, [appliedQuery, jiraFilter, persistTaskResumeState, provider, taskUiReady])
-
-  useEffect(() => {
-    if (!taskUiReady || provider !== 'cnb') {
-      return
-    }
-    persistTaskResumeState({
-      cnbMode: model.cnbKind,
-      cnbPreset: model.cnbPreset,
-      cnbQuery: appliedQuery.trim()
-    })
-  }, [appliedQuery, model.cnbKind, model.cnbPreset, persistTaskResumeState, provider, taskUiReady])
-
-  // Pick up desktop connection changes when entering the Jira tab.
-  useEffect(() => {
-    if (!taskStateHydrated || provider !== 'jira') {
-      return
-    }
-    let stale = false
-    void refreshJiraConnection().catch((err) => {
-      if (!stale) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : translate('tasks.listSurface.jiraStatusFailed', 'Failed to read Jira status')
-        )
-      }
-    })
-    return () => {
-      stale = true
-    }
-  }, [provider, refreshJiraConnection, taskStateHydrated])
 
   // Repos load beside the hydration reads, so the first list read waits on one round trip, not two.
   useEffect(() => {
@@ -162,8 +105,9 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
     void loadTasks()
   }, [connState, loadTasks, taskStateHydrated])
 
+  const listsLinear = connectedSources.includes('linear')
   useEffect(() => {
-    if (!taskStateHydrated || provider !== 'linear' || !linearConnected) {
+    if (!taskStateHydrated || !listsLinear) {
       return
     }
     void loadLinearContext().catch((err) => {
@@ -173,13 +117,12 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
           : translate('tasks.listErrors.loadLinearContextFailed', 'Failed to load Linear context')
       )
     })
-  }, [linearConnected, loadLinearContext, provider, taskStateHydrated])
+  }, [listsLinear, loadLinearContext, taskStateHydrated])
 
   useEffect(() => {
     if (!taskUiReady || provider !== 'github' || githubMode !== 'project') {
       return
     }
-    persistTaskResumeState({ githubMode: 'project' })
     if (activeGitHubProject && activeGitHubProjectViewId) {
       void loadGitHubProjectTable({ queryOverride: appliedGithubProjectSearch })
     } else if (activeGitHubProject) {
@@ -200,7 +143,6 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
     githubMode,
     loadGitHubProjectTable,
     loadGitHubProjects,
-    persistTaskResumeState,
     provider,
     selectGitHubProject,
     taskUiReady
@@ -223,13 +165,9 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
     if (!tasksSupported || !taskStateHydrated || !showCreateTask) {
       return
     }
-    setCreatingTask(false)
-    if (provider === 'github' || provider === 'gitlab' || provider === 'cnb') {
-      setCreateRepoId((current) =>
-        current && hostedRepos.some((repo) => repo.id === current)
-          ? current
-          : (hostedRepos[0]?.id ?? null)
-      )
+    if (createSource !== 'linear') {
+      // A chosen repo whose host drops stays chosen: another repo must not take its issue.
+      setCreateRepoId((current) => current ?? hostedRepos[0]?.id ?? null)
       return
     }
     if (!client) {
@@ -263,7 +201,7 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
     return () => {
       stale = true
     }
-  }, [client, hostedRepos, provider, showCreateTask, taskStateHydrated, tasksSupported])
+  }, [client, createSource, hostedRepos, showCreateTask, taskStateHydrated, tasksSupported])
 
   const linearMetadataKey = linearMetadataItem?.key ?? null
   useEffect(() => {
@@ -318,7 +256,13 @@ export function useMobileTasksListAndDetailEffects(model: ProjectLoadingActionsM
       model.detailPayload.targetKey !== githubTaskKey(actionItem.source))
       ? null
       : model.detailPayload
-  return { ...model, detailPayload, refreshGitHubProject, setTaskCopyFeedbackRootRef }
+  return {
+    ...model,
+    detailPayload,
+    refreshGitHubProject,
+    setItems: model.patchTaskItems,
+    setTaskCopyFeedbackRootRef
+  }
 }
 
 export type ListAndDetailEffectsModel = ReturnType<typeof useMobileTasksListAndDetailEffects>

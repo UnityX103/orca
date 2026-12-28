@@ -32,6 +32,7 @@ export type CnbRepoWorkItemListResult = CnbTaskListPage & {
 export const CNB_TASK_METHODS = [
   defineMethod({
     name: 'cnb.status',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbEmptyParams,
@@ -39,6 +40,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.viewer',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbEmptyParams,
@@ -46,6 +48,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.repoSlug',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbRepoSelector,
@@ -55,6 +58,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.listWorkItems',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbListWorkItemsParams,
@@ -88,6 +92,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.issueDetail',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbWorkItemTargetParams,
@@ -101,6 +106,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.pullDetail',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbWorkItemTargetParams,
@@ -114,6 +120,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.createIssue',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbCreateIssueParams,
@@ -132,6 +139,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.updateIssueState',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbUpdateIssueStateParams,
@@ -149,6 +157,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.addComment',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbAddCommentParams,
@@ -164,6 +173,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.updatePullState',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbUpdatePullStateParams,
@@ -180,6 +190,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.mergePull',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbMergePullParams,
@@ -198,6 +209,7 @@ export const CNB_TASK_METHODS = [
   }),
   defineMethod({
     name: 'cnb.resolvePrBase',
+    callers: { phone: 'execution-host', teammate: 'refused' },
     permission: 'workspace',
     share: 'not-shared',
     params: CnbResolvePrBaseParams,

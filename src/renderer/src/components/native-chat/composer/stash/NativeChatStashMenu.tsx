@@ -6,7 +6,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { formatUiRelativeTime } from '@/i18n/relative-time-format'
 import { NativeChatStashBadge } from './NativeChatStashBadge'
 import type { StoredNativeChatStashEntry } from '../../drafts/native-chat-prompt-stash-storage'
-import type { NativeChatComposerDraftImage } from '../../drafts/native-chat-composer-draft-storage'
+import type { NativeChatComposerDraftImage } from '../../../../store/native-chat/drafts/native-chat-composer-draft-storage'
 import { stashAttachmentName } from '../../drafts/native-chat-prompt-stash-attachment-fit'
 
 const SNIPPET_MAX_CHARS = 90
