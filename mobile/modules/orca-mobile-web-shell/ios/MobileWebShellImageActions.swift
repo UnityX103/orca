@@ -14,20 +14,34 @@ func presentImageShareSheet(url: URL, from presenter: UIViewController) {
   presenter.present(controller, animated: true)
 }
 
-/// Adds the file to Photos with add-only access, which never shows the user's library to Orca.
+/// Adds the image file to Photos with add-only access, which never shows the user's library to Orca.
 func saveImageToPhotoLibrary(url: URL, promise: Promise) {
+  saveMediaToPhotoLibrary(url: url, resourceType: .photo, noun: "image", promise: promise)
+}
+
+/// Adds the video file to Photos with add-only access, which never shows the user's library to Orca.
+func saveVideoToPhotoLibrary(url: URL, promise: Promise) {
+  saveMediaToPhotoLibrary(url: url, resourceType: .video, noun: "video", promise: promise)
+}
+
+private func saveMediaToPhotoLibrary(
+  url: URL,
+  resourceType: PHAssetResourceType,
+  noun: String,
+  promise: Promise
+) {
   PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
     guard status == .authorized || status == .limited else {
       promise.reject("native_image_permission_denied", "Orca is not allowed to add to Photos")
       return
     }
     PHPhotoLibrary.shared().performChanges({
-      PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
+      PHAssetCreationRequest.forAsset().addResource(with: resourceType, fileURL: url, options: nil)
     }) { saved, error in
       if saved {
         promise.resolve(nil)
       } else {
-        promise.reject("native_verb_failed", error?.localizedDescription ?? "Photos did not save the image")
+        promise.reject("native_verb_failed", error?.localizedDescription ?? "Photos did not save the \(noun)")
       }
     }
   }

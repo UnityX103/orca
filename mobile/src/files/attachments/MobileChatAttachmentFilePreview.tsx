@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { ChevronLeft } from 'lucide-react-native'
-import { NavBar } from '../../components/nav-bar/NavBar'
-import { NavBarButton } from '../../components/nav-bar/NavBarButton'
+import { MobileStateButton } from '../../components/feedback/MobileStateView'
+import { useTransientToast } from '../../components/feedback/TransientToast'
 import { formatAttachmentPreviewError } from './MobileChatAttachmentPreview'
+import { MobileChatAttachmentFileScaffold } from './MobileChatAttachmentFileScaffold'
+import {
+  chatAttachmentSaveTarget,
+  useMobileFileSaveToDevice
+} from '../preview/use-mobile-file-save-to-device'
 import { useWorkspaceRouteHandoff } from '../../navigation/workspace-route-handoff'
 import { useWorkspaceClient } from '../../worktree/execution-hosts/use-workspace-client'
 import { useMobileTranslation, useMobileUiLocale } from '../../i18n/use-mobile-translation'
@@ -77,10 +80,16 @@ export function MobileChatAttachmentFilePreview({
   const styles = useThemedStyles(chatAttachmentPreviewStylesSheet)
   const t = useMobileTranslation()
   const locale = useMobileUiLocale()
+  const { message: toast, showToast } = useTransientToast()
   const router = useWorkspaceRouteHandoff()
   const { client, state: clientState } = useWorkspaceClient(params.hostId)
   const path = params.absolutePath ?? ''
   const name = chatTextAttachmentName(path)
+  const saveTarget = useMemo(
+    () => chatAttachmentSaveTarget(path, params.worktreeId),
+    [params.worktreeId, path]
+  )
+  const saveToDevice = useMobileFileSaveToDevice(path, saveTarget, name, showToast)
   const mimeType = filePreviewForPath(path)?.mimeType ?? 'application/octet-stream'
   const viewable = kind === 'image' || kind === 'audio' || kind === 'video'
   const read = useMobileChatAttachmentReader(client, clientState)
@@ -308,6 +317,16 @@ export function MobileChatAttachmentFilePreview({
             { name }
           )}
         </Text>
+        {saveToDevice ? (
+          <MobileStateButton
+            label={
+              saveToDevice.busy
+                ? t('files.filePreviewSave.preparing', 'Saving to device…')
+                : t('files.filePreviewSave.saveToDevice', 'Save to device')
+            }
+            onPress={saveToDevice.onPress}
+          />
+        ) : null}
       </View>
     )
   } else if (state.status === 'error') {
@@ -349,6 +368,7 @@ export function MobileChatAttachmentFilePreview({
           stream={state.stream}
           mimeType={mimeType}
           title={name}
+          shareTarget={saveTarget}
           swipe={swipe}
           annotationContext={
             kind === 'video'
@@ -377,21 +397,14 @@ export function MobileChatAttachmentFilePreview({
   }
   const detailSubtitle = size > 0 ? `${type} · ${formatPreviewByteLength(size, t, locale)}` : type
   return (
-    <SafeAreaView edges={['bottom']} style={styles.container}>
-      <SafeAreaView edges={['top']} style={styles.header}>
-        <NavBar
-          leading={
-            <NavBarButton
-              icon={ChevronLeft}
-              accessibilityLabel={t('common.back', 'Back')}
-              onPress={() => router.back()}
-            />
-          }
-          title={name}
-          subtitle={positionLabel ? `${positionLabel} · ${detailSubtitle}` : detailSubtitle}
-        />
-      </SafeAreaView>
+    <MobileChatAttachmentFileScaffold
+      title={name}
+      subtitle={positionLabel ? `${positionLabel} · ${detailSubtitle}` : detailSubtitle}
+      onBack={() => router.back()}
+      saveToDevice={saveToDevice}
+      toast={toast}
+    >
       {body}
-    </SafeAreaView>
+    </MobileChatAttachmentFileScaffold>
   )
 }

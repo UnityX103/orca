@@ -2808,6 +2808,15 @@
       "preparing": "Preparing file to share…",
       "retry": "Retry share"
     },
+    "filePreviewSave": {
+      "saveToDevice": "Save to device",
+      "savingShort": "Saving…",
+      "preparing": "Saving to device…",
+      "retry": "Retry save",
+      "savedToPhotos": "Saved to Photos",
+      "savedToDownloads": "Saved to Downloads",
+      "failed": "Couldn't save {{name}}"
+    },
     "filePreviewEditableSource": {
       "editorLabel": "{{title}} editor"
     },
@@ -2908,6 +2917,8 @@
       "shareFailed": "Couldn't share {{name}}",
       "shareTooLarge": "Files larger than 256 MB can’t be shared from the phone",
       "shareHostOutdated": "Update Orca where this workspace runs to share files",
+      "saveTooLarge": "Files larger than 256 MB can’t be saved from the phone",
+      "saveHostOutdated": "Update Orca where this workspace runs to save files",
       "uploadHere": "Upload here",
       "uploadFiles": "Upload files",
       "noFreeCopyName": "No free name for a copy of {{name}}"

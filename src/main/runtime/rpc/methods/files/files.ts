@@ -35,6 +35,10 @@ import {
   ServerDirectoryBrowse
 } from '../../../../../shared/rpc-contract/filesystem/files-params'
 import { FILE_SEARCH_METHODS } from './files-search-methods'
+import {
+  readFileOrVirtualShareChunk,
+  statFileOrVirtualShareTarget
+} from './files-attachment-share-bridge'
 
 type FileOpenParams = z.infer<typeof FileOpen>
 
@@ -194,13 +198,7 @@ export const FILE_METHODS = [
     ...BOT_FOLDER_READ,
     params: FileReadChunk,
     handler: confinedFolderRead(async (params: z.infer<typeof FileReadChunk>, context) =>
-      context.runtime.readFileExplorerChunk(
-        params.worktree,
-        params.relativePath,
-        params.offset,
-        params.length,
-        projectFolderLinkOptions(context)
-      )
+      readFileOrVirtualShareChunk(params, context, projectFolderLinkOptions(context))
     )
   }),
   defineMethod({
@@ -280,11 +278,7 @@ export const FILE_METHODS = [
     ...BOT_FOLDER_READ,
     params: FileTreePath,
     handler: confinedFolderRead(async (params: z.infer<typeof FileTreePath>, context) =>
-      context.runtime.statRuntimeFile(
-        params.worktree,
-        params.relativePath,
-        projectFolderLinkOptions(context)
-      )
+      statFileOrVirtualShareTarget(params, context, projectFolderLinkOptions(context))
     )
   }),
   FILE_WATCH_METHOD,

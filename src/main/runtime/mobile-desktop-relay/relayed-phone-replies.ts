@@ -13,6 +13,10 @@ export const RELAY_SWALLOW_TOMBSTONE_TTL_MS = 60_000
 /** Maximum retained swallow tombstones per live relay link (oldest evicted FIFO). */
 export const RELAY_MAX_SWALLOW_TOMBSTONES = 256
 
+export type RelayedPhoneResultRewriter = (
+  result: Record<string, unknown>
+) => Record<string, unknown> | null
+
 export type RelayedPhoneTextReply = {
   frame: string
   method?: string
@@ -29,6 +33,7 @@ export class RelayedPhoneReplies {
       method?: string
       browserScreencast?: () => boolean
       rewriteStatusResult?: (result: Record<string, unknown>) => boolean
+      rewriteResult?: RelayedPhoneResultRewriter
       settle?: (reply: unknown) => void
       cancel?: () => void
     }
@@ -48,6 +53,7 @@ export class RelayedPhoneReplies {
       swallowReplies?: boolean
       browserScreencast?: () => boolean
       rewriteStatusResult?: (result: Record<string, unknown>) => boolean
+      rewriteResult?: RelayedPhoneResultRewriter
     } = {}
   ): void {
     if (options.swallowReplies === true) {
@@ -62,7 +68,8 @@ export class RelayedPhoneReplies {
       swallow: false,
       method: options.method,
       browserScreencast: options.browserScreencast,
-      rewriteStatusResult: options.rewriteStatusResult
+      rewriteStatusResult: options.rewriteStatusResult,
+      rewriteResult: options.rewriteResult
     })
   }
 
@@ -197,6 +204,13 @@ export class RelayedPhoneReplies {
     }
     if (parsed.ok === true && isRecord(result) && open.rewriteStatusResult?.(result)) {
       rewritten = true
+    }
+    if (parsed.ok === true && isRecord(result) && open.rewriteResult) {
+      const replaced = open.rewriteResult(result)
+      if (replaced !== null) {
+        parsed.result = replaced
+        rewritten = true
+      }
     }
     if (isRecord(result) && typeof result.streamId === 'number') {
       result.streamId = this.desktopStreamId(result.streamId, open.hostStreamIds)

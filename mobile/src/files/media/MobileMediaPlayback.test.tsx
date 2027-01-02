@@ -39,6 +39,8 @@ vi.mock('react-native', () => ({
 
 vi.mock('lucide-react-native', () => ({
   CircleAlert: () => null,
+  Download: () => null,
+  Highlighter: () => null,
   SearchX: () => null,
   WifiOff: () => null
 }))
@@ -57,10 +59,16 @@ vi.mock('../../mobile-web-shell/bridge/page-lifecycle/bridge-app-inactive', () =
 }))
 
 vi.mock('../../components/feedback/MobileStateView', () => ({
+  MobileStateButton: () => null,
   MobileStateView: (props: MockStateViewProps) => {
     mocks.lastStateView = props
     return null
   }
+}))
+
+vi.mock('../../components/feedback/TransientToast', () => ({
+  TransientToast: () => null,
+  useTransientToast: () => ({ message: null, showToast: vi.fn() })
 }))
 
 import { MobileMediaPlayback } from './MobileMediaPlayback'
@@ -212,5 +220,37 @@ describe('MobileMediaPlayback', () => {
     act(() => stage.props.onPointerMove(makeEvent(230, 222, 550)))
     act(() => stage.props.onPointerUp(makeEvent(230, 222, 600)))
     expect(onPrevious).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers a direct Save to device button on video playback that invokes sharer.save for chat attachments', async () => {
+    const save = vi.fn(async () => 'photos' as const)
+    const share = vi.fn(async () => {})
+    const cancel = vi.fn()
+    mocks.sharer = { share, save, cancel }
+
+    const target = {
+      attachmentPath:
+        '/Users/xpy/Library/Application Support/orca/agent-session-attachments/550e8400-e29b-41d4-a716-446655440000/demo.mp4',
+      worktreeId: 'wt-1'
+    }
+    act(() => {
+      renderer = create(
+        <MobileMediaPlayback
+          uri="blob:orca-mobile-web://session-1/video-save"
+          mimeType="video/mp4"
+          title="demo.mp4"
+          shareTarget={target}
+        />
+      )
+    })
+
+    const saveButton = renderer!.root.find(
+      (node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Save to device'
+    )
+    await act(async () => {
+      saveButton.props.onPress()
+      await Promise.resolve()
+    })
+    expect(save).toHaveBeenCalledWith(target)
   })
 })

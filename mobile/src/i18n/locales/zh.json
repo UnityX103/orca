@@ -2897,6 +2897,8 @@
       "shareFailed": "无法共享 {{name}}",
       "shareTooLarge": "大于 256 MB 的文件无法从手机共享",
       "shareHostOutdated": "请更新运行此工作区的 Orca 以共享文件",
+      "saveTooLarge": "大于 256 MB 的文件无法从手机保存",
+      "saveHostOutdated": "请更新运行此工作区的 Orca 以保存文件",
       "uploadHere": "上传到这里",
       "uploadFiles": "上传文件",
       "noFreeCopyName": "没有可用于 {{name}} 副本的名称"
@@ -2955,6 +2957,15 @@
     "filePreviewShare": {
       "preparing": "正在准备分享文件…",
       "retry": "重试分享"
+    },
+    "filePreviewSave": {
+      "saveToDevice": "保存到本机",
+      "savingShort": "保存中…",
+      "preparing": "正在保存到本机…",
+      "retry": "重试保存",
+      "savedToPhotos": "已保存到相册",
+      "savedToDownloads": "已保存到下载",
+      "failed": "无法保存 {{name}}"
     },
     "filePreviewEditableSource": {
       "editorLabel": "{{title}} 编辑器"

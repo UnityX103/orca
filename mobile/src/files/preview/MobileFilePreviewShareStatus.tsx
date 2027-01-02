@@ -9,18 +9,22 @@ export function MobileFilePreviewShareStatus({
   busy,
   failure,
   cancel,
-  onPress
+  onPress,
+  mode = 'share'
 }: {
   busy: boolean
   failure: { message: string; retryable: boolean } | null
   cancel: () => void
   onPress: () => void
+  mode?: 'share' | 'save'
 }) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
   const message = busy
-    ? t('files.filePreviewShare.preparing', 'Preparing file to share…')
+    ? mode === 'save'
+      ? t('files.filePreviewSave.preparing', 'Saving to device…')
+      : t('files.filePreviewShare.preparing', 'Preparing file to share…')
     : failure?.message
   const showFailure = !busy && failure !== null
 
@@ -39,7 +43,11 @@ export function MobileFilePreviewShareStatus({
           ) : failure?.retryable ? (
             <MobileStateButton
               inRow
-              label={t('files.filePreviewShare.retry', 'Retry share')}
+              label={
+                mode === 'save'
+                  ? t('files.filePreviewSave.retry', 'Retry save')
+                  : t('files.filePreviewShare.retry', 'Retry share')
+              }
               onPress={onPress}
             />
           ) : null}

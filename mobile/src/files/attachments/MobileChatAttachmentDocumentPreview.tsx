@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Check, ChevronLeft, Copy, FileText } from 'lucide-react-native'
+import { Check, ChevronLeft, Copy, Download, FileText } from 'lucide-react-native'
 import { NavBar } from '../../components/nav-bar/NavBar'
 import { NavBarButton } from '../../components/nav-bar/NavBarButton'
+import { MobileFilePreviewShareStatus } from '../preview/MobileFilePreviewShareStatus'
+import { useMobileFileSaveToDevice } from '../preview/use-mobile-file-save-to-device'
+import type { FileShareTarget } from '../../platform/file-sharing/file-sharer-contract'
 import { withFrontMatterAsCode } from '../markdown/mobile-markdown-front-matter'
 import { MobileMarkdown } from '../../components/markdown/MobileMarkdown'
 import { MOBILE_MARKDOWN_DOCUMENT_SCALE } from '../../components/markdown/mobile-markdown-styles'
@@ -121,6 +124,17 @@ export function MobileChatAttachmentDocumentPreview({
   const read = useMobileChatAttachmentReader(client, clientState)
   const insets = useSafeAreaInsets()
   const { message: toast, showToast } = useTransientToast()
+  const saveTarget = useMemo<FileShareTarget | null>(
+    () =>
+      path
+        ? {
+            attachmentPath: path,
+            ...(params.worktreeId ? { worktreeId: params.worktreeId } : {})
+          }
+        : null,
+    [params.worktreeId, path]
+  )
+  const saveToDevice = useMobileFileSaveToDevice(path, saveTarget, name, showToast)
   const [mode, setMode] = useState<MobilePreviewMode>('preview')
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<State>({ status: 'loading' })
@@ -307,13 +321,23 @@ export function MobileChatAttachmentDocumentPreview({
               : undefined
           }
           trailing={
-            canCopy ? (
-              <NavBarButton
-                icon={copied ? Check : Copy}
-                accessibilityLabel={copied ? copiedLabel : t('common.copy', 'Copy')}
-                onPress={copy}
-              />
-            ) : null
+            <>
+              {canCopy ? (
+                <NavBarButton
+                  icon={copied ? Check : Copy}
+                  accessibilityLabel={copied ? copiedLabel : t('common.copy', 'Copy')}
+                  onPress={copy}
+                />
+              ) : null}
+              {saveToDevice ? (
+                <NavBarButton
+                  icon={Download}
+                  disabled={saveToDevice.busy}
+                  accessibilityLabel={t('files.filePreviewSave.saveToDevice', 'Save to device')}
+                  onPress={saveToDevice.onPress}
+                />
+              ) : null}
+            </>
           }
           accessory={
             labels ? (
@@ -322,6 +346,7 @@ export function MobileChatAttachmentDocumentPreview({
           }
         />
       </SafeAreaView>
+      {saveToDevice ? <MobileFilePreviewShareStatus mode="save" {...saveToDevice} /> : null}
       {body}
       <TransientToast message={toast} bottomInset={insets.bottom} />
     </View>

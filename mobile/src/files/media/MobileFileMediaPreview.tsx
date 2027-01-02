@@ -33,6 +33,7 @@ import {
   type MobileProgressiveMediaStream
 } from './mobile-progressive-media-source'
 import { MobileMediaPlayback } from './MobileMediaPlayback'
+import { fileMediaShareTarget, type RefreshFileSaveTarget } from '../preview/file-save-grant-retry'
 import type { MobileVideoAnnotationContext } from './annotations/mobile-video-notes-state'
 import { MobileDocumentPreview } from './MobileDocumentPreview'
 import { MobilePanZoomImage } from './presentation/MobilePanZoomImage'
@@ -61,6 +62,7 @@ type Props = {
   title: string
   videoChapters?: string
   swipe?: MobileMediaSwipe | null
+  onRefreshShareTarget?: RefreshFileSaveTarget
   refreshTerminalArtifactSource?: (
     source: MobileTerminalArtifactPreviewSource,
     refusal: RpcFailure['error'],
@@ -93,6 +95,7 @@ function MediaDownload({
   title,
   videoChapters,
   swipe,
+  onRefreshShareTarget,
   refreshTerminalArtifactSource
 }: Props) {
   const styles = useThemedStyles(filePreviewStylesSheet)
@@ -309,11 +312,15 @@ function MediaDownload({
         requestFullDownload: () => setFullDownloadKey(mediaKey)
       }
     : null
-  const shareTarget =
-    media.source === 'terminalArtifact'
-      ? null
-      : { worktreeId: media.worktreeId, relativePath: media.relativePath }
-  const playback = { mimeType, title, swipe, annotationContext, videoChapters, shareTarget }
+  const playback = {
+    mimeType,
+    title,
+    swipe,
+    annotationContext,
+    videoChapters,
+    shareTarget: fileMediaShareTarget(media),
+    onRefreshShareTarget
+  }
   if ('stream' in state) {
     return (
       <MobileMediaPlayback

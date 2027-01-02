@@ -18,6 +18,7 @@ import {
   isUntaggedTrackerCall,
   withDefaultScopeServer
 } from './runtime-rpc-mobile-tracker-methods'
+import { translateRelayedMobileVirtualFileRequest } from './runtime-rpc-mobile-relay-virtual-file'
 
 export type MobileRelayDispatchDeps = {
   runtime: Pick<OrcaRuntimeService, 'getClientDefaultScopeHost' | 'ownsRecipeWorkspaceRemoval'>
@@ -151,6 +152,7 @@ export async function relayOrAdmitMobileRequest(
   } else if (!deps.mobileDesktopRelay) {
     refuse('remote_runtime_unavailable', 'This computer does not relay to servers')
   } else {
+    const translated = translateRelayedMobileVirtualFileRequest(request, rawMessage)
     deps.mobileDesktopRelay.forward(
       {
         connectionId: socket.connectionId,
@@ -166,8 +168,9 @@ export async function relayOrAdmitMobileRequest(
         }
       },
       target.environmentId,
-      request,
-      rawMessage
+      translated.request,
+      translated.rawMessage,
+      translated.rewriteResult ? { rewriteResult: translated.rewriteResult } : undefined
     )
   }
   return null

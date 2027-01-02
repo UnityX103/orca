@@ -14,7 +14,7 @@ import {
   type CommitMessageGenerationSettings
 } from '../../../shared/source-control/ai/generation/commit-message-generation-settings'
 
-export { RelayedPhoneReplies } from './relayed-phone-replies'
+export { RelayedPhoneReplies, type RelayedPhoneResultRewriter } from './relayed-phone-replies'
 
 const STRIPPED_ENVELOPE_FIELDS = new Set([
   'deviceToken',

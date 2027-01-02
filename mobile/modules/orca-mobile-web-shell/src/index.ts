@@ -88,6 +88,8 @@ export function canPresentDocument(mime: string): Promise<boolean> {
 type ImageModule = {
   shareImage: (uri: string, mime: string) => Promise<void>
   saveImageToPhotos: (uri: string, mime: string) => Promise<void>
+  saveVideoToPhotos?: (uri: string, mime: string, fileName?: string) => Promise<void>
+  saveFileToDownloads?: (uri: string, mime: string, fileName: string) => Promise<void>
 }
 
 // The system share sheet for any file (named for its first use, images). iOS takes a file:// URI;
@@ -99,6 +101,37 @@ export function shareFile(uri: string, mime: string): Promise<void> {
 // iOS asks for add-only Photos access; Android writes to Pictures/Orca. Rejects with code native_image_permission_denied when refused.
 export function saveImageToPhotos(uri: string, mime: string): Promise<void> {
   return requireNativeModule<ImageModule>('OrcaMobileWebShell').saveImageToPhotos(uri, mime)
+}
+
+// iOS asks for add-only Photos access; Android writes to Movies/Orca. Returns false if the build lacks it.
+export async function saveVideoToPhotos(
+  uri: string,
+  mime: string,
+  fileName?: string
+): Promise<boolean> {
+  const mod = requireNativeModule<ImageModule>('OrcaMobileWebShell')
+  if (typeof mod.saveVideoToPhotos !== 'function') {
+    return false
+  }
+  await mod.saveVideoToPhotos(uri, mime, fileName)
+  return true
+}
+
+// Android writes to Download/Orca via MediaStore; returns false when the platform or build falls back to share sheet.
+export async function saveFileToDownloads(
+  uri: string,
+  mime: string,
+  fileName: string
+): Promise<boolean> {
+  if (Platform.OS !== 'android') {
+    return false
+  }
+  const mod = requireNativeModule<ImageModule>('OrcaMobileWebShell')
+  if (typeof mod.saveFileToDownloads !== 'function') {
+    return false
+  }
+  await mod.saveFileToDownloads(uri, mime, fileName)
+  return true
 }
 
 // iOS only: starts WebKit's helper processes ahead of the first page. Later calls are no-ops.
