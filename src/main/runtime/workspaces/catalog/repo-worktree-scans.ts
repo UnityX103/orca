@@ -49,6 +49,8 @@ import {
 } from '../../../workspaces/catalog/worktree-catalog-scan-availability'
 import type { GitWorktreeInfo } from '#shared/worktree/types'
 import { listStoredWorktreeRowsForRepo } from './repo-worktree-row-resolution'
+import { getRepoRemovableMountEpoch } from '../../../workspaces/recycle/removable-pool-runtime-state'
+import { hiddenExternalPoolLockReasons } from '../../../workspaces/recycle/worktree-recycle-external-journal'
 
 const WATCHED_LARGE_REPO_TTL_MS = 60_000
 
@@ -179,11 +181,22 @@ export class RepoWorktreeScans {
       },
       {
         scan: async () => {
+          const profileDirectory = store?.getProfileStorageDirectory?.()
+          const hiddenExternalLocks = profileDirectory
+            ? hiddenExternalPoolLockReasons(profileDirectory, repo.id)
+            : undefined
+          const scanGitOptions = {
+            ...gitOptions,
+            mountEpoch: getRepoRemovableMountEpoch(repo.path),
+            ...(hiddenExternalLocks && hiddenExternalLocks.size > 0
+              ? { hiddenExternalLockReasons: hiddenExternalLocks }
+              : {})
+          }
           const scan = await withRepositoryGitCause(
             repo.path,
-            gitOptions,
+            scanGitOptions,
             { family: 'catalog', reason: 'runtime-catalog', cache: 'refresh' },
-            () => scanLocalRepoWorktreesForResolution(repo.path, gitOptions)
+            () => scanLocalRepoWorktreesForResolution(repo.path, scanGitOptions)
           )
           if (scan.ok) {
             return { kind: 'rows', worktrees: scan.worktrees }

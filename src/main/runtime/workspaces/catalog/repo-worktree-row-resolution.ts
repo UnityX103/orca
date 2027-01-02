@@ -34,6 +34,7 @@ import {
 import { pendingWorktreeRemovals } from '../../../workspaces/removal/worktree-removal-table'
 import { withoutInFlightWorktreeCreates } from '../../../workspaces/creation/worktree-create-in-flight'
 import type { WorktreeRowProjectionMemo } from './worktree-row-projection-memo'
+import { getOfflineExternalWorkspaceBlocker } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 type RepoWorktreeRowStore = Pick<
   RuntimeStore,
@@ -165,9 +166,15 @@ export async function scanRepoWorktreeRows(
               ? rawScan.worktrees
               : listStoredWorktreeRowsForRepo(store, repo, repoOwnerCount))
         }
-  const gitWorktrees = await preserveFolderUpgradeWorktreePathAsync(
+  const preservedGitWorktrees = await preserveFolderUpgradeWorktreePathAsync(
     repo,
     scan.ok ? scan.worktrees : withoutLocalInFlightCreates(repo, scan.worktrees)
+  )
+  const gitWorktrees = mergeOfflineExternalActivePlaceholders(
+    store,
+    repo,
+    preservedGitWorktrees,
+    repoOwnerCount
   )
   // Cached reads must not re-prune against a generation captured after their rows were observed.
   const lineage =
@@ -316,9 +323,22 @@ export function stampRepoWorktreeRows(
       getRepoOwnedWorktreeMeta(repo, id, metaById, repoOwnerCount)
     const localCheckout = localScan && !git.isBare && !git.removalError && !scan.removals?.has(id)
     // A prunable registration can be another host's checkout sharing this .git (#21764).
-    const unseen = git.prunable || git.uncheckedInWslDistro
+    // Offline external workspaces stay read-only placeholders and never mint a new instanceId.
+    const offlineExternal =
+      git.storageState === 'offline' ||
+      git.storageState === 'blocked' ||
+      git.storageState === 'unknown' ||
+      getOfflineExternalWorkspaceBlocker({
+        repo,
+        worktreeId: id,
+        path: git.path,
+        lockReason: git.lockReason,
+        meta: owned
+      }) !== null
+    const unseen = git.prunable || git.uncheckedInWslDistro || offlineExternal
     const canStamp =
-      owned || (!unseen && ((!metaById[id] && repoOwnerCount === 1) || localCheckout))
+      (!offlineExternal && owned) ||
+      (!unseen && ((!metaById[id] && repoOwnerCount === 1) || localCheckout))
     if (!owned?.instanceId && canStamp) {
       stamped.set(id, deps.store.setWorktreeMeta(hostWorktreeTarget({ id, hostId }), {}))
     } else {
@@ -340,4 +360,72 @@ export async function resolveRepoWorktreeRows(
     ? null
     : await scanRepoWorktreeRows(deps, repo, projectRuntimeByRepoId, repoOwnerCount)
   return joinRepoWorktreeRows(deps, repo, scan, metaById, repoOwnerCount)
+}
+
+/**
+ * Annotate listed rows backed by an offline/blocked/unknown external APFS pool and retain
+ * persisted active external workspaces (deduplicated by host+id) so unplugging the drive
+ * preserves read-only chat/history visibility without dropping the workspace or minting new IDs.
+ */
+function mergeOfflineExternalActivePlaceholders(
+  store: Pick<RepoWorktreeRowStore, 'getAllWorktreeMeta' | 'getAllWorktreeMetaForHost'>,
+  repo: Repo,
+  rows: GitWorktreeInfo[],
+  repoOwnerCount: number
+): GitWorktreeInfo[] {
+  const expectedHostId = getRepoExecutionHostId(repo)
+  if (expectedHostId !== LOCAL_EXECUTION_HOST_ID || !repo.worktreeRecycle?.externalPool) {
+    return rows
+  }
+  const seenIds = new Set<string>()
+  const annotated = rows.map((row) => {
+    const worktreeId = composeWorktreeId(repo.id, row.path)
+    seenIds.add(`${expectedHostId}\0${worktreeId}`)
+    const blocker = getOfflineExternalWorkspaceBlocker({
+      repo,
+      worktreeId,
+      path: row.path,
+      lockReason: row.lockReason
+    })
+    return blocker
+      ? { ...row, storageState: blocker.storageState, storageReason: blocker.storageReason }
+      : row
+  })
+  const allMeta = readAllWorktreeMetaForHost(store, expectedHostId, repo.id)
+  for (const [worktreeId, meta] of Object.entries(allMeta)) {
+    const parsed = splitWorktreeId(worktreeId)
+    if (!parsed || parsed.repoId !== repo.id || meta.archivedCheckout) {
+      continue
+    }
+    if (meta.hostId ? meta.hostId !== expectedHostId : repoOwnerCount > 1) {
+      continue
+    }
+    const dedupeKey = `${expectedHostId}\0${worktreeId}`
+    if (
+      seenIds.has(dedupeKey) ||
+      annotated.some((row) => areWorktreePathsEqual(row.path, parsed.worktreePath))
+    ) {
+      continue
+    }
+    const blocker = getOfflineExternalWorkspaceBlocker({
+      repo,
+      worktreeId,
+      path: parsed.worktreePath,
+      meta
+    })
+    if (!blocker) {
+      continue
+    }
+    seenIds.add(dedupeKey)
+    annotated.push({
+      path: parsed.worktreePath,
+      head: meta.externalRecycleBinding?.lastKnownHead ?? '',
+      branch: meta.externalRecycleBinding?.lastKnownBranch ?? '',
+      isBare: false,
+      isMainWorktree: false,
+      storageState: blocker.storageState,
+      storageReason: blocker.storageReason
+    })
+  }
+  return annotated
 }

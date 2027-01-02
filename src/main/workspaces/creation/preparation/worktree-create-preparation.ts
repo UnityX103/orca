@@ -10,6 +10,7 @@ import { posix, win32 } from 'node:path'
 import type { ProjectRuntimeResolutionStore } from '../../execution-host/local-project-runtime-resolution'
 import type { Repo } from '#shared/repository/repo-types'
 import { recycledCheckoutAvailable } from '../../recycle/worktree-recycle-host'
+import { hasDualTierRecycleConfig } from '../worktree-pool-placement'
 import type { RecycleHostSettings } from '../../recycle/worktree-recycle-host-setting'
 import type { RuntimeStore } from '../../../runtime/construction/runtime-store-contract'
 import { isFolderRepo } from '#shared/repository/repo-kind'
@@ -96,7 +97,7 @@ export function prepareWorktreeCreateForRepo(
   beforeMaterialization?: Promise<void>
 ): Promise<void> {
   return worktreePreparationGit.run(async () => {
-    if (getRepoRoutingConnectionId(repo) || isFolderRepo(repo)) {
+    if (getRepoRoutingConnectionId(repo) || isFolderRepo(repo) || hasDualTierRecycleConfig(repo)) {
       return
     }
     const options = getLocalProjectWorktreeGitOptions(store, repo)
@@ -112,7 +113,10 @@ export function prepareWorktreeCreateForRepo(
     ])
     const recycleAvailable = () => {
       const targetRepo = store.getRepo?.(repo.id) ?? repo
-      return recycledCheckoutAvailable({ store, repo: targetRepo, root: workspaceRoot, options })
+      return (
+        hasDualTierRecycleConfig(targetRepo) ||
+        recycledCheckoutAvailable({ store, repo: targetRepo, root: workspaceRoot, options })
+      )
     }
     // Project removal already released this repo's checkouts; arming one now would orphan it.
     if (hasBranchInclude || recycleAvailable() || (store.getRepo && !store.getRepo(repo.id))) {

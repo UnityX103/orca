@@ -160,6 +160,22 @@ export function markAuthorizedRootsOwnerDirty(store: RepoSource, repo: Repo | st
   return true
 }
 
+/** Dirty any cached owner matching `repoId` when volume availability or mount epoch changes. */
+export function invalidateRegisteredWorktreeRootsForRepo(repoId: string): void {
+  const matching: RegisteredOwner[] = []
+  for (const owner of registeredOwners.values()) {
+    if (owner.repoId === repoId) {
+      matching.push(owner)
+    }
+  }
+  if (matching.length > 0) {
+    relistOwners(matching)
+    return
+  }
+  registeredWorktreeRootsRevisionByRepo.set(repoId, ++revisionSequence)
+  registeredWorktreeRootsDirty = true
+}
+
 /** `listing.wslDistro` is the distro whose Git produced `worktreeRoots`; omitted is host Git. */
 export function registerWorktreeRootsForRepo(
   store: Store,

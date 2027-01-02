@@ -26,6 +26,7 @@ import {
 import type { WorkspaceCleanupWorkspace } from './workspace-cleanup-run-evidence'
 import type { BotAutomationIndex } from './scan/workspace-cleanup-bot-holds'
 import { assertRecycleInstance } from '../recycle/worktree-recycle-host'
+import { getOfflineExternalWorkspaceBlocker } from '../recycle/removable-pool-runtime-state'
 import { isFullGitObjectId } from '../../git/refs/resolution/commit-object-ref'
 import { mayWorktreeWorkStartDistro } from '../../git/worktrees/catalog/worktree-list-from-records'
 import type { VerifiedMergedBranchHead } from '../../git/worktrees/worktree-operation-options'
@@ -127,6 +128,16 @@ export async function deleteCheckedWorkspace(args: {
   const expectedInstanceId = workspace.ref.worktreeInstanceId
   const run = async (): Promise<RemovalOutcome> => {
     assertCleanupRunning(signal)
+    if (
+      getOfflineExternalWorkspaceBlocker({
+        repo: workspace.repo,
+        worktreeId,
+        path,
+        directory: store.getProfileStorageDirectory?.()
+      }) !== null
+    ) {
+      throw new WorkspaceCleanupHold('locked-by-git')
+    }
     assertRecycleInstance(store, worktreeId, hostId, expectedInstanceId)
     const held = args.unattended && (await mayWorktreeWorkStartDistro(workspace.repo.path))
     if (held) {

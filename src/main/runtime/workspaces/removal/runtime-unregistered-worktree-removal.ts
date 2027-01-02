@@ -41,6 +41,7 @@ import { assertRuntimeWorktreeRemovalTargetUnchanged } from './runtime-worktree-
 import { isLocalRuntimeWorktreePathMissing } from '../catalog/runtime-worktree-filesystem'
 import { hasEffectiveArchiveScriptAsync } from '../../../workspace-hooks/archive-hook-config-lookup'
 import type { CallerStopAccepted, CallerStopAcceptedFields } from './reply-before-caller-stop'
+import { assertWorkspaceNotOfflineExternal } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 type RemovalGate = { finish: (removed: boolean) => Promise<void> }
 
@@ -65,6 +66,13 @@ export async function removeRuntimeUnregisteredWorktree(args: {
   finishRemoval: () => void | Promise<void>
 }): Promise<RemoveWorktreeResult> {
   const { repo, target, registeredWorktrees, removedMeta, route } = args
+  assertWorkspaceNotOfflineExternal({
+    repo,
+    worktreeId: target.id,
+    path: target.path,
+    meta: removedMeta,
+    directory: args.store.getProfileStorageDirectory?.()
+  })
   const removalHome = resolveWorktreeRemovalHome(route)
   let orphanGuard: ProvenOrphanCheckoutGuard | null = null
   if (

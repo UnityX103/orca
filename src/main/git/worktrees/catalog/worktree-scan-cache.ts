@@ -19,6 +19,19 @@ import { withRepositoryGitCause } from '../../repository-git-cause'
 // Coalesce raw `git worktree list --porcelain` across all scan kinds and per-caller AbortSignals.
 const inFlightRawWorktreeGraphs = new Map<string, Promise<GitWorktreeInfo[]>>()
 const worktreeScanGenerations = new Map<string, number>()
+const worktreeScanMountEpochs = new Map<string, number>()
+
+export function setWorktreeScanMountEpoch(repoPath: string, mountEpoch: number): void {
+  worktreeScanMountEpochs.set(canonicalWorktreePath(repoPath), mountEpoch)
+}
+
+export function getWorktreeScanMountEpoch(repoPath: string): number {
+  return worktreeScanMountEpochs.get(canonicalWorktreePath(repoPath)) ?? 0
+}
+
+export function clearWorktreeScanMountEpochsForTests(): void {
+  worktreeScanMountEpochs.clear()
+}
 
 export function hasInFlightWorktreeScanForRepo(canonicalRepoPath: string): boolean {
   const keyPrefix = `${canonicalRepoPath}\0`
@@ -88,12 +101,13 @@ function readSharedRawWorktreeGraph(
   }
   const canonicalRepo = canonicalWorktreePath(repoPath)
   const generation = worktreeScanGenerations.get(canonicalRepo) ?? 0
+  const mountEpoch = options.mountEpoch ?? getWorktreeScanMountEpoch(repoPath)
   const admissionTier = resolveGitAdmissionTier(options.admissionTier)
   const effectiveTimeout = options.timeout ?? WORKTREE_LIST_TIMEOUT_MS
   // Strip per-caller signals so one caller aborting never cancels or splits the shared Git scan.
   // Rows are translated against the creator's repoPath spelling (WSL UNC prefix), so spellings stay
   // separate; the canonical prefix keeps generation fencing shared across them.
-  const key = `${canonicalRepo}\0${repoPath}\0${options.wslDistro ?? ''}\0${generation}\0${admissionTier}\0${effectiveTimeout}\0${options.keepDistrosStopped ? 'records' : ''}`
+  const key = `${canonicalRepo}\0${repoPath}\0${options.wslDistro ?? ''}\0${generation}\0${mountEpoch}\0${admissionTier}\0${effectiveTimeout}\0${options.keepDistrosStopped ? 'records' : ''}`
   let scan = inFlightRawWorktreeGraphs.get(key)
   if (!scan) {
     const sharedOptions: GitWorktreeExecOptions = {

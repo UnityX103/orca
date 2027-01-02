@@ -19,6 +19,8 @@ import {
 } from './gone-folder-identity'
 import { FolderSiblingNames } from './gone-folder-sibling-names'
 import { presence } from './folder-presence'
+import { getOfflineExternalWorkspaceBlocker } from '../../recycle/removable-pool-runtime-state'
+import { readExternalRecycleEntries } from '../../recycle/worktree-recycle-external-journal'
 
 export { goneFolderKey, goneFolderOf, type GoneFolder }
 
@@ -35,7 +37,21 @@ async function provenIdentityOf(path: string): Promise<Identity | null | undefin
 
 /** What Orca still lists: checkouts, folder projects, bots, workspaces and renamed workspaces' earlier paths. */
 function listedPaths(store: RuntimeStore, botsRoot?: string | null): string[] {
-  const paths = store.getRepos().map((repo) => repo.path)
+  const repos = store.getRepos()
+  const paths = repos.map((repo) => repo.path)
+  for (const repo of repos) {
+    if (repo.worktreeRecycle?.externalPool?.rootPath) {
+      paths.push(repo.worktreeRecycle.externalPool.rootPath)
+    }
+  }
+  const profileDir = store.getProfileStorageDirectory?.()
+  if (profileDir) {
+    for (const row of readExternalRecycleEntries(profileDir)) {
+      if (row.phase !== 'evicted') {
+        paths.push(row.checkout.path)
+      }
+    }
+  }
   for (const folderWorkspace of store.getFolderWorkspaces()) {
     paths.push(folderWorkspace.folderPath)
   }
@@ -170,8 +186,19 @@ export async function readListedFolders(
     }
     return proven
   }
+  const repos = store.getRepos()
+  const profileDir = store.getProfileStorageDirectory?.()
   for (const listedPath of new Set(listedPaths(store, botsRoot))) {
     signal?.throwIfAborted()
+    if (
+      getOfflineExternalWorkspaceBlocker({
+        repos,
+        path: listedPath,
+        directory: profileDir
+      }) !== null
+    ) {
+      continue
+    }
     const { targets, complete } = await linkTargets(listedPath)
     listed.complete &&= complete
     if (targets.length > 1) {
@@ -234,7 +261,11 @@ export async function readWorkspaceParents(
   const scopePaths: string[] = []
   const botsRootPaths: string[] = []
   const ids = new Set<Identity>()
+  const repos = store.getRepos()
   const addParent = async (directory: string, collect?: string[]): Promise<void> => {
+    if (getOfflineExternalWorkspaceBlocker({ repos, path: directory }) !== null) {
+      return
+    }
     const id = isWslBackedPath(directory) ? null : await identityOf(directory)
     if (
       !id ||
@@ -298,9 +329,13 @@ export async function isStillGone(
   folder: GoneFolder,
   names?: FolderSiblingNames
 ): Promise<boolean> {
+  const candidatePath = join(folder.ancestor, folder.name)
+  if (getOfflineExternalWorkspaceBlocker({ path: candidatePath }) !== null) {
+    return false
+  }
   return (
     (await identityOf(folder.ancestor)) === folder.ancestorId &&
-    (await presence(join(folder.ancestor, folder.name))) === 'missing' &&
+    (await presence(candidatePath)) === 'missing' &&
     !(await hasLookalikeSibling(folder, names))
   )
 }

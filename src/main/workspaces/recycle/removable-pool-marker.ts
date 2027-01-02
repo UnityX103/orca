@@ -41,6 +41,21 @@ export function generateRemovablePoolOwnerToken(): string {
   return randomBytes(24).toString('hex')
 }
 
+export async function readRemovablePoolRootMarker(
+  rootPath: string
+): Promise<RemovablePoolRootMarker | null> {
+  const markerPath = join(rootPath, REMOVABLE_POOL_MARKER_FILE)
+  try {
+    const stat = await lstat(markerPath, { bigint: true })
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 64 * 1024) {
+      return null
+    }
+    return rootMarkerShape.parse(JSON.parse(await readFile(markerPath, 'utf8')))
+  } catch {
+    return null
+  }
+}
+
 export async function verifyRemovablePoolRootMarker(args: {
   rootPath: string
   rootDev: bigint

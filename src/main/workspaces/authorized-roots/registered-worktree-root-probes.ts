@@ -15,6 +15,7 @@ import {
 import { isTrueEmptyWorktreeListing } from '../../git/worktrees/catalog/worktree-listing'
 import { WorktreeCatalogUnavailableError } from '../../../shared/worktree/catalog/worktree-catalog-availability'
 import { blockedWslDistroForPath, wslDistroForPath } from '../../wsl/filesystem/wsl-unc-access-gate'
+import { getOfflineExternalWorkspaceBlocker } from '../recycle/removable-pool-runtime-state'
 
 const CREATED_WORKTREE_ROOT_PROBE_TIMEOUT_MS = 1_000
 const AUTHORIZED_ROOTS_REBUILD_CONCURRENCY = 8
@@ -86,6 +87,16 @@ export async function listWorktreeRootsWithConcurrency(
               { ...(wslDistro ? { wslDistro } : {}), keepDistrosStopped: true },
               { strict: true }
             )) {
+              // Never register an offline/blocked external APFS path as an authorized root.
+              if (
+                getOfflineExternalWorkspaceBlocker({
+                  repo,
+                  path: worktree.path,
+                  lockReason: worktree.lockReason
+                })
+              ) {
+                continue
+              }
               roots.add(resolve(worktree.path))
             }
           } catch (error) {

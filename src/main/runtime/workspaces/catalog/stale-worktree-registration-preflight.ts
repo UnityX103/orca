@@ -27,6 +27,7 @@ import {
 } from '../task-folder/project-worktree-companion-cleanup'
 import { assertRuntimeWorktreeRemovalTargetUnchanged } from '../removal/runtime-worktree-removal-target'
 import { isLocalRuntimeWorktreePathMissing } from './runtime-worktree-filesystem'
+import { assertWorkspaceNotOfflineExternal } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 export async function tryRemoveRuntimeStaleWorktreeRegistration(args: {
   store: RuntimeStore
@@ -52,6 +53,14 @@ export async function tryRemoveRuntimeStaleWorktreeRegistration(args: {
   purgeRemovedWorktree: () => Promise<void>
   notifyWorktreesChanged: () => void
 }): Promise<RemoveWorktreeResult | null> {
+  assertWorkspaceNotOfflineExternal({
+    repo: args.repo,
+    worktreeId: args.removalTarget.id,
+    path: args.registeredWorktree.path,
+    lockReason: args.registeredWorktree.lockReason,
+    meta: args.removedMeta,
+    directory: args.store.getProfileStorageDirectory?.()
+  })
   if (!args.isArchive) {
     assertPreflightUnlocked(args.registeredWorktree, args.force, true)
   }

@@ -1,4 +1,5 @@
 import type { GitWorktreeInfo } from '#shared/worktree/types'
+import { isRemovablePoolLockReason } from '#shared/worktree/recycle/worktree-recycle-types'
 import { gitExecFileAsync } from '../../git/command-runner/git-exec-file'
 import { gitExecOptions } from '../../git/worktrees/worktree-operation-options'
 import { isAlreadyRemovedWorktreePath } from './worktree-removal-filesystem'
@@ -17,7 +18,7 @@ export async function isReleasableDiedAddLock(
   options: LocalProjectWorktreeGitOptions
 ): Promise<boolean> {
   const { locked, lockReason, path } = worktree
-  if (!locked || lockReason === undefined) {
+  if (!locked || lockReason === undefined || isRemovablePoolLockReason(lockReason)) {
     return false
   }
   return (

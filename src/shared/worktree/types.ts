@@ -68,6 +68,9 @@ export type GitWorktreeInfo = {
   removing?: true
   /** The owning host durably recorded this pending deletion. Older hosts omit it. */
   removalRecorded?: true
+  /** Removable volume availability for checkouts bound to an external APFS pool. */
+  storageState?: 'online' | 'offline' | 'blocked' | 'unknown'
+  storageReason?: string
 }
 
 /** Read HEAD/branch without spawning Git to refresh background head moves without structural worktrees:changed fanout. */
@@ -115,6 +118,9 @@ export type Worktree = {
   displayName: string
   /** Projection of persisted display-name provenance. */
   displayNameMode?: 'fixed' | 'automatic'
+  /** Removable volume availability for checkouts bound to an external APFS pool. */
+  storageState?: 'online' | 'offline' | 'blocked' | 'unknown'
+  storageReason?: string
   comment: string
   linkedIssue: number | null
   linkedPR: number | null

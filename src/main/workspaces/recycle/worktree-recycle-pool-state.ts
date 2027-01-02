@@ -120,10 +120,12 @@ export function recyclePoolStatus(
   const excess =
     settings.enabled && settings.idleLimit > 0 ? Math.max(0, idle.length - settings.idleLimit) : 0
   return {
+    poolKey: 'local',
     enabled: settings.enabled && settings.idleLimit > 0,
     limit: settings.idleLimit,
     excess,
     directories: [...idle, ...rows.filter((row) => row.phase !== 'idle')].map((row) => ({
+      poolKey: 'local',
       id: row.id,
       generation: row.generation,
       path: row.checkout.path,
@@ -138,7 +140,11 @@ export function recyclePoolStatus(
             diagnostic: row.diagnostic ?? `Incomplete Git recycle transaction (${row.phase}).`
           })
     })),
-    suggested: idle.slice(0, excess).map(({ id, generation }) => ({ id, generation }))
+    suggested: idle.slice(0, excess).map(({ id, generation }) => ({
+      poolKey: 'local',
+      id,
+      generation
+    }))
   }
 }
 

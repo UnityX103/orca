@@ -100,6 +100,15 @@ export class RemovableVolumeAdmissionGate {
     return this.activeLeases.size
   }
 
+  hasActiveLease(operationId: string): boolean {
+    for (const lease of this.activeLeases) {
+      if (lease.operationId === operationId) {
+        return true
+      }
+    }
+    return false
+  }
+
   openAdmission(epoch?: number): number {
     if (epoch !== undefined) {
       if (epoch < this.mountEpoch) {

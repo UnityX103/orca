@@ -29,6 +29,8 @@ export type GitWorktreeExecOptions = {
   includeCreatePreparations?: boolean
   /** Lock reasons of non-active removable pool slots that must stay hidden from user listings. */
   hiddenExternalLockReasons?: ReadonlySet<string>
+  /** Removable APFS pool mount epoch folded into worktree scan cache keys. */
+  mountEpoch?: number
   admissionTier?: GitAdmissionTier
   spawnOnWorkerThread?: boolean
   /** Lists without waking anything: `git worktree list` looks into every linked folder, which boots a stopped WSL distro. */
@@ -73,6 +75,10 @@ export type AddWorktreeOptions = GitWorktreeExecOptions & {
   }
   /** Reused instead of re-probing when it was verified for the same base and no tracking base applies. */
   verifiedBase?: VerifiedWorktreeBase
+  /** Atomic `--lock --reason <reason>` passed to `git worktree add` for removable APFS slots. */
+  lockReason?: string
+  /** Disable CoW template seeding (e.g. dual-tier removable APFS pools). */
+  disableCowTemplate?: boolean
 }
 
 export type VerifiedMergedBranchHead = {

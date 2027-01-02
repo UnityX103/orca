@@ -29,6 +29,7 @@ import {
   throwIfWorkspaceCleanupScanAborted
 } from './workspace-cleanup-scan-primitives'
 import { isWorkspaceCleanupLockedByGit } from './workspace-cleanup-git-lock'
+import { getOfflineExternalWorkspaceBlocker } from '../../recycle/removable-pool-runtime-state'
 import {
   createCleanupRepoReads,
   type CleanupRepoReads,
@@ -247,17 +248,27 @@ async function scanLocalRepoWorkspaces(
         persistedActivityWorktree,
         scannedAt
       )
-      // Unasked reads must not boot a stopped distro; the row waits until it runs.
-      const wslStopped = (await distroKeptStopped(worktree.path)) !== null
-      const companions = await args.repoReads.companionsOf(worktree)
+      // Unasked reads must not boot a stopped distro or touch an offline external APFS volume.
+      const offlineExternal =
+        getOfflineExternalWorkspaceBlocker({
+          repo,
+          worktreeId: worktree.id,
+          path: worktree.path,
+          lockReason: worktree.lockReason,
+          directory: store.getProfileStorageDirectory?.()
+        }) !== null
+      const wslStopped = offlineExternal ? false : (await distroKeptStopped(worktree.path)) !== null
+      const companions = offlineExternal ? [] : await args.repoReads.companionsOf(worktree)
       const {
         worktree: worktreeWithActivity,
         activityUnreadable,
         companionActivityUnreadable
-      } = wslStopped || (targetWorktreeIds ? !refreshTargetActivity : persistedActivityIsRecent)
+      } = offlineExternal ||
+      wslStopped ||
+      (targetWorktreeIds ? !refreshTargetActivity : persistedActivityIsRecent)
         ? {
             worktree: persistedActivityWorktree,
-            activityUnreadable: false,
+            activityUnreadable: offlineExternal,
             companionActivityUnreadable: false
           }
         : await readActivityWithCompanions(args.repoReads, route, { repo, worktree, companions })
@@ -269,6 +280,7 @@ async function scanLocalRepoWorkspaces(
         onWorktreesDiscovered?.(1)
       }
       const lockedByGit =
+        offlineExternal ||
         (await isWorkspaceCleanupLockedByGit(worktree, discovered, signal)) ||
         companions.some((companion) => companion.lockedByGit)
       const rawCandidate = await buildWorkspaceCleanupCandidate({
@@ -281,11 +293,12 @@ async function scanLocalRepoWorkspaces(
         scannedAt,
         route,
         prCache,
-        // Defer Git for active rows during fleet scans; forced removal preflight and prunable rows read fresh evidence.
+        // Defer Git for active rows during fleet scans; offline external rows skip disk/git probing completely.
         skipGit:
+          offlineExternal ||
           skipGitWorktreeIds.has(worktreeWithActivity.id) ||
           (!isInactive && !worktreeWithActivity.prunable),
-        forceGitCheck: Boolean(targetWorktreeIds),
+        forceGitCheck: !offlineExternal && Boolean(targetWorktreeIds),
         findAutomationRun,
         releasedWorker: await findReleasedWorker(worktreeWithActivity, mergedWorktrees),
         signal,

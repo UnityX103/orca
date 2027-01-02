@@ -112,11 +112,12 @@ export function isRemovablePoolLockReason(lockReason: string | undefined): boole
   )
 }
 
-export type WorktreePoolSelection = { id: string; generation: number }
+export type WorktreePoolSelection = { id: string; generation: number; poolKey?: string }
 
 export type WorktreePoolDirectory = WorktreePoolSelection & {
   path: string
   root: string
+  poolKey?: string
   createdAt: number
   branch: string
   baseCommit: string
@@ -126,6 +127,7 @@ export type WorktreePoolDirectory = WorktreePoolSelection & {
 }
 
 export type WorktreePoolStatus = {
+  poolKey?: string
   enabled: boolean
   limit: number
   excess: number
@@ -133,9 +135,14 @@ export type WorktreePoolStatus = {
   suggested: WorktreePoolSelection[]
 }
 
-export type WorktreePoolView = WorktreePoolStatus & { available: boolean; preview: string }
+export type WorktreePoolView = WorktreePoolStatus & {
+  available: boolean
+  preview: string
+  externalPools?: WorktreePoolStatus[]
+}
 export type WorktreePoolCleanup = {
   repoId: string
+  poolKey?: string
   preview: string
   selected: WorktreePoolSelection[]
 }

@@ -40,6 +40,7 @@ import {
   type WorktreeCreatePathClaim
 } from '../../../workspaces/creation/worktree-create-in-flight'
 import { isReservedWorktreeCreatePath } from '../../../workspaces/recycle/worktree-recycle-host'
+import { allocateExternalFixedSlotName } from '../../../workspaces/creation/worktree-pool-placement'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type { HostedReviewExecutionOptions } from '../../../source-control/hosted-review-git-options'
 import type { RemoteTrackingBase } from '../../repositories/runtime-remote-fetch-controller'
@@ -59,6 +60,7 @@ type CreateCandidateArgs = {
   settings: BranchSettings
   worktreePathSettings: ReturnType<typeof getWorktreePathSettings>
   workspaceRoot: string
+  fixedSlotNaming?: boolean
   username: string
   hasGitCompanion?: boolean
   store?: RuntimeStore
@@ -306,6 +308,20 @@ async function claimFreePath(
   args: CreateCandidateArgs,
   sanitizedName: string
 ): Promise<string | null> {
+  if (args.fixedSlotNaming) {
+    try {
+      return allocateExternalFixedSlotName({
+        rootPath: args.workspaceRoot,
+        directory: args.store?.getProfileStorageDirectory?.(),
+        repoId: args.repo.id,
+        pathClaim: args.pathClaim,
+        isReservedPath: (candidate) =>
+          isReservedWorktreeCreatePath(args.store, args.repo, candidate)
+      }).slotPath
+    } catch {
+      return null
+    }
+  }
   const worktreePath = getCandidatePath(args, sanitizedName)
   const aliasPath = await resolveCreatePathAlias(worktreePath)
   const isBlocked = async (): Promise<boolean> =>

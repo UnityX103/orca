@@ -12,9 +12,18 @@ import { resolvePtySpawnStartupTarget } from '../../../pty/host-env/spawn-startu
 import type { PtyIpcSpawnState } from './spawn-state'
 import { localPtySpawnCwd } from '../../../pty/host-env/spawn-cwd'
 import { getConnectionExecutionHostId } from '#shared/execution-host/execution-host'
+import { assertWorkspaceNotOfflineExternal } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 export async function preparePtyIpcSpawnPreflight(ctx: PtyIpcSpawnState): Promise<void> {
   const args = ctx.args
+  if (!args.connectionId) {
+    assertWorkspaceNotOfflineExternal({
+      repos: ctx.deps.store?.getRepos(),
+      worktreeId: args.worktreeId,
+      path: localPtySpawnCwd(args),
+      directory: ctx.deps.store?.getProfileStorageDirectory?.()
+    })
+  }
   // Establish local daemon identity before yielding so early output can be hidden; SSH execution is rejected here.
   ctx.provider = getProvider(getConnectionExecutionHostId(args.connectionId))
   ctx.isDaemonHostSpawn =

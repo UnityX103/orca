@@ -10,6 +10,7 @@ import type { Store } from '../../persistence/loading-store/store'
 import { isWslMoveRepoBlocked } from '../../persistence/moving-wsl-projects/orchestration/wsl-move-background-backoff'
 import { hostWorktreeTarget } from '#shared/worktree/host-qualified-identity'
 import { isLocalWorktreeScanGenerationCurrent } from './local-worktree-scan-generation'
+import { getOfflineExternalWorkspaceBlocker } from '../recycle/removable-pool-runtime-state'
 
 type WorktreeLineagePruningStore = Pick<Store, 'getRepos' | 'getWorktreeMeta' | 'setWorktreeMeta'> &
   Partial<
@@ -119,6 +120,16 @@ export function pruneLineageForMissingRepoWorktrees(
     const worktreePath = splitWorktreeId(worktreeId)?.worktreePath
     if (!worktreePath) {
       return false
+    }
+    if (
+      getOfflineExternalWorkspaceBlocker({
+        repo,
+        worktreeId,
+        path: worktreePath,
+        meta: store.getWorktreeMeta(worktreeId)
+      }) !== null
+    ) {
+      return true
     }
     if (!livePathKeys) {
       livePathKeys = new Set<string>([worktreeRetentionPathComparisonKey(repo.path, platform)])

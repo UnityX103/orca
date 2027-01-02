@@ -16,6 +16,7 @@ import {
 
 const externalTransactionPhase = lazyZodSchema(() =>
   z.enum([
+    'creating',
     'checking',
     'parking',
     'cleaning',
@@ -26,6 +27,7 @@ const externalTransactionPhase = lazyZodSchema(() =>
     'claiming',
     'publishing',
     'active',
+    'removing',
     'evicting',
     'evicted',
     'pending'

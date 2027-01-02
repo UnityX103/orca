@@ -61,15 +61,20 @@ export async function createLiveProfileStateStore(
     }
   })
   try {
-    const { loadRecycleJournal } =
-      await import('../../../workspaces/recycle/worktree-recycle-journal')
+    const [{ loadRecycleJournal }, { loadExternalRecycleJournal }] = await Promise.all([
+      import('../../../workspaces/recycle/worktree-recycle-journal'),
+      import('../../../workspaces/recycle/worktree-recycle-external-journal')
+    ])
     // Newly created and migrated databases were just validated. Existing files still need
     // the worker's off-main integrity check, schema upgrades and writable revision fence.
+    // External journal load reads only profile JSON (zero external volume disk I/O at startup;
+    // external pools remain in protected `unknown` state until verified online).
     await Promise.all([
       prepared.classification === 'sqlite-only' || prepared.classification === 'both'
         ? authority.assertCurrentRevision()
         : Promise.resolve(),
-      loadRecycleJournal(dirname(options.dataFile))
+      loadRecycleJournal(dirname(options.dataFile)),
+      loadExternalRecycleJournal(dirname(options.dataFile))
     ])
     admitted = true
     // COMPAT(profile-pre-migration-backup): profile copy before the layout repairs at load; remove one release after the window-owned path is deleted.

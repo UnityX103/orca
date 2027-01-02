@@ -1,4 +1,4 @@
-import { lstat, readFile } from 'node:fs/promises'
+import { lstat, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   WORKTREE_RECYCLE_EXTERNAL_LOCK_PREFIX,
@@ -183,4 +183,21 @@ export async function addLockedRemovableWorktree(
 
   await gitRunner(args.repoPath, gitArgs)
   return { lockReason }
+}
+
+/**
+ * Narrow managed lock release used ONLY immediately before pinned deletion of a verified
+ * external pool checkout. Refuses missing, symlinked, unknown, or foreign/user locks.
+ */
+export async function releaseExactOwnedRemovableLock(
+  adminPath: string,
+  expectedReason: string
+): Promise<void> {
+  const inspection = await inspectRemovableWorktreeLock(adminPath, expectedReason)
+  if (inspection.status !== 'owned') {
+    throw new Error(
+      `Refusing to release removable worktree lock: expected owned "${expectedReason}", got ${inspection.status}.`
+    )
+  }
+  await unlink(join(adminPath, 'locked'))
 }

@@ -138,9 +138,22 @@ export async function createRuntimeLocalGitWorktree(
     recycle?: RecycledCheckoutClaim
     effectiveSanitizedName?: string
     baseRefRefresh: RuntimeLocalBaseRefRefresh
+    allowPreparedCheckout?: boolean
+    disableCowTemplate?: boolean
+    lockReason?: string
   }
 ): Promise<LocalWorktreeCheckout & { sparseDirectories: string[]; staleBase?: StaleWorktreeBase }> {
-  const { request, base, effectiveSanitizedName, baseRefRefresh, store, ...checkout } = args
+  const {
+    request,
+    base,
+    effectiveSanitizedName,
+    baseRefRefresh,
+    store,
+    allowPreparedCheckout,
+    disableCowTemplate,
+    lockReason,
+    ...checkout
+  } = args
   const staleBase = await baseRefRefresh.finish(args.checkoutExistingBranch, {
     skipRequiredBaseSettlement:
       request.branchIntent === 'open-existing-v2' && args.checkoutExistingBranch
@@ -182,7 +195,9 @@ export async function createRuntimeLocalGitWorktree(
         ? effectiveSanitizedName
         : undefined,
     onCheckoutProgress: undefined,
-    allowPreparedCheckout: true,
+    allowPreparedCheckout: allowPreparedCheckout ?? true,
+    disableCowTemplate,
+    lockReason,
     pathExists: runtimePathExists
   })
   return { ...added, sparseDirectories, ...(staleBase ? { staleBase } : {}) }

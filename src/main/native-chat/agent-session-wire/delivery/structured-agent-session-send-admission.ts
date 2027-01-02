@@ -42,6 +42,9 @@ import {
   compactionAdmissionBlocked,
   type ConversationCommandAdmissionContext
 } from '../operations/structured-conversation-command-admission'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
+import { refuseUnclassified } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
+import { getOfflineExternalWorkspaceBlocker } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 type JournalSendParams = Pick<
   JournalSendAdmission,
@@ -214,6 +217,19 @@ export async function admitStructuredAgentSessionSend(
           params.steerWithRunningTurnOptions
         )
       : requested
+  // Refuse offline external APFS workspaces before committing to the journal (keeps chat & drafts intact).
+  if (record?.location.executionHostId === LOCAL_EXECUTION_HOST_ID) {
+    const offlineBlocker = getOfflineExternalWorkspaceBlocker({
+      worktreeId: record.location.workspaceId,
+      path: record.launchDirectory
+    })
+    if (offlineBlocker) {
+      return {
+        ok: false as const,
+        refusal: refuseUnclassified('agent_session_operation_invalid', offlineBlocker.storageReason)
+      }
+    }
+  }
   // Refuse before invalidating a restart check. Recheck inside the writer if admission changes.
   assertChatTakesSend(context, ctx.sessionId, switchesAgent)
   let refused: { error: unknown } | undefined

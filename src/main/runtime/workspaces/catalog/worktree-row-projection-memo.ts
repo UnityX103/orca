@@ -35,7 +35,9 @@ function sameGit(a: GitWorktreeInfo, b: GitWorktreeInfo): boolean {
     a.isMainWorktree === b.isMainWorktree &&
     a.removalError === b.removalError &&
     a.removing === b.removing &&
-    a.removalRecorded === b.removalRecorded
+    a.removalRecorded === b.removalRecorded &&
+    a.storageState === b.storageState &&
+    a.storageReason === b.storageReason
   )
 }
 

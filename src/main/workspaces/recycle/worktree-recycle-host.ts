@@ -21,7 +21,22 @@ import {
   withRecycleJournal,
   writeRecycleEntry
 } from './worktree-recycle-journal'
+import {
+  getExternalRecycleEntry,
+  readExternalRecycleEntries,
+  withExternalRecycleJournal,
+  writeExternalRecycleEntry
+} from './worktree-recycle-external-journal'
+import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
 import type { RecycleInstanceReader } from './worktree-recycle-recovery'
+import type { ExternalRecycleInstanceReader } from './removable-pool-recovery'
+import type { FrozenWorktreePoolPlacement } from '../creation/worktree-pool-placement'
+import {
+  getOfflineExternalWorkspaceBlocker,
+  getRemovablePoolRuntimeState
+} from './removable-pool-runtime-state'
+import { readRemovablePoolRootMarker } from './removable-pool-marker'
+import { selectIdleExternalRecycleEntries } from './removable-pool-claim'
 import { isWorktreePathReserved } from '../creation/reserved-worktree-path'
 import { selectIdleRecycleEntries } from './worktree-recycle-pool'
 import { assertHostRecyclePathUnused } from './worktree-recycle-occupancy'
@@ -95,8 +110,28 @@ export function recycledCheckoutAvailable(args: {
 }): boolean {
   const { repo, root } = args
   const directory = args.store.getProfileStorageDirectory?.()
+  if (!directory) {
+    return false
+  }
+  const ext = repo.worktreeRecycle?.externalPool
+  if (
+    ext?.enabled &&
+    repo.worktreeRecycle?.enabled &&
+    nativeRecycleHostGate(repo, args.options, args.store.getSettings()) === 'enabled' &&
+    getRemovablePoolRuntimeState(repo.id, ext.poolId)?.state === 'online'
+  ) {
+    const extIdle = selectIdleExternalRecycleEntries(directory, {
+      repoId: repo.id,
+      repoPath: repo.path,
+      poolId: ext.poolId,
+      root: ext.rootPath,
+      volumeUuid: ext.volumeUuid
+    })
+    if (extIdle.length > 0) {
+      return true
+    }
+  }
   return Boolean(
-    directory &&
     eligibleRecycleRepo(repo, args.options, root, args.store.getSettings()) &&
     selectIdleRecycleEntries(directory, { repoId: repo.id, repoPath: repo.path, root }).length > 0
   )
@@ -112,16 +147,73 @@ export async function reserveHostRecycledCheckout(args: {
   branchIntent: CreateWorktreeArgs['branchIntent']
   supportedCreate: boolean
   pathClaim: WorktreeCreatePathClaim
+  placement?: FrozenWorktreePoolPlacement
+  ownerToken?: string
   acceptsPath?: (path: string) => boolean
 }) {
-  const { repo, root, store } = args
+  const { repo, store, placement } = args
+  const root = placement?.root ?? args.root
   const directory = store.getProfileStorageDirectory?.()
   if (
     !directory ||
     !args.supportedCreate ||
-    (args.branchIntent !== undefined && args.branchIntent !== 'create-new') ||
-    !eligibleRecycleRepo(repo, args.options, root, store.getSettings())
+    (args.branchIntent !== undefined && args.branchIntent !== 'create-new')
   ) {
+    return
+  }
+  if (placement && !placement.canReuse) {
+    return
+  }
+  if (placement?.tier === 'external' && placement.poolId && placement.volumeUuid) {
+    const ownerToken =
+      args.ownerToken ??
+      getRemovablePoolRuntimeState(repo.id, placement.poolId)?.ownerToken ??
+      (await readRemovablePoolRootMarker(placement.root))?.ownerToken
+    if (!ownerToken) {
+      return
+    }
+    const { recoverRemovablePoolTransactions } = await import('./removable-pool-recovery')
+    const { reserveExternalRecycledCheckout } = await import('./removable-pool-claim')
+    await recoverRemovablePoolTransactions({
+      directory,
+      repoId: repo.id,
+      poolId: placement.poolId,
+      volumeUuid: placement.volumeUuid,
+      mountEpoch: placement.epoch,
+      ownerToken,
+      readInstance: externalRecycleInstanceReader(store)
+    })
+    return reserveExternalRecycledCheckout({
+      directory,
+      repo,
+      scope: {
+        repoId: repo.id,
+        repoPath: repo.path,
+        poolId: placement.poolId,
+        root: placement.root,
+        volumeUuid: placement.volumeUuid
+      },
+      branch: args.branch,
+      baseRef: args.baseRef,
+      mountEpoch: placement.epoch,
+      ownerToken,
+      configRevision: placement.configRevision,
+      canClaim: (path, physicalPath) =>
+        args.acceptsPath?.(path) !== false &&
+        !isWorktreePathReserved(store, repo, path) &&
+        !isWorktreePathReserved(store, repo, physicalPath) &&
+        !hasLocalWorktreeMetaAtPath(store, path, physicalPath) &&
+        args.pathClaim.claim(physicalPath),
+      releasePath: args.pathClaim.release,
+      assertUnused: assertHostRecyclePathUnused,
+      isReservedPath: (path, aliasPath) =>
+        isWorktreePathReserved(store, repo, path) ||
+        Boolean(aliasPath && isWorktreePathReserved(store, repo, aliasPath)),
+      hasActiveMetaAtPath: (path, aliasPath) =>
+        hasLocalWorktreeMetaAtPathAsync(store, path, aliasPath)
+    })
+  }
+  if (!eligibleRecycleRepo(repo, args.options, root, store.getSettings())) {
     return
   }
   const { reserveRecycledCheckout } = await import('./worktree-recycle-claim')
@@ -158,16 +250,28 @@ export function isReservedWorktreeCreatePath(
   const candidates = aliasPath && aliasPath !== path ? [path, aliasPath] : [path]
   const directory = store?.getProfileStorageDirectory?.()
   const localHost = getRepoExecutionHostId(repo) === LOCAL_EXECUTION_HOST_ID
-  const blockedByRecycle =
+  const blockedByLocalRecycle =
     Boolean(directory && localHost) &&
     readRecycleEntries(directory!).some(
       (row) =>
         row.phase !== 'evicted' &&
         candidates.some((candidate) => recycleEntryMatchesPath(row, candidate))
     )
+  const blockedByExternalRecycle =
+    Boolean(directory && localHost) &&
+    readExternalRecycleEntries(directory!).some(
+      (row) =>
+        row.phase !== 'evicted' &&
+        candidates.some(
+          (candidate) =>
+            areWorktreePathsEqual(row.checkout.path, candidate) ||
+            areWorktreePathsEqual(row.checkout.physicalPath, candidate)
+        )
+    )
   return (
     candidates.some((candidate) => isWorktreePathReserved(store, repo, candidate)) ||
-    blockedByRecycle
+    blockedByLocalRecycle ||
+    blockedByExternalRecycle
   )
 }
 
@@ -183,6 +287,15 @@ export function recycleInstanceReader(store: RuntimeStore): RecycleInstanceReade
   return reader
 }
 
+export function externalRecycleInstanceReader(store: RuntimeStore): ExternalRecycleInstanceReader {
+  return ({ scope, checkout }) =>
+    readWorktreeMetaForHost(
+      store,
+      composeWorktreeId(scope.repoId, checkout.path),
+      LOCAL_EXECUTION_HOST_ID
+    )
+}
+
 export async function retireActiveRecyclePath(
   store: Pick<RuntimeStore, 'getProfileStorageDirectory'>,
   worktreeId: string,
@@ -191,6 +304,13 @@ export async function retireActiveRecyclePath(
   const directory = store.getProfileStorageDirectory?.()
   const target = splitWorktreeId(worktreeId)
   if (!directory || !target || !instanceId) {
+    return
+  }
+  // Never advance an offline/external workspace to evicted based on ENOENT.
+  if (
+    getOfflineExternalWorkspaceBlocker({ worktreeId, directory }) ||
+    getExternalRecycleEntry(directory, target.repoId, target.worktreePath)
+  ) {
     return
   }
   const current = getRecycleEntry(directory, target.repoId, target.worktreePath)
@@ -220,6 +340,50 @@ export async function refreshRestoredRecycleProof(
     return
   }
   const directory = store.getProfileStorageDirectory?.()
+  const externalEntry = directory ? getExternalRecycleEntry(directory, repo.id, path) : undefined
+  if (externalEntry && externalEntry.phase !== 'evicted') {
+    if (
+      !directory ||
+      externalEntry.phase !== 'active' ||
+      externalEntry.nextInstanceId !== instanceId
+    ) {
+      throw new Error('workspace_instance_changed')
+    }
+    return withExternalRecycleJournal(directory, async () => {
+      const { pinRemovableRecycleCheckout } = await import('./removable-pool-checkout-proof')
+      const { checkout, git } = await pinRemovableRecycleCheckout({
+        repoPath: externalEntry.scope.repoPath,
+        rootPath: externalEntry.scope.root,
+        checkoutPath: path,
+        expectedLockReason: externalEntry.lockReason
+      })
+      if (!git.branch.startsWith('refs/heads/')) {
+        throw new Error('The restored external checkout has an unexpected branch.')
+      }
+      await writeExternalRecycleEntry(directory, {
+        ...externalEntry,
+        checkout: {
+          ...externalEntry.checkout,
+          path: checkout.path,
+          physicalPath: checkout.physicalPath,
+          rootFileId: checkout.rootFileId,
+          rootBirthNs: checkout.rootBirthNs,
+          checkoutIno: checkout.stableProof.checkoutIno,
+          checkoutBirthNs: checkout.stableProof.checkoutBirthNs,
+          admin: checkout.admin,
+          adminIno: checkout.stableProof.adminIno,
+          adminBirthNs: checkout.stableProof.adminBirthNs,
+          marker: checkout.stableProof.marker,
+          createdAt: checkout.createdAt
+        },
+        stableProof: checkout.stableProof
+      })
+      return {
+        directoryIdentity: `${checkout.stableProof.checkoutIno}:${checkout.stableProof.checkoutBirthNs}`,
+        marker: checkout.stableProof.marker
+      }
+    })
+  }
   const entry = directory ? getRecycleEntry(directory, repo.id, path) : undefined
   if (!entry || entry.phase === 'evicted') {
     return createdRecycleCheckoutProof(repo, options, path, store.getSettings())

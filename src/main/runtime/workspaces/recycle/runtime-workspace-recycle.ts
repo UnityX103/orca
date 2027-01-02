@@ -53,6 +53,11 @@ import {
   recoverRecycleTransactions
 } from '../../../workspaces/recycle/worktree-recycle-recovery'
 import { evictRecycledWorktrees as evictPoolDirectories } from '../../../workspaces/recycle/worktree-recycle-eviction'
+import {
+  trimLocalPoolAfterDualTierPark,
+  tryEvictExternalManagedPool,
+  tryParkExternalManagedWorkspace
+} from './runtime-external-recycle'
 
 export abstract class RuntimeWorkspaceRecycle {
   abstract readonly parts: RuntimeParts
@@ -254,7 +259,54 @@ export abstract class RuntimeWorkspaceRecycle {
         throw new Error('Set a project base ref before recycling workspaces.')
       }
       let enteredJournal = false
+      const assertUnused = async (checkoutPath: string) => {
+        assertNoRecycleScopedWorkspaceAction(target.id, checkoutPath)
+        await assertHostRecyclePathUnused(checkoutPath)
+      }
+      const quiesce = async () => {
+        const gate = await this.parts.commands.acquireFileWatcherRemoval(target.path)
+        try {
+          await this.parts.stops.removalPtys.stop(target.id)
+          return gate
+        } catch (error) {
+          await gate.finish(false)
+          throw error
+        }
+      }
+      const retire = async () => {
+        await this.parts.workspaceRemoval.purgeRemovedWorktree(
+          store,
+          target.id,
+          repoId,
+          LOCAL_EXECUTION_HOST_ID
+        )
+        await flush()
+      }
       try {
+        const externalResult = await tryParkExternalManagedWorkspace({
+          directory,
+          repoId,
+          repo,
+          targetId: target.id,
+          targetPath: target.path,
+          initialMeta,
+          baseRef,
+          onEnterJournal: () => {
+            enteredJournal = true
+          },
+          assertUnused,
+          quiesce,
+          retire
+        })
+        if (externalResult) {
+          this.parts.events.emitWorktreeLifecycle({
+            kind: 'removed',
+            worktreeId: target.id,
+            path: target.path,
+            ...identity
+          })
+          return externalResult
+        }
         const result = await parkWorkspaceForRecycle({
           directory,
           scope: { repoId, repoPath: repo.path, root },
@@ -268,10 +320,7 @@ export abstract class RuntimeWorkspaceRecycle {
           expectedRuleHash: args.expectedRuleHash,
           authorize: authorizeBase,
           authorizeBase,
-          assertUnused: async (checkoutPath) => {
-            assertNoRecycleScopedWorkspaceAction(target.id, checkoutPath)
-            await assertHostRecyclePathUnused(checkoutPath)
-          },
+          assertUnused,
           assertMountBoundary: (checkout) => assertHostRecycleMountBoundary(checkout.path),
           authorizeOccupancy,
           terminateApprovedOccupancy,
@@ -283,24 +332,18 @@ export abstract class RuntimeWorkspaceRecycle {
             Boolean(aliasPath && isWorktreePathReserved(store, repo, aliasPath)),
           hasActiveMetaAtPath: (candidatePath, aliasPath) =>
             hasLocalWorktreeMetaAtPathAsync(store, candidatePath, aliasPath),
-          quiesce: async () => {
-            const gate = await this.parts.commands.acquireFileWatcherRemoval(target.path)
-            try {
-              await this.parts.stops.removalPtys.stop(target.id)
-              return gate
-            } catch (error) {
-              await gate.finish(false)
-              throw error
+          quiesce,
+          retire
+        })
+        await trimLocalPoolAfterDualTierPark({
+          directory,
+          repo,
+          getRepo: () => recycleProject(this.parts.host.requireStore(), repoId).repo,
+          assertAvailable: () => {
+            const live = recycleProject(this.parts.host.requireStore(), repoId)
+            if (!live.available) {
+              throw new Error('Recycle became unavailable before post-park trim.')
             }
-          },
-          retire: async () => {
-            await this.parts.workspaceRemoval.purgeRemovedWorktree(
-              store,
-              target.id,
-              repoId,
-              LOCAL_EXECUTION_HOST_ID
-            )
-            await flush()
           }
         })
         this.parts.events.emitWorktreeLifecycle({
@@ -332,22 +375,38 @@ export abstract class RuntimeWorkspaceRecycle {
     }
     const repoPath = repo.path
     const savedSettings = repo.worktreeRecycle
+    const getRepo = () => recycleProject(this.parts.host.requireStore(), args.repoId).repo
+    const assertAvailable = () => {
+      const current = recycleProject(this.parts.host.requireStore(), args.repoId)
+      if (
+        !current.available ||
+        current.directory !== directory ||
+        current.repo.path !== repoPath ||
+        current.repo.worktreeRecycle !== savedSettings
+      ) {
+        throw new Error('Recycle settings changed. Refresh the cleanup selection.')
+      }
+    }
+    const externalEviction = await withProjectWorktreeCreate(repo, () =>
+      tryEvictExternalManagedPool({
+        directory,
+        repoId: args.repoId,
+        repo,
+        selected: args.selected,
+        preview: args.preview,
+        getRepo,
+        assertAvailable
+      })
+    )
+    if (externalEviction) {
+      return externalEviction
+    }
     await recoverRecycleTransactions(directory, recycleInstanceReader(store))
     return withProjectWorktreeCreate(repo, () =>
       evictPoolDirectories({
         directory,
-        getRepo: () => recycleProject(this.parts.host.requireStore(), args.repoId).repo,
-        assertAvailable: () => {
-          const current = recycleProject(this.parts.host.requireStore(), args.repoId)
-          if (
-            !current.available ||
-            current.directory !== directory ||
-            current.repo.path !== repoPath ||
-            current.repo.worktreeRecycle !== savedSettings
-          ) {
-            throw new Error('Recycle settings changed. Refresh the cleanup selection.')
-          }
-        },
+        getRepo,
+        assertAvailable,
         selected: args.selected,
         preview: args.preview,
         assertUnused: assertHostRecyclePathUnused

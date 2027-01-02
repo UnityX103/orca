@@ -16,6 +16,9 @@ import { shouldRunSetupForCreate } from '../../../workspace-hooks/effective-hook
 import { getEffectiveHooksAsync } from '../../../workspace-hooks/hooks'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import { reserveHostRecycledCheckout } from '../../../workspaces/recycle/worktree-recycle-host'
+import { resolveWorktreePoolPlacement } from '../../../workspaces/creation/worktree-pool-placement'
+import { formatRemovablePoolLockReason } from '../../../workspaces/recycle/removable-pool-lock'
+import { getRemovableVolumeAdmissionGate } from '../../../workspaces/recycle/removable-pool-admission'
 import { composeWorktreeId, worktreeIdsEqual } from '../../../../shared/worktree/id'
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
@@ -213,16 +216,30 @@ async function performRuntimeLocalWorktreeCreate<T>(
     fetchMissingBase: args.fetchMissingBase,
     timing: args.timing
   })
-  const workspaceRoot =
+  const localWorkspaceRoot =
     taskFolderWorkspaceRoot ?? (await computeWorkspaceRootAsync(repo.path, pathSettings))
+  const placement = resolveWorktreePoolPlacement({
+    repo,
+    localRoot: localWorkspaceRoot,
+    localNest: pathSettings.nestWorkspaces,
+    hostSettings,
+    wslDistro: worktreeGitOptions.wslDistro,
+    branchIntent: request.branchIntent,
+    multiMember: Boolean(anchorMemberPlan?.companions.length),
+    sparse: Boolean(request.sparseCheckout),
+    hasPushTarget: Boolean(request.pushTarget)
+  })
+  const workspaceRoot = placement.root
+  const effectivePathSettings = { ...pathSettings, nestWorkspaces: placement.nest }
   const resolveCandidate = () =>
     args.timing.time('resolve_name', () =>
       resolveRuntimeLocalWorktreeCreateCandidate({
         request,
         repo,
         settings,
-        worktreePathSettings: pathSettings,
+        worktreePathSettings: effectivePathSettings,
         workspaceRoot,
+        fixedSlotNaming: placement.fixedSlotNaming,
         username,
         hasGitCompanion: hasGitCompanion(anchorMemberPlan),
         store,
@@ -258,6 +275,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
   const multiMemberPlan = await resolveTaskFolderForCheckout(store, repo, request)
   const taskFolderRootPath = multiMemberPlan ? candidate.worktreePath : undefined
   const eligibleRecycle =
+    placement.canReuse &&
     !multiMemberPlan &&
     !request.sparseCheckout &&
     !candidate.checkoutExistingBranch &&
@@ -277,6 +295,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
     baseRef: base.remoteTrackingBase?.ref ?? base.baseBranch,
     branchIntent: request.branchIntent,
     supportedCreate: eligibleRecycle,
+    placement,
     pathClaim: poolPathClaim,
     acceptsPath: (path) => !isParentPath(path)
   })
@@ -284,6 +303,17 @@ async function performRuntimeLocalWorktreeCreate<T>(
     multiMemberPlan && taskFolderRootPath
       ? path.join(taskFolderRootPath, multiMemberPlan.anchor.segment)
       : (recycle?.path ?? candidate.worktreePath)
+  const expandingExternal =
+    !recycle && placement.tier === 'external' && Boolean(placement.poolId && placement.volumeUuid)
+  const externalSlotId = expandingExternal ? path.basename(effectiveWorktreePath) : undefined
+  const externalLockReason =
+    expandingExternal && placement.poolId && externalSlotId
+      ? formatRemovablePoolLockReason(placement.poolId, externalSlotId)
+      : undefined
+  const externalExpandLease =
+    expandingExternal && placement.volumeUuid
+      ? getRemovableVolumeAdmissionGate(placement.volumeUuid).acquireLease(placement.epoch)
+      : undefined
   let releaseInFlightHold: (() => void) | undefined
   try {
     if (isParentPath(effectiveWorktreePath)) {
@@ -311,12 +341,18 @@ async function performRuntimeLocalWorktreeCreate<T>(
         checkoutExistingBranch: candidate.checkoutExistingBranch,
         gitOptions: worktreeGitOptions,
         baseRefRefresh,
+        allowPreparedCheckout: placement.allowPreparation && !multiMemberPlan,
+        disableCowTemplate: !placement.allowCowTemplate,
+        lockReason: externalLockReason,
         rearm: args.rearm,
         timing: args.timing
       })
       checkoutAdded = true
       const materialized = await materializeRuntimeLocalWorktree({
         recycle,
+        externalPlacement: expandingExternal ? placement : undefined,
+        externalSlotId,
+        externalOperationId: externalExpandLease?.operationId,
         request,
         repo,
         store,
@@ -386,6 +422,7 @@ async function performRuntimeLocalWorktreeCreate<T>(
       releaseInFlightHold?.()
     }
   } finally {
+    externalExpandLease?.release()
     await recycle?.finish()
   }
 }

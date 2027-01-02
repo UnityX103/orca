@@ -1,4 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import type { RecycledCheckoutClaim } from '../../../workspaces/recycle/worktree-recycle-claim'
+import {
+  recordExternalCreatedWorktree,
+  type ExternalRecycledCheckoutClaim
+} from '../../../workspaces/recycle/removable-pool-claim'
+import type { FrozenWorktreePoolPlacement } from '../../../workspaces/creation/worktree-pool-placement'
+import type { ExternalRecycleWorktreeBinding } from '#shared/worktree/meta-types'
 import { createdRecycleCheckoutProof } from '../../../workspaces/recycle/worktree-recycle-host'
 import { composeWorktreeId } from '#shared/worktree/id'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
@@ -49,6 +56,9 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   multiMemberPlan?: ProjectMultiMemberWorktreePlan | null
   taskFolderRootPath?: string
   recycle?: RecycledCheckoutClaim
+  externalPlacement?: FrozenWorktreePoolPlacement
+  externalSlotId?: string
+  externalOperationId?: string
   onMetadataPersisted: (worktree: Worktree) => T
   timing: WorktreeCreateTimingRecorder
 }): Promise<{
@@ -96,17 +106,23 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
         })
       : null
   const now = Date.now()
-  const recycleCheckoutProof = materializedTaskFolder
-    ? undefined
-    : await createdRecycleCheckoutProof(
-        repo,
-        localWorktreeGitOptions,
-        created.path,
-        store.getSettings()
-      )
-  let meta: ReturnType<RuntimeStore['setWorktreeMeta']>
-  try {
-    meta = timing.timeSync('persist_metadata', () =>
+  const externalClaim =
+    args.recycle && 'externalBinding' in args.recycle
+      ? (args.recycle as ExternalRecycledCheckoutClaim)
+      : undefined
+  const expandingExternal =
+    !args.recycle &&
+    !materializedTaskFolder &&
+    args.externalPlacement?.tier === 'external' &&
+    Boolean(
+      args.externalPlacement.poolId && args.externalPlacement.volumeUuid && args.externalSlotId
+    )
+  const persistMeta = (overrides: {
+    instanceId?: string
+    recycleCheckoutProof?: Awaited<ReturnType<typeof createdRecycleCheckoutProof>>
+    externalRecycleBinding?: ExternalRecycleWorktreeBinding
+  }) =>
+    timing.timeSync('persist_metadata', () =>
       store.setWorktreeMeta(hostWorktreeTargetForRepo(worktreeId, repo), {
         ...buildCreatedWorktreeMeta({
           request,
@@ -137,8 +153,13 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
           },
           createdWithAgent: effectiveCreatedWithAgent
         }),
-        ...(args.recycle ? { instanceId: args.recycle.instanceId } : {}),
-        ...(recycleCheckoutProof ? { recycleCheckoutProof } : {}),
+        ...(overrides.instanceId ? { instanceId: overrides.instanceId } : {}),
+        ...(overrides.recycleCheckoutProof
+          ? { recycleCheckoutProof: overrides.recycleCheckoutProof }
+          : {}),
+        ...(overrides.externalRecycleBinding
+          ? { externalRecycleBinding: overrides.externalRecycleBinding }
+          : {}),
         automationProvenance: request.automationProvenance,
         cliProvenance: request.cliProvenance,
         orchestrationProvenance: request.orchestrationProvenance,
@@ -147,6 +168,70 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
         ...(request.comment !== undefined ? { comment: request.comment } : {})
       })
     )
+
+  let meta: ReturnType<RuntimeStore['setWorktreeMeta']>
+  try {
+    const directory = store.getProfileStorageDirectory?.()
+    if (
+      expandingExternal &&
+      directory &&
+      args.externalPlacement?.poolId &&
+      args.externalPlacement.volumeUuid &&
+      args.externalSlotId
+    ) {
+      const instanceId = randomUUID()
+      let persistedMeta: ReturnType<RuntimeStore['setWorktreeMeta']> | undefined
+      await recordExternalCreatedWorktree({
+        directory,
+        scope: {
+          repoId: repo.id,
+          repoPath: repo.path,
+          poolId: args.externalPlacement.poolId,
+          root: args.externalPlacement.root,
+          volumeUuid: args.externalPlacement.volumeUuid
+        },
+        checkoutPath: created.path,
+        branchName,
+        slotId: args.externalSlotId,
+        instanceId,
+        mountEpoch: args.externalPlacement.epoch,
+        configRevision: args.externalPlacement.configRevision,
+        operationId: args.externalOperationId,
+        flushMetadata: async (binding) => {
+          persistedMeta = persistMeta({
+            instanceId,
+            recycleCheckoutProof: {
+              directoryIdentity: `${binding.stableProof.checkoutIno}:${binding.stableProof.checkoutBirthNs}`,
+              marker: binding.stableProof.marker
+            },
+            externalRecycleBinding: binding
+          })
+          if (store.flushPendingOrThrowAsync) {
+            await store.flushPendingOrThrowAsync()
+          }
+        }
+      })
+      meta = persistedMeta!
+    } else {
+      const recycleCheckoutProof = materializedTaskFolder
+        ? undefined
+        : externalClaim
+          ? {
+              directoryIdentity: `${externalClaim.externalBinding.stableProof.checkoutIno}:${externalClaim.externalBinding.stableProof.checkoutBirthNs}`,
+              marker: externalClaim.externalBinding.stableProof.marker
+            }
+          : await createdRecycleCheckoutProof(
+              repo,
+              localWorktreeGitOptions,
+              created.path,
+              store.getSettings()
+            )
+      meta = persistMeta({
+        instanceId: args.recycle?.instanceId,
+        recycleCheckoutProof,
+        externalRecycleBinding: externalClaim?.externalBinding
+      })
+    }
   } catch (error) {
     if (materializedTaskFolder) {
       await rollBackMaterializedTaskFolder(anchorCheckout, materializedTaskFolder)

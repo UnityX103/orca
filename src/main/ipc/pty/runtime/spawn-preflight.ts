@@ -31,12 +31,21 @@ import {
   ensureJcodeRuntimeDir,
   JCODE_RUNTIME_DIR_ENV_KEY
 } from '../../../../shared/agent-launch/startup/jcode-runtime-dir'
+import { assertWorkspaceNotOfflineExternal } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 export async function prepareRuntimePtySpawn(
   ctx: RuntimePtySpawnState,
   codexAccountRestart?: RuntimeCodexRestartEntry
 ): Promise<PtySpawnResult | null> {
   const args = ctx.args
+  if (!args.connectionId) {
+    assertWorkspaceNotOfflineExternal({
+      repos: ctx.deps.store?.getRepos(),
+      worktreeId: args.worktreeId,
+      path: localPtySpawnCwd(args),
+      directory: ctx.deps.store?.getProfileStorageDirectory?.()
+    })
+  }
   if (!ctx.preAdoptedStablePane) {
     const admission = ctx.deps.assertWorkspaceAcceptsNewPty(
       args.worktreeId,

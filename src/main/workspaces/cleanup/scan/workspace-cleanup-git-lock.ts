@@ -1,6 +1,7 @@
 import type { Worktree } from '#shared/worktree/types'
 import { distroKeptStopped } from '../../../git/worktrees/catalog/worktree-stopped-distro'
 import { isReleasableDiedAddLock } from '../../removal/died-worktree-add-lock'
+import { getOfflineExternalWorkspaceBlocker } from '../../recycle/removable-pool-runtime-state'
 import {
   WORKSPACE_CLEANUP_GIT_READ_TIMEOUT_MS,
   WorkspaceCleanupScanCancelledError,
@@ -14,6 +15,15 @@ export async function isWorkspaceCleanupLockedByGit(
   { repo, localGitOptions = {} }: Pick<DiscoveredLocalCleanupRepo, 'repo' | 'localGitOptions'>,
   signal?: AbortSignal
 ): Promise<boolean> {
+  if (
+    getOfflineExternalWorkspaceBlocker({
+      repo,
+      path: worktree.path,
+      lockReason: worktree.lockReason
+    }) !== null
+  ) {
+    return true
+  }
   if (!worktree.locked) {
     return false
   }

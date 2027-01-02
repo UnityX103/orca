@@ -19,6 +19,7 @@ import { isLocalWorktreeScanGenerationCurrent } from './local-worktree-scan-gene
 import { localWorktreePathsExistOrAreUnverifiable } from './local-worktree-path-presence'
 import { worktreeRetentionPathComparisonKey } from './worktree-retention-path-comparison'
 import { isWslMoveRepoBlocked } from '../../persistence/moving-wsl-projects/orchestration/wsl-move-background-backoff'
+import { getOfflineExternalWorkspaceBlocker } from '../recycle/removable-pool-runtime-state'
 
 type AuthoritativeLocalMetadataPruneStore = Pick<
   Store,
@@ -159,7 +160,13 @@ export async function pruneMetadataMissingFromAuthoritativeLocalScan({
       !nativeAbsolute ||
       isWslBackedPath(parsed.worktreePath) ||
       worktreeId.includes(FOLDER_WORKSPACE_INSTANCE_SEPARATOR) ||
-      isLivePath(parsed.worktreePath)
+      isLivePath(parsed.worktreePath) ||
+      getOfflineExternalWorkspaceBlocker({
+        repo,
+        worktreeId,
+        path: parsed.worktreePath,
+        directory: store.getProfileStorageDirectory()
+      }) !== null
     ) {
       return null
     }

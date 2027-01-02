@@ -26,6 +26,7 @@ import { formatWorktreeStartPoint, resolveWorktreeBaseCommitOid } from './worktr
 import { createWorktreeCheckoutProgressReader } from './worktree-checkout-progress'
 import { addWorktreeWithCowTemplate } from './worktree-cow-add'
 import { getReadyCowTemplate } from './worktree-cow-template'
+import { assertGitSupportsWorktreeAddLockReason } from '../../../workspaces/recycle/removable-pool-lock'
 
 export {
   configurePushAutoSetupRemote,
@@ -77,6 +78,10 @@ async function performAddWorktree(
   let startPoint: string | undefined
   let startOid: string | undefined
   const args = ['worktree', 'add']
+  if (options.lockReason) {
+    await assertGitSupportsWorktreeAddLockReason(repoPath)
+    args.push('--lock', '--reason', options.lockReason)
+  }
   let effectiveBase: string | undefined
   if (options.trackRemoteBranch && !baseBranch) {
     throw new Error('Reuse branch requires a remote-tracking ref when the local branch is missing.')
@@ -124,6 +129,8 @@ async function performAddWorktree(
   const useCowTemplate =
     !noCheckout &&
     !options.verifyCheckoutRoot && // CoW seeding replaces the reserved directory.
+    !options.disableCowTemplate &&
+    !options.lockReason &&
     getReadyCowTemplate(repoPath, workspaceRoot) !== null &&
     (await supportsGitHookRun(repoPath, options))
 

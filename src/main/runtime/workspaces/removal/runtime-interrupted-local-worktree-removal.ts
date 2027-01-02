@@ -47,6 +47,7 @@ import {
 } from '../../../workspaces/removal/worktree-trash-rename'
 import { cleanupRemovedWorktreePushTarget } from './runtime-worktree-push-target-cleanup'
 import type { RuntimeLocalWorktreeRemovalFinishArgs } from './runtime-registered-local-worktree-removal'
+import { assertWorkspaceNotOfflineExternal } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 /** The background job that finishes one interrupted removal on this host. */
 export function interruptedLocalWorktreeRemovalJob(
@@ -162,6 +163,13 @@ async function finishInterruptedLocalWorktreeRemoval(
     console.warn(`[worktrees] dropping removal of ${record.worktreePath}: its repo is gone`)
     return { result: {}, notifyRemoved: true }
   }
+  assertWorkspaceNotOfflineExternal({
+    repo,
+    worktreeId: record.worktreeId,
+    path: record.worktreePath,
+    meta: args.removedMeta,
+    directory: store.getProfileStorageDirectory?.()
+  })
   const [
     { usesNativeWindowsRemoval },
     { deleteBranchOfUnregisteredWorktree, finishUnregisteredWorktreeRemoval },

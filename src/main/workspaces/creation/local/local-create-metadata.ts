@@ -1,4 +1,5 @@
 import { isTuiAgent } from '#shared/agent-launch/catalog/tui-agent-config'
+import type { WorktreeMeta } from '#shared/worktree/meta-types'
 import type { GitPushTarget, GitWorktreeInfo, Worktree } from '#shared/worktree/types'
 import { hostWorktreeTargetForRepo } from '../../../persistence/host-qualified-worktree-meta'
 import { mergeWorktree } from '../../catalog/worktree-metadata-merge'
@@ -55,6 +56,9 @@ export async function persistLocalCreate(
     sparse: LocalCreateSparseCheckout
     taskFolder: MaterializedTaskFolder | null
     anchorCheckout: Parameters<typeof rollBackMaterializedTaskFolder>[0]
+    instanceId?: string
+    recycleCheckoutProof?: WorktreeMeta['recycleCheckoutProof']
+    externalRecycleBinding?: WorktreeMeta['externalRecycleBinding']
   }
 ): Promise<Worktree> {
   const { args, repo, store, settings } = create
@@ -89,6 +93,11 @@ export async function persistLocalCreate(
       createdWithAgent: isTuiAgent(args.createdWithAgent) ? args.createdWithAgent : undefined
     }),
     creatorProvenance: { kind: 'host' as const },
+    ...(created.instanceId ? { instanceId: created.instanceId } : {}),
+    ...(created.recycleCheckoutProof ? { recycleCheckoutProof: created.recycleCheckoutProof } : {}),
+    ...(created.externalRecycleBinding
+      ? { externalRecycleBinding: created.externalRecycleBinding }
+      : {}),
     ...(args.comment ? { comment: args.comment } : {}),
     ...(args.automationProvenance ? { automationProvenance: args.automationProvenance } : {}),
     ...(args.cliProvenance ? { cliProvenance: args.cliProvenance } : {})

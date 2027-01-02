@@ -121,7 +121,9 @@ function gitCheckoutFields(git: GitWorktreeInfo): GitWorktreeInfo {
     isMainWorktree: git.isMainWorktree,
     ...(git.removalError ? { removalError: git.removalError } : {}),
     ...(git.removing ? { removing: true } : {}),
-    ...(git.removalRecorded ? { removalRecorded: true } : {})
+    ...(git.removalRecorded ? { removalRecorded: true } : {}),
+    ...(git.storageState ? { storageState: git.storageState } : {}),
+    ...(git.storageReason ? { storageReason: git.storageReason } : {})
   }
 }
 

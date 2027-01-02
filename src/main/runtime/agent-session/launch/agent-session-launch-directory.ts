@@ -14,6 +14,7 @@ import { wslMovedChatSource } from '../../../persistence/moving-wsl-projects/des
 import { assertWslBridgePathOnline } from '../../../wsl/host-lifecycle/wsl-bridge-offline'
 import { providerRelayRunLiveness } from '../../../provider-relay/provider-relay-run-liveness'
 import { isWorkspaceSelectorNotFound } from '../../workspaces/catalog/workspace-selector-candidates'
+import { assertWorkspaceNotOfflineExternal } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 /** Resuming a missing floating launch directory elsewhere would change the conversation. */
 export function agentSessionLaunchFolderMissing(
@@ -36,6 +37,10 @@ async function assertLaunchFolderOnline(record: AgentSessionRecord, folder: stri
   }
   try {
     assertWslBridgePathOnline(folder)
+    assertWorkspaceNotOfflineExternal({
+      worktreeId: location.workspaceId,
+      path: folder
+    })
   } catch (error) {
     // An agent kept over a restart is reattached, not started; refusing would orphan it.
     if ((await providerRelayRunLiveness(record, { observe: true })) === 'gone') {

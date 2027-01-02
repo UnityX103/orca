@@ -12,6 +12,7 @@ import {
   pruneWorkspaceSpaceAnalysisSnapshots,
   registerWorkspaceSpaceAnalysisSnapshotPruneTombstones
 } from '../space-analysis/workspace-space-analysis-snapshot'
+import { getOfflineExternalWorkspaceBlocker } from '../recycle/removable-pool-runtime-state'
 
 type SnapshotPruneTarget = Omit<WorkspaceCleanupSnapshotPruneRecordArgs, 'batchId'>
 
@@ -94,6 +95,14 @@ export function recordWorkspaceCleanupRemovalSnapshotPrune(
   snapshotDirectory: string,
   args: WorkspaceCleanupSnapshotPruneRecordArgs
 ): void {
+  if (
+    getOfflineExternalWorkspaceBlocker({
+      worktreeId: args.worktreeId,
+      directory: snapshotDirectory
+    }) !== null
+  ) {
+    return
+  }
   const target = {
     worktreeId: args.worktreeId,
     ...(args.executionHostId ? { executionHostId: args.executionHostId } : {})

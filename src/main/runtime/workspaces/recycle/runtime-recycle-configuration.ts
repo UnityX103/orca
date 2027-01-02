@@ -28,6 +28,7 @@ import {
 } from '../../../workspaces/recycle/worktree-recycle-rule'
 import { recyclePoolStatus } from '../../../workspaces/recycle/worktree-recycle-pool'
 import { recycleEvictionPreview } from '../../../workspaces/recycle/worktree-recycle-eviction'
+import { externalRecyclePoolStatus } from '../../../workspaces/recycle/removable-pool-eviction'
 
 export function getNativeWorktreeRecycleStatus(store: RuntimeStore) {
   const status = nativeWorktreeRecycleHostStatus(store.getSettings())
@@ -115,12 +116,21 @@ export async function getWorktreeRecyclePool(
   }
   const pool = recyclePoolStatus(repo ? directory : undefined, repo ?? { id: repoId })
   const preview = recycleEvictionPreview(pool)
+  const externalStatus = repo ? externalRecyclePoolStatus(directory, repo) : null
   if (available && directory && estimate?.length) {
     const { estimateIdleRecycleSizes } =
       await import('../../../workspaces/recycle/worktree-recycle-size')
     await estimateIdleRecycleSizes(directory, repoId, pool, estimate)
+    if (externalStatus) {
+      await estimateIdleRecycleSizes(directory, repoId, externalStatus, estimate)
+    }
   }
-  return { ...pool, available, preview }
+  return {
+    ...pool,
+    available,
+    preview,
+    ...(externalStatus ? { externalPools: [externalStatus] } : {})
+  }
 }
 
 function externalPoolIdentityChanged(

@@ -25,6 +25,7 @@ import {
   type WorktreeRemovalRepoSource
 } from '../../../workspaces/removal/worktree-removal-repo-owner'
 import { isWslBackedPath } from '../../../wsl/filesystem/wsl-mapped-drive-last-known'
+import { getOfflineExternalWorkspaceBlocker } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 const PROOF_TIMEOUT_MS = 10_000
 
@@ -77,6 +78,11 @@ async function proveRemoved(store: RemovedWorktreeStore, worktreeId: string): Pr
     owner.kind !== 'resolved' ||
     isFolderRepo(owner.repo) ||
     isWslBackedPath(owner.repo.path) ||
+    getOfflineExternalWorkspaceBlocker({
+      repo: owner.repo,
+      worktreeId,
+      path: worktreePath
+    }) !== null ||
     orcaStillListsWorktree(store, repoId, worktreeId) ||
     (await presence(worktreePath)) !== 'missing'
   ) {

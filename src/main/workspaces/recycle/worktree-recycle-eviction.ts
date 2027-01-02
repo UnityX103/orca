@@ -45,7 +45,8 @@ export function evictRecycledWorktrees(args: {
       status.excess === 0 ||
       args.preview !== recycleEvictionPreview(status) ||
       args.selected.length !== status.excess ||
-      new Set(args.selected.map((row) => row.id)).size !== args.selected.length
+      new Set(args.selected.map((row) => row.id)).size !== args.selected.length ||
+      args.selected.some((pick) => pick.poolKey && pick.poolKey !== (status.poolKey ?? 'local'))
     ) {
       throw new Error('Pool capacity changed. Refresh the cleanup selection.')
     }
@@ -138,9 +139,10 @@ function recycleEvictionFailure(path: string, error: unknown) {
 
 export function recycleEvictionPreview(status: WorktreePoolStatus): string {
   return JSON.stringify([
+    status.poolKey ?? 'local',
     status.limit,
     status.excess,
-    status.suggested,
+    status.suggested.map(({ id, generation }) => ({ id, generation })),
     status.directories
       .filter((row) => row.state === 'idle')
       .map(({ id, generation }) => [id, generation])

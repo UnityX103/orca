@@ -37,6 +37,7 @@ import { isWslTerminalSpawn } from '../../../pty/host-env/wsl-terminal-spawn'
 import { noteLocalWslTerminalSpawn } from './spawn-wsl-distro-notes'
 import { forwardLaunchEnvToWsl } from './terminal-project-env'
 import { spawnAdmittedStart } from './spawn-admitted-start'
+import { assertWorkspaceNotOfflineExternal } from '../../../workspaces/recycle/removable-pool-runtime-state'
 
 export async function executePtySpawn(
   ctx: PtySpawnOperationState,
@@ -118,6 +119,14 @@ export async function executePtySpawn(
         throw new LocalPtyProviderChangedError()
       }
       if (!facts.attachOnlyView && ctx.spawnOptions.attachOnly !== true) {
+        if (!args.connectionId) {
+          assertWorkspaceNotOfflineExternal({
+            repos: ctx.deps.store?.getRepos(),
+            worktreeId: args.worktreeId,
+            path: ctx.spawnOptions.cwd ?? args.cwd,
+            directory: ctx.deps.store?.getProfileStorageDirectory?.()
+          })
+        }
         assertNoMoveMetPtyStart(ctx.deps.store, args, ctx.startAdmission)
         ctx.validateCodexResumeDispatch?.()
       }

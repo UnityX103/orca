@@ -1,6 +1,7 @@
 import type { IpcHandleRegistrar } from '../../lazy-ipc-handle-group'
 import { prefetchWorktreeCreateBase } from '../../../workspaces/creation/worktree-create-base-prefetch'
 import { prepareWorktreeCreateForRepo } from '../../../workspaces/creation/preparation/worktree-create-preparation'
+import { hasDualTierRecycleConfig } from '../../../workspaces/creation/worktree-pool-placement'
 import { getWorktreeCreatePrefetchGitOptions } from '../../../workspaces/execution-host/project-runtime-git-options'
 import type { WorktreeIpcContext } from '../worktree-ipc-context'
 import { blockedWslDistroForPath } from '../../../wsl/filesystem/wsl-unc-access-gate'
@@ -29,8 +30,12 @@ export function registerWorktreePrefetchHandler(
           baseBranch: args.baseBranch,
           runtime: runtime.parts.workspaces.remoteFetches,
           gitOptions,
-          prepareCheckout: (base, beforeMaterialization) =>
-            prepareWorktreeCreateForRepo(store, repo, base, beforeMaterialization)
+          ...(hasDualTierRecycleConfig(repo)
+            ? {}
+            : {
+                prepareCheckout: (base, beforeMaterialization) =>
+                  prepareWorktreeCreateForRepo(store, repo, base, beforeMaterialization)
+              })
         })
       } catch {
         // Speculative failure is reported by the real create path when it retries this refresh.

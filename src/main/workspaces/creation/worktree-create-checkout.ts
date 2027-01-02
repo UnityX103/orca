@@ -50,6 +50,8 @@ export type LocalWorktreeCheckoutArgs = {
   gitOptions: LocalGitExecOptions
   onCheckoutProgress: WorktreeCheckoutProgressListener | undefined
   allowPreparedCheckout: boolean
+  disableCowTemplate?: boolean
+  lockReason?: string
   pathExists: (path: string) => Promise<boolean>
   /** Only assigned here: its reset --hard must wait until the caller's whole create settles. */
   rearm: PreparationRearmHolder
@@ -174,7 +176,9 @@ async function runWorktreeAdd(args: LocalWorktreeCheckoutArgs): Promise<AddWorkt
     ...(checkoutExistingBranch ? { checkoutExistingBranch } : {}),
     ...(branchIntent === 'open-existing-v2' && !checkoutExistingBranch
       ? { trackRemoteBranch: true }
-      : {})
+      : {}),
+    ...(args.disableCowTemplate ? { disableCowTemplate: true } : {}),
+    ...(args.lockReason ? { lockReason: args.lockReason } : {})
   }
   return sparse
     ? addSparseWorktree(
