@@ -193,7 +193,9 @@ export async function closeFinishedBotChatsOnStart(
       await yieldToEventLoop()
     }
     const chat = bot
-      ? closeableBotChat(runtime, host, bot, reader, sessionId, why, teammateTabs)
+      ? closeableBotChat(runtime, host, bot, reader, sessionId, why, teammateTabs, {
+          allowDedicatedTab: false
+        })
       : null
     if (
       bot

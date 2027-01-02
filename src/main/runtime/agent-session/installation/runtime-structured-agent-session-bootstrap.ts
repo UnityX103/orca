@@ -110,6 +110,8 @@ export type RuntimeStructuredAgentSessionHostBootstrapContext = {
   closeFinishedBotChatsOnStart?: () => void
   /** Piggybacked on the existing idle-sweep tick; runs at most once per day. */
   onIdleSweepTick?: (now: number) => Promise<void> | void
+  /** Fires when a structured session loses its last active subscriber. */
+  onSubscribersEmpty?: StructuredHostDeps['onSubscribersEmpty']
   /** Mail restored before chats could be resolved; run once per install. */
   redriveRestoredStructuredMail: () => void
 }
@@ -215,6 +217,7 @@ export async function ensureRuntimeStructuredAgentSessionHost(
       }),
       conversationNaming: nameChat,
       onSessionTabHidden: (sessionId) => context.onStructuredSessionTabHidden(sessionId),
+      ...(context.onSubscribersEmpty ? { onSubscribersEmpty: context.onSubscribersEmpty } : {}),
       queuedAgentMessageOwed: (sessionId, from) => context.structuredChatMailOwed(sessionId, from),
       assertNoTerminalWriter: (record) => context.assertStructuredChatAcquireAdmissible(record),
       attentionDelivery: createStructuredAttentionMobileDelivery({

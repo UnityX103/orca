@@ -121,14 +121,14 @@ export class StructuredAgentSessionClientDelivery {
           inLane
         ),
       readBackgroundTasks,
-      onJournalPublished: (sessionId, journal, activity = true) =>
-        this.publishJournal(sessionId, journal, activity),
+      onJournalPublished: (id, j, activity = true) => this.publishJournal(id, j, activity),
       onQueueWake: (id) => this.queue.onJournalActivity(id, false, true),
       readCurrentWork: (sessionId, journal) => this.currentWork(sessionId, journal),
       readWorkFrame: (sessionId, journal, rows) =>
         this.statusFeed.journalProjection.workFrame(sessionId, journal, rows),
       onPromptSuggestionInterest: (sessionId, wanted) =>
-        this.deps().adapter.promptSuggestionInterestChanged?.(sessionId, wanted)
+        this.deps().adapter.promptSuggestionInterestChanged?.(sessionId, wanted),
+      onSubscribersEmpty: (sessionId) => this.deps().onSubscribersEmpty?.(sessionId)
     })
   }
 

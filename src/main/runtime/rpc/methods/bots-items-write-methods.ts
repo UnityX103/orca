@@ -18,6 +18,10 @@ import { addItem } from './bots-items-add'
 import { admitBotItemFiles } from './bots-items-bot-files'
 import { BotItemError } from '../../../bots/bot-item-error'
 import { closeFinishedBotChat } from '../../../bots/bot-finished-chat-close'
+import {
+  maybeRenameDedicatedBotItemTab,
+  retargetLinkedAutomationsToItemTab
+} from '../../../bots/bot-item-tab'
 import { assertBotItemSetInput, assertBotItemVersion } from '../../../bots/bot-items-edits'
 import { assertBotItemAttach, assertBotItemOwnerWrite } from '../../../bots/bot-items-tables'
 import {
@@ -142,6 +146,9 @@ const SET = defineMethod({
       Object.entries(changes).filter(([, value]) => value !== undefined)
     )
     const outcome = await store.set(item.uid, defined, writer.actor)
+    if (!outcome.unchanged && title !== undefined && title !== item.title) {
+      await maybeRenameDedicatedBotItemTab(context.runtime, item, item.title, title)
+    }
     const result = await writeResult(context, outcome, writer)
     if (closing && !outcome.unchanged) {
       void closeFinishedBotChat(context.runtime, item.ownerBotId, item.chatId, 'task').catch(
@@ -275,6 +282,9 @@ const LINK = defineMethod({
       Date.now(),
       linkedAutomationFacts(context.runtime, links)
     )
+    if (!outcome.unchanged) {
+      await retargetLinkedAutomationsToItemTab(context.runtime, item, writer.actor.chatId, links)
+    }
     return writeResult(context, outcome, writer)
   }
 })

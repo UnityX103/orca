@@ -19,6 +19,8 @@ import type { BotItemLinkInput, BotItemWriteOutcome } from '../../../bots/bot-it
 import type { BotItemsRemote } from '../../../bots/bot-items-ops'
 import type { BotItemRecord } from '../../../bots/bot-items-schema'
 import { noteBotItemWrite } from '../../../bots/bot-item-chat-notes'
+import { dedicatedItemTabSessionForItem } from '../../../bots/bot-item-tab'
+import { botItemAskOf } from '../../../../shared/bots/bot-item-ask'
 import { notifyBotItemQuestion } from '../../../bots/bot-item-question-notice'
 import { runtimeBotOwnerNotice } from '../../../bots/bot-could-not-finish'
 import { sessionCallerOf } from '../../orchestration/addressing/orchestration-caller-identity'
@@ -94,6 +96,25 @@ export async function writeResult(
       outcome.eventId,
       item!.links
     )
+    // Mirror same-bot writes made from another chat (e.g. Home Chat) into the item's dedicated tab
+    // unless `sendBotItemMail` already posts an ask card there for this write.
+    const hasAsk = write.some(
+      (event) => event.kind === 'commented' && botItemAskOf(event.data) !== null
+    )
+    if (record.source.dedicatedTab && writer.actor.chatId !== record.chatId && !hasAsk) {
+      const dedicated = dedicatedItemTabSessionForItem(runtime, record, record.ownerBotId)
+      if (dedicated && dedicated.sessionId !== writer.sessionId) {
+        await noteBotItemWrite(
+          store,
+          dedicated.sessionId,
+          record,
+          outcome.eventId,
+          item!.links
+        ).catch((error: unknown) =>
+          console.warn('[bots] could not mirror item write into dedicated item tab', error)
+        )
+      }
+    }
     const owner = runtime.bots.list().find((bot) => bot.id === record.ownerBotId)
     notifyBotItemQuestion(
       runtimeBotOwnerNotice(runtime),

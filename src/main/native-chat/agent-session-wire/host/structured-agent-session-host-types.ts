@@ -22,10 +22,7 @@ import type { ProviderSwitchedHook } from '../operations/structured-agent-sessio
 import type { StructuredAgentSessionAcquireAborts } from '../startup/structured-agent-session-acquire-aborts'
 import type { StructuredAgentSessionDeliveryOrder } from '../delivery/structured-agent-session-delivery-order'
 import type { StructuredAgentSessionRanRecorder } from '../options/structured-agent-session-ran-options'
-import type {
-  StructuredAgentSessionAdmitHostInput,
-  StructuredAgentSessionContinueInput
-} from '../delivery/structured-agent-session-input-admission'
+import type * as InputAdmission from '../delivery/structured-agent-session-input-admission'
 import type { StructuredAgentSessionStatusObserverOptions } from '../observations/structured-agent-session-status-observation'
 import type { SubmissionRejectionFact } from '../../../../shared/agent-session/failures/agent-session-failure'
 import type { AgentSessionOwnerProbe as OwnerProbe } from '../../../../shared/agent-session/lifecycle/leases/agent-session-lease-adjudication'
@@ -277,6 +274,8 @@ export type StructuredAgentSessionHostDeps = {
   onMessageAdmitted?: (message: AdmittedMessage) => void
   /** Advisory tab-hidden notice; failures are logged. */
   onSessionTabHidden?: (sessionId: string, tabId?: string) => void
+  /** The session lost its last active subscriber. */
+  onSubscribersEmpty?: (sessionId: string) => void
   /** A permission pick committed, by `callerKey`; must not throw. */
   onPermissionPicked?: (sessionId: string, callerKey: string) => void
   /** Throws while a terminal may still write the record's head conversation; run before a spawn. */
@@ -380,8 +379,8 @@ export type StructuredAgentSessionConversationNaming = {
 }
 
 export type AgentSessionHandoverContext = StructuredAgentSessionCommandHandoverContext & {
-  admitFreshInput?: StructuredAgentSessionAdmitHostInput
-  continueInput?: StructuredAgentSessionContinueInput
+  admitFreshInput?: InputAdmission.StructuredAgentSessionAdmitHostInput
+  continueInput?: InputAdmission.StructuredAgentSessionContinueInput
   acquireAborts?: Pick<StructuredAgentSessionAcquireAborts, 'begin'>
   deliveryOrder?: StructuredAgentSessionDeliveryOrder
   workChanged?: () => void

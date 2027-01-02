@@ -301,10 +301,14 @@ export class AgentSessionSubscribers {
     const session = this.bySession.get(subscriber.sessionId)
     session?.delete(subscriber.id)
     liveText.noteLiveTextReadersChanged(session)
-    if (session?.size === 0) {
+    const emptied = session?.size === 0
+    if (emptied) {
       this.bySession.delete(subscriber.sessionId)
       this.forkMarkers.delete(subscriber)
     }
     this.promptSuggestions.reconcile(subscriber.sessionId)
+    if (emptied) {
+      this.hooks.onSubscribersEmpty?.(subscriber.sessionId)
+    }
   }
 }

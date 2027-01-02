@@ -25,7 +25,7 @@ import { assertWorkerStartTaskSpecWithinPromptBudget } from './start/admission/w
 import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-session/identity/orca-session-address-prefix'
 import { ORCHESTRATION_SESSION_CALLER_ERROR_CODES as SESSION_CODES } from '../../../../../../shared/orchestration/orchestration-session-caller-codes'
 import { resolveDispatchCreator } from '../runs/dispatch-creator'
-import { checkedWorkerOrigin, withCheckedWorkerOrigin } from '../../bots-items-worker-origin'
+import { checkedWorkerOrigin, routeWorkerStartToDedicatedTab } from '../../bots-items-worker-origin'
 import { decideStartMode, noteTerminalFallbackOnItem } from './start/worker-chat-lineage'
 import { withKeepOpenDefault } from './start/worker-keep-open-default'
 import { withRetryWorkerLaunchDefaults } from './start/worker-retry-launch-defaults'
@@ -84,11 +84,8 @@ export async function startWorker(
     startParams.origin !== undefined
       ? await checkedWorkerOrigin(startParams.origin, ctx, startFollowUp?.of)
       : undefined
-  const prepared = await prepareWorkerStart(
-    withCheckedWorkerOrigin(startParams, checked),
-    ctx,
-    startFollowUp
-  )
+  const routed = routeWorkerStartToDedicatedTab(ctx, checked, startFollowUp, startParams)
+  const prepared = await prepareWorkerStart(routed.params, routed.ctx, startFollowUp)
   const { params, followUp, coordinator, bindRun, helperCreator, taskDeps, existingTask, withRun } =
     prepared
   const db = runtime.getOrchestrationDb()
@@ -98,7 +95,8 @@ export async function startWorker(
     coordinator,
     followUp?.of
   )
-  const { mode, chatLineage } = decideStartMode(runtime, db, params, orchestrationCaller, followUp)
+  const caller = routed.ctx.orchestrationCaller
+  const { mode, chatLineage } = decideStartMode(runtime, db, params, caller, followUp)
   if (params.on) {
     // Remote workers are terminal-only; carry the mode receipt to explain structured-preference fallback.
     const receipt = await startFederatedWorker({
@@ -109,7 +107,7 @@ export async function startWorker(
       task: existingTask,
       taskDeps,
       orchestrationMutation,
-      callerSession: orchestrationCaller,
+      callerSession: caller,
       callerScope: ctx.callerScope
     })
     await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
@@ -126,7 +124,7 @@ export async function startWorker(
     bindRun: () => bindRun().run,
     taskDeps,
     coordinator,
-    callerSession: orchestrationCaller,
+    callerSession: caller,
     callerScope: ctx.callerScope,
     existingTask,
     orchestrationMutation,

@@ -12,6 +12,7 @@ import type { AgentPickerDraft } from '../../../../../shared/agent-launch/picker
 import { sameNativeChatComposerDraftDocument } from './native-chat-composer-draft-comparison'
 import type { NativeChatComposerDraftAddition } from './native-chat-composer-draft-addition'
 import { reconcileNativeChatStagedDraft } from './native-chat-draft-attachment-staging'
+import * as draftPresence from './native-chat-draft-presence'
 // Memory owns drafts; storage keeps a copy shared by the API and persistence modules.
 
 import type {
@@ -76,6 +77,7 @@ export function installNativeChatDraftRecord(
     records.delete(scope)
   }
   reconcileNativeChatStagedDraft(scope, draft)
+  draftPresence.syncStructuredDraftPresence(scope, draft)
 }
 
 // Changed in memory with no write issued yet; a refused write comes back here for the next flush.
@@ -188,6 +190,7 @@ export function clearDraftMemoryForTests(): void {
     retireNativeChatDraftPosition(draft)
   }
   records.clear()
+  draftPresence.clearReportedStructuredDraftPresenceForTests()
   dirtyScopes.clear()
   unconfirmed.clear()
   deferredRemovals.clear()
@@ -258,13 +261,11 @@ export function isNativeChatEditDraft(scopeKey: string): boolean {
 }
 
 /** Setup survives view close; only queued edits require an open editor lease. */
-export function isNativeChatSetupDraft(scopeKey: string): boolean {
-  return scopeKey.startsWith('agent-setup:')
-}
+export const isNativeChatSetupDraft = (scopeKey: string): boolean =>
+  scopeKey.startsWith('agent-setup:')
 
-export function isNativeChatMemoryOnlyDraft(scopeKey: string): boolean {
-  return isNativeChatEditDraft(scopeKey) || isNativeChatSetupDraft(scopeKey)
-}
+export const isNativeChatMemoryOnlyDraft = (scopeKey: string): boolean =>
+  isNativeChatEditDraft(scopeKey) || isNativeChatSetupDraft(scopeKey)
 
 export function closeNativeChatEditDraft(scopeKey: string): void {
   const target = ephemeralDrafts.get(scopeKey)
