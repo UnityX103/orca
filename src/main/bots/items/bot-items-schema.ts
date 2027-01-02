@@ -274,7 +274,7 @@ export function migrateBotItems(db: SyncDatabase): SqliteSchemaAccess {
   return access
 }
 
-export type BotItemSource = { kind: BotItemChatKind; title: string | null }
+export type BotItemSource = { kind: BotItemChatKind; title: string | null; dedicatedTab?: true }
 
 export type BotItemMadeBy = { botId: string; chatId: string }
 

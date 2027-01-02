@@ -32,7 +32,8 @@ import {
   declareRelayedPhoneCapabilities,
   rewriteRelayedPhoneRequest,
   withRelayedDesktopDefaults,
-  type RelayedDesktopDefaults
+  type RelayedDesktopDefaults,
+  type RelayedPhoneResultRewriter
 } from './relayed-phone-frames'
 import { relayRefusalCode } from './relayed-access-refusal'
 
@@ -89,7 +90,8 @@ export class MobileDesktopRelay {
     phone: RelayedPhone,
     environmentId: string,
     request: { id: string; method: string; binaryChannel?: unknown } & RelayedRequestTags,
-    frame: string
+    frame: string,
+    options?: { rewriteResult?: RelayedPhoneResultRewriter }
   ): Promise<void> {
     const refusal = this.binaryLanes.refusal(phone, request)
     if (refusal) {
@@ -118,7 +120,8 @@ export class MobileDesktopRelay {
         request.method === 'status.get'
           ? () => Boolean(this.options.hosts.browserHostClientId?.(environmentId))
           : undefined,
-      rewriteStatusResult: relayedStatusRewriter(this.options.hosts, request.method)
+      rewriteStatusResult: relayedStatusRewriter(this.options.hosts, request.method),
+      rewriteResult: options?.rewriteResult
     })
     const pendingGeneration = applyRelayedGenerationCancellation({
       registry: link.pendingGenerations,

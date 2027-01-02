@@ -81,6 +81,10 @@ public class OrcaMobileWebShellModule: Module {
       saveImageToPhotoLibrary(url: url, promise: promise)
     }
 
+    AsyncFunction("saveVideoToPhotos") { (url: URL, _: String, _: String?, promise: Promise) in
+      saveVideoToPhotoLibrary(url: url, promise: promise)
+    }
+
     View(OrcaMobileWebShellView.self) {
       Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onBackEdgeSwipe", "onInteractiveKeyboardDragChange")
 

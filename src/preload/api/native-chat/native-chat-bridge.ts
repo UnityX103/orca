@@ -83,5 +83,8 @@ export const nativeChatApi = {
   }): Promise<{ png: Uint8Array; width: number; height: number }> =>
     ipcRenderer.invoke('nativeChat:captureFrame', rect),
   getConversationNameFailureOutput: (sessionId: string): Promise<string | null> =>
-    ipcRenderer.invoke('nativeChat:conversationNameFailureOutput', sessionId)
+    ipcRenderer.invoke('nativeChat:conversationNameFailureOutput', sessionId),
+  setDraftPresence: (args: { sessionId: string; hasDraft: boolean }): void => {
+    ipcRenderer.send('nativeChat:setDraftPresence', args)
+  }
 } satisfies PreloadApi['nativeChat']

@@ -3030,6 +3030,8 @@
       "shareFailed": "無法分享 {{name}}",
       "shareTooLarge": "大於 256 MB 的檔案無法從手機分享",
       "shareHostOutdated": "請更新執行此工作區的 Orca 以分享檔案",
+      "saveTooLarge": "大於 256 MB 的檔案無法從手機儲存",
+      "saveHostOutdated": "請更新執行此工作區的 Orca 以儲存檔案",
       "uploadHere": "上傳到這裡",
       "uploadFiles": "上傳檔案",
       "noFreeCopyName": "沒有可用於 {{name}} 副本的名稱"
@@ -3092,6 +3094,15 @@
       "saveVideoFailed": "無法儲存影片",
       "videoTooLarge": "大於 256 MB 的影片無法儲存到手機",
       "videoHostOutdated": "請更新執行此工作區的 Orca 以儲存影片"
+    },
+    "filePreviewSave": {
+      "saveToDevice": "儲存到本機",
+      "savingShort": "儲存中…",
+      "preparing": "正在儲存到本機…",
+      "retry": "重試儲存",
+      "savedToPhotos": "已儲存到相簿",
+      "savedToDownloads": "已儲存到下載",
+      "failed": "無法儲存 {{name}}"
     },
     "filePreviewEditableSource": {
       "editorLabel": "{{title}} 編輯器"

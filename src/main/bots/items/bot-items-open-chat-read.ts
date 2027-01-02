@@ -79,16 +79,20 @@ export function readOpenChatBotItems(
   return { items: db.prepare(pageSql).all(botId, cj, limit).map(itemRecordOf), total }
 }
 
-/** Which of `chatIds` hold an open item of `botId`'s (by `idx_items_owner_chat`), and when each
- *  one's newest closed item closed. */
+/** Which of `chatIds` hold an open item of `botId`'s (by `idx_items_owner_chat`), when each one's
+ *  newest closed item closed, and which of `chatIds` are dedicated auto-created item tabs. */
 export function readChatsHoldingItems(
   db: SyncDatabase,
   canMutate: boolean,
   botId: string,
   chatIds: readonly string[]
-): { withOpenItems: string[]; lastClosedAt: Record<string, number> } {
+): {
+  withOpenItems: string[]
+  lastClosedAt: Record<string, number>
+  dedicatedTabChats: string[]
+} {
   if (chatIds.length === 0) {
-    return { withOpenItems: [], lastClosedAt: {} }
+    return { withOpenItems: [], lastClosedAt: {}, dedicatedTabChats: [] }
   }
   const cj = JSON.stringify(chatIds)
   const openSql = ensureOpenChatItems(db, canMutate)
@@ -96,14 +100,23 @@ export function readChatsHoldingItems(
     : `SELECT DISTINCT chat_id FROM items WHERE owner_bot_id = ? AND chat_id IN (SELECT value FROM json_each(?)) AND status NOT IN ('done', 'canceled')`
   const closed = db
     .prepare(
-      `SELECT chat_id, MAX(closed_at) AS closed_at FROM items WHERE owner_bot_id = ? AND chat_id IN (SELECT value FROM json_each(?)) GROUP BY chat_id`
+      `SELECT chat_id, MAX(closed_at) AS closed_at,
+              MAX(CASE WHEN json_extract(source, '$.dedicatedTab') = 1 THEN 1 ELSE 0 END) AS dedicated_tab
+         FROM items
+        WHERE owner_bot_id = ? AND chat_id IN (SELECT value FROM json_each(?))
+        GROUP BY chat_id`
     )
     .all(botId, cj)
   const lastClosedAt: Record<string, number> = {}
+  const dedicatedTabChats: string[] = []
   for (const row of closed) {
+    const chatId = text(row, 'chat_id')
     const at = optionalInteger(row, 'closed_at')
     if (at !== null) {
-      lastClosedAt[text(row, 'chat_id')] = at
+      lastClosedAt[chatId] = at
+    }
+    if (Number(row.dedicated_tab ?? 0) === 1) {
+      dedicatedTabChats.push(chatId)
     }
   }
   return {
@@ -111,6 +124,7 @@ export function readChatsHoldingItems(
       .prepare(openSql)
       .all(botId, cj)
       .map((row) => text(row, 'chat_id')),
-    lastClosedAt
+    lastClosedAt,
+    dedicatedTabChats
   }
 }

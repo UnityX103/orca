@@ -8,7 +8,8 @@ export const BACKEND_NATIVE_CHAT_IPC_INVOKE_CHANNELS = [
 
 export const BACKEND_NATIVE_CHAT_IPC_NOTIFY_CHANNELS = [
   'nativeChat:subscribe',
-  'nativeChat:unsubscribe'
+  'nativeChat:unsubscribe',
+  'nativeChat:setDraftPresence'
 ] as const
 
 /** Sender-targeted transcript push channels emitted by backend-owned watchers. */

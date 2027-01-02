@@ -1,5 +1,19 @@
 import * as z from 'zod'
-import { isChatAttachmentStorePath } from '../../../../../src/shared/native-chat/attachments/native-chat-text-attachment-references'
+import {
+  documentViewParamsSchema,
+  documentViewResultSchema,
+  fileSaveParamsSchema,
+  fileSaveResultSchema,
+  fileShareParamsSchema,
+  fileShareResultSchema,
+  pdfViewParamsSchema,
+  pdfViewResultSchema,
+  type BridgeDocumentOpenParams,
+  type BridgeFileSaveDestination,
+  type BridgeFileSaveParams,
+  type BridgeFileShareParams,
+  type BridgePdfOpenParams
+} from './bridge-host-file-verbs'
 import {
   audioReadParamsSchema,
   audioReadResultSchema,
@@ -21,11 +35,7 @@ import {
   mediaSkippedResultSchema
 } from './bridge-media-verbs'
 import { imageParamsSchema, imageResultSchema } from './bridge-image-verbs'
-import {
-  isSafeBridgeRelativePath,
-  videoSaveParamsSchema,
-  videoSaveResultSchema
-} from './bridge-video-save-verb'
+import { videoSaveParamsSchema, videoSaveResultSchema } from './bridge-video-save-verb'
 import { BRIDGE_SPEECH_VERB, speechParamsSchema, speechResultSchema } from './bridge-speech-verbs'
 import { BRIDGE_STORE_VERB, storeParamsSchema, storeResultSchema } from './bridge-store-verb'
 import {
@@ -39,12 +49,23 @@ import {
   directPairingsResultSchema
 } from './bridge-direct-pairings-verb'
 import { PAGE_STORAGE_MAX_KEY_CHARS } from '../../page-storage/page-storage-keys'
-import {
-  isOfficeDocumentMime,
-  mobileFileMediaMime,
-  PDF_MIME_TYPE
-} from '../../../files/media/mobile-file-media'
 import { BRIDGE_MAX_EXTERNAL_LINK_CHARS } from '../protocol/bridge-caps'
+
+export {
+  documentViewParamsSchema,
+  documentViewResultSchema,
+  fileSaveParamsSchema,
+  fileSaveResultSchema,
+  fileShareParamsSchema,
+  fileShareResultSchema,
+  pdfViewParamsSchema,
+  pdfViewResultSchema,
+  type BridgeDocumentOpenParams,
+  type BridgeFileSaveDestination,
+  type BridgeFileSaveParams,
+  type BridgeFileShareParams,
+  type BridgePdfOpenParams
+}
 
 // Fence native-prefixed requests on-device; desktop allowlist refusal alone would hide leaked forwarding and depend on desktop version.
 // Native replies use existing frames/in-flight caps without runtime _meta; adding a verb needs a table row and handler, never a new frame kind.
@@ -66,6 +87,7 @@ export const BRIDGE_NATIVE_VERB_NAMES = [
   'native.document.view',
   'native.file.share',
   'native.video.save',
+  'native.file.save',
   'native.image.act',
   BRIDGE_SPEECH_VERB,
   BRIDGE_STORE_VERB,
@@ -80,7 +102,11 @@ export type BridgeNativeVerb = (typeof BRIDGE_NATIVE_VERB_NAMES)[number]
 // Served by downloading a workspace file for a system viewer, sheet or the gallery.
 export type BridgeHostFileVerb = Extract<
   BridgeNativeVerb,
-  'native.pdf.view' | 'native.document.view' | 'native.file.share' | 'native.video.save'
+  | 'native.pdf.view'
+  | 'native.document.view'
+  | 'native.file.share'
+  | 'native.video.save'
+  | 'native.file.save'
 >
 
 export function isBridgeHostFileVerb(verb: BridgeNativeVerb): verb is BridgeHostFileVerb {
@@ -88,7 +114,8 @@ export function isBridgeHostFileVerb(verb: BridgeNativeVerb): verb is BridgeHost
     verb === 'native.pdf.view' ||
     verb === 'native.document.view' ||
     verb === 'native.file.share' ||
-    verb === 'native.video.save'
+    verb === 'native.video.save' ||
+    verb === 'native.file.save'
   )
 }
 
@@ -120,71 +147,6 @@ export const storageReadParamsSchema = z.strictObject({
   key: z.string().min(1).max(PAGE_STORAGE_MAX_KEY_CHARS)
 })
 export const storageReadResultSchema = z.strictObject({ value: z.string().nullable() })
-
-// The shell downloads the file itself; page bytes would need staging verbs and exceed the frame cap.
-// Bridge requests cannot be cancelled, so a preview the user left sends cancel; one verb keeps routes within the grant ceiling.
-// A chat attachment names its file in the host's attachment store instead of a workspace.
-function chatAttachmentOpenSchema(isType: (path: string) => boolean) {
-  return z.strictObject({
-    action: z.literal('open'),
-    attachmentPath: z.string().refine((path) => isChatAttachmentStorePath(path) && isType(path)),
-    executionHost: z.templateLiteral(['runtime:', z.string().min(1)]).optional()
-  })
-}
-
-export const pdfViewParamsSchema = z.union([
-  z.strictObject({
-    action: z.literal('open'),
-    worktreeId: z.string().min(1),
-    relativePath: z.string().refine((path) => mobileFileMediaMime(path) === PDF_MIME_TYPE),
-    executionHost: z.templateLiteral(['runtime:', z.string().min(1)]).optional()
-  }),
-  chatAttachmentOpenSchema((path) => mobileFileMediaMime(path) === PDF_MIME_TYPE),
-  z.strictObject({ action: z.literal('cancel') })
-])
-export const pdfViewResultSchema = z.strictObject({})
-
-// Distributes over the workspace and chat-attachment forms of an open.
-type OpenParams<T> = T extends { action: 'open' } ? Omit<T, 'action'> : never
-
-export type BridgePdfOpenParams = OpenParams<z.infer<typeof pdfViewParamsSchema>>
-
-// As native.pdf.view, for Office files. A separate verb, so a shell that only opens PDFs never advertises it and the page asks for an update.
-export const documentViewParamsSchema = z.union([
-  z.strictObject({
-    action: z.literal('open'),
-    worktreeId: z.string().min(1),
-    relativePath: z
-      .string()
-      .refine(
-        (path) =>
-          isSafeBridgeRelativePath(path) && isOfficeDocumentMime(mobileFileMediaMime(path) ?? '')
-      ),
-    executionHost: z.templateLiteral(['runtime:', z.string().min(1)]).optional()
-  }),
-  chatAttachmentOpenSchema((path) => isOfficeDocumentMime(mobileFileMediaMime(path) ?? '')),
-  z.strictObject({ action: z.literal('cancel') })
-])
-export const documentViewResultSchema = z.strictObject({})
-
-export type BridgeDocumentOpenParams = OpenParams<z.infer<typeof documentViewParamsSchema>>
-
-// As native.pdf.view, for any file: the shell downloads it and opens the system share sheet. Cancel abandons a download the user walked away from.
-export const fileShareParamsSchema = z.discriminatedUnion('action', [
-  z.strictObject({
-    action: z.literal('open'),
-    worktreeId: z.string().min(1),
-    relativePath: z.string().min(1),
-    executionHost: z.templateLiteral(['runtime:', z.string().min(1)]).optional()
-  }),
-  z.strictObject({ action: z.literal('cancel') })
-])
-export const fileShareResultSchema = z.strictObject({})
-
-export type BridgeFileShareParams = Omit<
-  Extract<z.infer<typeof fileShareParamsSchema>, { action: 'open' }>,
-  'action'
->
 
 // The page has no announce call of its own (RNW's is a no-op); the shell speaks for it. Long text is a page bug, so it is refused.
 export const a11yAnnounceParamsSchema = z.strictObject({ message: z.string().min(1).max(500) })
@@ -260,6 +222,11 @@ export const BRIDGE_NATIVE_VERBS: Readonly<Record<BridgeNativeVerb, BridgeNative
   'native.video.save': {
     params: videoSaveParamsSchema,
     result: videoSaveResultSchema,
+    desktop: true
+  },
+  'native.file.save': {
+    params: fileSaveParamsSchema,
+    result: fileSaveResultSchema,
     desktop: true
   },
   'native.image.act': {

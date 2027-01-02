@@ -36,10 +36,20 @@ import {
 export type HostFileRequest =
   | { worktreeId: string; relativePath: string; executionHost?: `runtime:${string}` }
   | { attachmentPath: string; executionHost?: `runtime:${string}` }
+  | {
+      worktreeId: string
+      absolutePath: string
+      grantId: string
+      executionHost?: `runtime:${string}`
+    }
 
-/** The host-side name of the requested file: its workspace path or its attachment store path. */
+/** The host-side name of the requested file: its workspace path, terminal artifact, or attachment path. */
 export function hostFileRequestPath(request: HostFileRequest): string {
-  return 'attachmentPath' in request ? request.attachmentPath : request.relativePath
+  return 'attachmentPath' in request
+    ? request.attachmentPath
+    : 'absolutePath' in request
+      ? request.absolutePath
+      : request.relativePath
 }
 
 // A chat attachment lives in the host's attachment store, read by range like the page's preview.
@@ -111,7 +121,7 @@ function cacheFileSink(file: FsFile): MobileMediaSink {
  * viewer or sheet. One at a time: a newer open or a cancel abandons the older download. Reopening or
  * sharing an unchanged file reuses the verified cached copy after confirming stat on the host.
  */
-export function createNativeHostFileHandoff(options: {
+export function createNativeHostFileHandoff<Result = void>(options: {
   /** The cache folder, cleared on each download miss. */
   folder: string
   /** Names what failed in errors the shell logs; the page shows its own copy per code. */
@@ -121,11 +131,11 @@ export function createNativeHostFileHandoff(options: {
   readClient: () => RpcClient | null
   isFocused: () => boolean
   beforeDownload?: (request: HostFileRequest) => Promise<void>
-  present: (uri: string, file: FsFile) => Promise<void>
+  present: (uri: string, file: FsFile, request: HostFileRequest) => Promise<Result>
 }) {
   let current: AbortController | null = null
   return {
-    open: async (request: HostFileRequest): Promise<void> => {
+    open: async (request: HostFileRequest): Promise<Result> => {
       const { executionHost } = request
       if (!options.isFocused()) {
         throw new Error(`the ${options.noun} page is not focused`)
@@ -166,16 +176,35 @@ export function createNativeHostFileHandoff(options: {
           discardUnreturnedMediaFile(file)
           throw new Error(`the ${options.noun} open was cancelled`)
         }
-        await options.present(uri, file)
-        return
+        return options.present(uri, file, request)
       }
-      const { worktreeId, relativePath } = request
-      const key = JSON.stringify([worktreeId, relativePath, executionHost ?? ''])
+      const key =
+        'absolutePath' in request
+          ? JSON.stringify([
+              'artifact',
+              request.worktreeId,
+              request.grantId,
+              request.absolutePath,
+              executionHost ?? ''
+            ])
+          : JSON.stringify([request.worktreeId, request.relativePath, executionHost ?? ''])
+      const target =
+        'absolutePath' in request
+          ? {
+              source: 'terminalArtifact' as const,
+              artifact: {
+                source: 'terminalArtifact' as const,
+                worktreeId: request.worktreeId,
+                absolutePath: request.absolutePath,
+                grantId: request.grantId
+              }
+            }
+          : { worktreeId: request.worktreeId, relativePath: request.relativePath }
       let stagedFile: FsFile | null = null
       let newlyStagedStat: MobileMediaStat | null = null
       const uri = await downloadMobileFileMedia(
         scoped,
-        { worktreeId, relativePath },
+        target,
         () => {
           clearCachedHandoff(options.folder)
           stagedFile = new FsFile(freshCacheFolder(options.folder), basename)
@@ -248,7 +277,7 @@ export function createNativeHostFileHandoff(options: {
           file: stagedFile
         })
       }
-      await options.present(uri, stagedFile)
+      return options.present(uri, stagedFile, request)
     },
     cancel: () => current?.abort()
   }

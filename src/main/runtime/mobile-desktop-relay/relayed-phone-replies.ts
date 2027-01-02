@@ -13,6 +13,10 @@ export const RELAY_MAX_SWALLOW_TOMBSTONES = 256
 
 type RelayRedemption = { forwarded: boolean }
 
+export type RelayedPhoneResultRewriter = (
+  result: Record<string, unknown>
+) => Record<string, unknown> | null
+
 export type RelayedPhoneTextReply = {
   frame: string
   method?: string
@@ -31,6 +35,7 @@ export class RelayedPhoneReplies {
       onBinaryChannel?: boolean
       browserScreencast?: () => boolean
       rewriteStatusResult?: (result: Record<string, unknown>) => boolean
+      rewriteResult?: RelayedPhoneResultRewriter
       settle?: (reply: unknown) => void
       cancel?: () => void
     }
@@ -51,6 +56,7 @@ export class RelayedPhoneReplies {
       swallowReplies?: boolean
       browserScreencast?: () => boolean
       rewriteStatusResult?: (result: Record<string, unknown>) => boolean
+      rewriteResult?: RelayedPhoneResultRewriter
     } = {}
   ): RelayRedemption | undefined {
     if (options.swallowReplies === true) {
@@ -72,7 +78,8 @@ export class RelayedPhoneReplies {
       method: options.method,
       onBinaryChannel: options.onBinaryChannel,
       browserScreencast: options.browserScreencast,
-      rewriteStatusResult: options.rewriteStatusResult
+      rewriteStatusResult: options.rewriteStatusResult,
+      rewriteResult: options.rewriteResult
     })
     return redemption
   }
@@ -218,6 +225,13 @@ export class RelayedPhoneReplies {
     }
     if (parsed.ok === true && isPlainRecord(result) && open.rewriteStatusResult?.(result)) {
       rewritten = true
+    }
+    if (parsed.ok === true && isPlainRecord(result) && open.rewriteResult) {
+      const replaced = open.rewriteResult(result)
+      if (replaced !== null) {
+        parsed.result = replaced
+        rewritten = true
+      }
     }
     if (!open.onBinaryChannel && isPlainRecord(result) && typeof result.streamId === 'number') {
       result.streamId = this.desktopStreamId(result.streamId, open.hostStreamIds)

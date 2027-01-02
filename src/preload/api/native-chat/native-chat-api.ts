@@ -97,4 +97,6 @@ export type NativeChatApi = {
   resolveGrokTranscriptPath?: (lookup: GrokTranscriptLookup) => Promise<string | null>
   /** A local structured chat's last failed naming output; null when none or not local. */
   getConversationNameFailureOutput: (sessionId: string) => Promise<string | null>
+  /** Desktop only: reports whether a structured chat has an unsent composer draft in this window. */
+  setDraftPresence?: (args: { sessionId: string; hasDraft: boolean }) => void
 }

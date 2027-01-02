@@ -26,6 +26,7 @@ type Props = {
   /** What Copy path copies: the workspace-relative path, or an artifact's absolute one. */
   path: string
   share: Pick<MobileFilePreviewShare, 'busy' | 'onPress' | 'saveVideo'> | null
+  saveToDevice?: { busy: boolean; onPress: () => void } | null
   preview: MobileFilePreviewResult
   /** While editing, Copy takes the draft. */
   draft: string | null
@@ -79,7 +80,7 @@ function useMobileFilePreviewActions(options: Options): ActionSheetAction[] {
   const router = useWorkspaceRouteHandoff()
   const clipboard = useClipboardWriter()
   const onPairedHost = useWorkspaceOnPairedHost()
-  const { worktreeId, path, share, text, truncated, showToast, client } = options
+  const { worktreeId, path, share, saveToDevice, text, truncated, showToast, client } = options
   const saveVideo = share?.saveVideo
   // The open in flight. Leaving or covering the preview (the stack keeps it mounted under a pushed
   // file) drops it, so a late reply neither switches the session's tab nor navigates.
@@ -164,19 +165,30 @@ function useMobileFilePreviewActions(options: Options): ActionSheetAction[] {
       disabled: path.length === 0,
       onPress: () => copy(path, t('session.useMarkdownActions.pathCopied', 'Path copied'))
     },
-    ...(share && saveVideo
+    ...(saveToDevice
       ? [
           {
-            id: 'saveVideo',
-            label: t('files.filePreviewActions.saveVideo', 'Save video'),
+            id: 'saveToDevice',
+            label: t('files.filePreviewSave.saveToDevice', 'Save to device'),
             icon: Download,
-            disabled: share.busy,
+            loading: saveToDevice.busy,
             closeBeforePress: true,
-            onPress: () =>
-              saveVideo(() => showToast(t('files.filePreviewActions.videoSaved', 'Video saved')))
+            onPress: saveToDevice.onPress
           }
         ]
-      : []),
+      : share && saveVideo
+        ? [
+            {
+              id: 'saveVideo',
+              label: t('files.filePreviewActions.saveVideo', 'Save video'),
+              icon: Download,
+              disabled: share.busy,
+              closeBeforePress: true,
+              onPress: () =>
+                saveVideo(() => showToast(t('files.filePreviewActions.videoSaved', 'Video saved')))
+            }
+          ]
+        : []),
     ...(share
       ? [
           {

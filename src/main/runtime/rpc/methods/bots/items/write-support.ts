@@ -13,6 +13,7 @@ import {
   terminalWorkerTargetOfRef
 } from '../../../../../../shared/bots/items/bot-item-terminal-ref'
 import type { BotItemAskAdvice } from '../../../../../../shared/bots/items/bot-item-ask-advice'
+import { botItemAskOf } from '../../../../../../shared/bots/items/bot-item-ask'
 import { botNotFound } from '../../../../../bots/requests/bot-request-policy'
 import { BotItemError } from '../../../../../bots/items/bot-item-error'
 import type {
@@ -22,6 +23,7 @@ import type {
 import type { BotItemsRemote } from '../../../../../bots/items/bot-items-ops'
 import type { BotItemRecord } from '../../../../../bots/items/bot-items-schema'
 import { noteBotItemWrite } from '../../../../../bots/items/bot-item-chat-notes'
+import { dedicatedItemTabSessionForItem } from '../../../../../bots/bot-item-tab'
 import {
   askingMove,
   notifyBotItemQuestion
@@ -103,6 +105,25 @@ export async function writeResult(
       outcome.eventId,
       item!.links
     )
+    // Mirror same-bot writes made from another chat (e.g. Home Chat) into the item's dedicated tab
+    // unless `sendBotItemMail` already posts an ask card there for this write.
+    const hasAsk = write.some(
+      (event) => event.kind === 'commented' && botItemAskOf(event.data) !== null
+    )
+    if (record.source.dedicatedTab && writer.actor.chatId !== record.chatId && !hasAsk) {
+      const dedicated = dedicatedItemTabSessionForItem(runtime, record, record.ownerBotId)
+      if (dedicated && dedicated.sessionId !== writer.sessionId) {
+        await noteBotItemWrite(
+          store,
+          dedicated.sessionId,
+          record,
+          outcome.eventId,
+          item!.links
+        ).catch((error: unknown) =>
+          console.warn('[bots] could not mirror item write into dedicated item tab', error)
+        )
+      }
+    }
     // An answer or a newer ask can land before the notice goes out, and nothing would withdraw it then.
     const later = askingMove(write) ? await store.events(record.uid, outcome.eventId, 16) : []
     if (!later.some((event) => event.kind === 'status')) {

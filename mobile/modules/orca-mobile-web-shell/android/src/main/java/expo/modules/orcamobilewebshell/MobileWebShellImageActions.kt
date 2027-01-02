@@ -25,34 +25,78 @@ internal fun presentImageShareSheet(activity: Activity, uri: Uri, mime: String) 
 
 /** Copies the image into Pictures/Orca, or a video into Movies/Orca. MediaStore needs no permission for this from Android 10; older versions would need storage access Orca does not ask for. */
 internal fun saveImageToGallery(context: Context, uri: Uri, mime: String) {
-  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-    throw CodedException("native_verb_failed", "Saving to the gallery needs Android 10 or later", null)
+  if (mime.startsWith("video/")) {
+    saveVideoToGallery(context, uri, mime, null)
+    return
   }
-  val isVideo = mime.startsWith("video/")
+  saveToMediaStore(
+    context = context,
+    uri = uri,
+    mime = mime,
+    displayName = null,
+    collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+    relativePath = "${Environment.DIRECTORY_PICTURES}/Orca",
+    noun = "image"
+  )
+}
+
+/** Copies the video into Movies/Orca via MediaStore (no runtime storage permission on Android 10+). */
+internal fun saveVideoToGallery(context: Context, uri: Uri, mime: String, fileName: String?) {
+  saveToMediaStore(
+    context = context,
+    uri = uri,
+    mime = mime,
+    displayName = fileName,
+    collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+    relativePath = "${Environment.DIRECTORY_MOVIES}/Orca",
+    noun = "video"
+  )
+}
+
+/** Copies any attachment into Download/Orca via MediaStore (no runtime storage permission on Android 10+). */
+internal fun saveFileToDownloads(context: Context, uri: Uri, mime: String, fileName: String) {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+    throw CodedException("native_verb_failed", "Saving files needs Android 10 or later", null)
+  }
+  saveToMediaStore(
+    context = context,
+    uri = uri,
+    mime = mime,
+    displayName = fileName,
+    collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+    relativePath = "${Environment.DIRECTORY_DOWNLOADS}/Orca",
+    noun = "file"
+  )
+}
+
+private fun saveToMediaStore(
+  context: Context,
+  uri: Uri,
+  mime: String,
+  displayName: String?,
+  collection: Uri,
+  relativePath: String,
+  noun: String
+) {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+    throw CodedException("native_verb_failed", "Saving ${noun}s needs Android 10 or later", null)
+  }
   val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
-  val name = "Orca ${System.currentTimeMillis()}" + (extension?.let { ".$it" } ?: "")
+  val sanitized = displayName?.trim()?.takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains('\\') }
+  val name = sanitized ?: ("Orca ${System.currentTimeMillis()}" + (extension?.let { ".$it" } ?: ""))
   val resolver = context.contentResolver
   val pending = ContentValues().apply {
     put(MediaStore.MediaColumns.DISPLAY_NAME, name)
     put(MediaStore.MediaColumns.MIME_TYPE, mime)
-    put(
-      MediaStore.MediaColumns.RELATIVE_PATH,
-      "${if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES}/Orca"
-    )
+    put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
     put(MediaStore.MediaColumns.IS_PENDING, 1)
   }
-  val target = resolver.insert(
-    if (isVideo) {
-      MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-    } else {
-      MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-    },
-    pending
-  ) ?: throw CodedException("native_verb_failed", "The gallery refused the file", null)
+  val target = resolver.insert(collection, pending)
+    ?: throw CodedException("native_verb_failed", "Storage refused the $noun", null)
   try {
-    val input = resolver.openInputStream(uri) ?: throw IllegalStateException("the staged file is gone")
+    val input = resolver.openInputStream(uri) ?: throw IllegalStateException("the $noun file is gone")
     input.use { source ->
-      val output = resolver.openOutputStream(target) ?: throw IllegalStateException("the gallery entry is not writable")
+      val output = resolver.openOutputStream(target) ?: throw IllegalStateException("the storage entry is not writable")
       output.use { source.copyTo(it) }
     }
     val published = resolver.update(
@@ -64,6 +108,6 @@ internal fun saveImageToGallery(context: Context, uri: Uri, mime: String) {
     check(published == 1) { "the gallery entry was not published" }
   } catch (error: Exception) {
     resolver.delete(target, null, null)
-    throw CodedException("native_verb_failed", "Could not save to the gallery", error)
+    throw CodedException("native_verb_failed", "Could not save the $noun", error)
   }
 }

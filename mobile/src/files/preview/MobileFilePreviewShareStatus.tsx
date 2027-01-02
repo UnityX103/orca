@@ -10,15 +10,17 @@ export function MobileFilePreviewShareStatus({
   failure,
   cancel,
   onPress,
-  savingVideo,
-  retrySaveVideo
+  savingVideo = false,
+  retrySaveVideo = null,
+  mode = 'share'
 }: {
   busy: boolean
   failure: { message: string; retryable: boolean } | null
   cancel: () => void
   onPress: () => void
-  savingVideo: boolean
-  retrySaveVideo: (() => void) | null
+  savingVideo?: boolean
+  retrySaveVideo?: (() => void) | null
+  mode?: 'share' | 'save'
 }) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
@@ -26,7 +28,9 @@ export function MobileFilePreviewShareStatus({
   const message = busy
     ? savingVideo
       ? t('files.filePreviewShare.savingVideo', 'Saving video…')
-      : t('files.filePreviewShare.preparing', 'Preparing file to share…')
+      : mode === 'save'
+        ? t('files.filePreviewSave.preparing', 'Saving to device…')
+        : t('files.filePreviewShare.preparing', 'Preparing file to share…')
     : failure?.message
   const showFailure = !busy && failure !== null
   const action = busy
@@ -35,7 +39,9 @@ export function MobileFilePreviewShareStatus({
       ? {
           label: retrySaveVideo
             ? t('common.retry', 'Retry')
-            : t('files.filePreviewShare.retry', 'Retry share'),
+            : mode === 'save'
+              ? t('files.filePreviewSave.retry', 'Retry save')
+              : t('files.filePreviewShare.retry', 'Retry share'),
           onPress: retrySaveVideo ?? onPress
         }
       : null

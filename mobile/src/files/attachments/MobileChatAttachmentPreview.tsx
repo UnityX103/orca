@@ -6,13 +6,17 @@ import {
   useMobileChatAttachmentReader,
   useStableMobileChatAttachmentReader
 } from './mobile-chat-attachment-read'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { ChevronLeft } from 'lucide-react-native'
+import { ChevronLeft, Download } from 'lucide-react-native'
 import { NavBar } from '../../components/nav-bar/NavBar'
 import { NavBarButton } from '../../components/nav-bar/NavBarButton'
+import { TransientToast, useTransientToast } from '../../components/feedback/TransientToast'
 import { AttachmentTextScrollView } from './AttachmentTextScrollView'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { MobileFilePreviewShareStatus } from '../preview/MobileFilePreviewShareStatus'
+import { useMobileFileSaveToDevice } from '../preview/use-mobile-file-save-to-device'
+import type { FileShareTarget } from '../../platform/file-sharing/file-sharer-contract'
 import { useWorkspaceRouteHandoff } from '../../navigation/workspace-route-handoff'
 import { useWorkspaceClient } from '../../worktree/execution-hosts/use-workspace-client'
 import { createAttachmentTextPreviewHook } from '../../../../src/shared/attachment-text/use-attachment-text-preview'
@@ -35,10 +39,27 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
   const styles = useThemedStyles(chatAttachmentPreviewStylesSheet)
   const t = useMobileTranslation()
   const locale = intlLocaleFor(useMobileUiLocale())
+  const insets = useSafeAreaInsets()
+  const { message: toast, showToast } = useTransientToast()
   const { client, state } = useWorkspaceClient(params.hostId)
   const router = useWorkspaceRouteHandoff()
   const clipboard = useClipboardWriter()
   const path = params.absolutePath ?? ''
+  const displayName = chatTextAttachmentName(
+    path,
+    t('chat.textAttachmentPreview.pastedText', 'Pasted text')
+  )
+  const saveTarget = useMemo<FileShareTarget | null>(
+    () =>
+      path
+        ? {
+            attachmentPath: path,
+            ...(params.worktreeId ? { worktreeId: params.worktreeId } : {})
+          }
+        : null,
+    [params.worktreeId, path]
+  )
+  const saveToDevice = useMobileFileSaveToDevice(path, saveTarget, displayName, showToast)
   const read = useMobileChatAttachmentReader(client, state)
   const stableRead = useStableMobileChatAttachmentReader(read)
   const { source, revision, busy, error, setError, setBusy, demand, retry } =
@@ -100,10 +121,7 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
               }}
             />
           }
-          title={chatTextAttachmentName(
-            path,
-            t('chat.textAttachmentPreview.pastedText', 'Pasted text')
-          )}
+          title={displayName}
           subtitle={
             source.size === null
               ? t('chat.textAttachmentPreview.textAttachment', 'Text attachment')
@@ -111,21 +129,41 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
                   size: source.size.toLocaleString(locale)
                 })
           }
+          trailing={
+            saveToDevice ? (
+              <NavBarButton
+                icon={Download}
+                disabled={saveToDevice.busy}
+                accessibilityLabel={t('files.filePreviewSave.saveToDevice', 'Save to device')}
+                onPress={saveToDevice.onPress}
+              />
+            ) : null
+          }
         />
       </SafeAreaView>
+      {saveToDevice ? <MobileFilePreviewShareStatus mode="save" {...saveToDevice} /> : null}
       <View style={styles.topBar}>
         {action(t('common.copy', 'Copy'), busy || !smallCopy, () => void copy())}
-        {action(t('common.save', 'Save'), true, () => {})}
+        {action(
+          t('files.filePreviewSave.saveToDevice', 'Save to device'),
+          !saveToDevice || saveToDevice.busy,
+          () => saveToDevice?.onPress()
+        )}
         {action(t('common.retry', 'Retry'), busy, retry)}
       </View>
-      <Text style={styles.meta}>
-        {smallCopy
-          ? t('chat.textAttachmentPreview.saveUpdate', 'Save will be available in a phone update.')
-          : t(
-              'chat.textAttachmentPreview.fullCopySaveUpdate',
-              'Full Copy and Save for this attachment will be available in a phone update.'
-            )}
-      </Text>
+      {!saveToDevice ? (
+        <Text style={styles.meta}>
+          {smallCopy
+            ? t(
+                'chat.textAttachmentPreview.saveUpdate',
+                'Save will be available in a phone update.'
+              )
+            : t(
+                'chat.textAttachmentPreview.fullCopySaveUpdate',
+                'Full Copy and Save for this attachment will be available in a phone update.'
+              )}
+        </Text>
+      ) : null}
       {error === TEXT_ATTACHMENT_HOST_UPDATE_ERROR ? (
         // Announced as the error line was, so a screen reader hears why the attachment stayed empty.
         <View accessibilityRole="alert">
@@ -144,6 +182,7 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
         </Text>
       ) : null}
       <AttachmentTextScrollView source={source} revision={revision} demand={demand} />
+      <TransientToast message={toast} bottomInset={insets.bottom} />
     </SafeAreaView>
   )
 }

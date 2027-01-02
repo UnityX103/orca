@@ -1,5 +1,5 @@
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { ChevronLeft, Pencil, Save } from 'lucide-react-native'
+import { ChevronLeft, Download, Pencil, Save } from 'lucide-react-native'
 import { NavBar } from '../../components/nav-bar/NavBar'
 import { NavBarButton } from '../../components/nav-bar/NavBarButton'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -28,6 +28,7 @@ type Props = {
   displayPath: string
   preview: MobileFilePreviewResult
   share: MobileFilePreviewShare | null
+  saveToDevice?: MobileFilePreviewShare | null
   editing: boolean
   canEdit: boolean
   isArtifact: boolean
@@ -53,6 +54,7 @@ export function MobileFilePreviewHeader({
   displayPath,
   preview,
   share,
+  saveToDevice = null,
   editing,
   canEdit,
   isArtifact,
@@ -106,6 +108,14 @@ export function MobileFilePreviewHeader({
                   accessibilityLabel={t('files.filePreviewScreen.editFile', 'Edit file')}
                 />
               ) : null}
+              {!editing && saveToDevice ? (
+                <NavBarButton
+                  icon={Download}
+                  onPress={saveToDevice.onPress}
+                  disabled={saveToDevice.busy}
+                  accessibilityLabel={t('files.filePreviewSave.saveToDevice', 'Save to device')}
+                />
+              ) : null}
               {params ? (
                 <MobileFilePreviewMoreButton
                   params={params}
@@ -113,6 +123,7 @@ export function MobileFilePreviewHeader({
                   source={source}
                   path={displayPath}
                   share={share}
+                  saveToDevice={saveToDevice}
                   preview={preview}
                   draft={editing ? draftContent : null}
                   unsaved={hasUnsavedDraft}
@@ -132,6 +143,7 @@ export function MobileFilePreviewHeader({
           }
         />
       </SafeAreaView>
+      {saveToDevice ? <MobileFilePreviewShareStatus mode="save" {...saveToDevice} /> : null}
       {share ? <MobileFilePreviewShareStatus {...share} /> : null}
     </>
   )

@@ -25,7 +25,10 @@ import {
   pdfViewResultSchema,
   documentViewResultSchema,
   fileShareResultSchema,
+  fileSaveResultSchema,
   type BridgeDocumentOpenParams,
+  type BridgeFileSaveDestination,
+  type BridgeFileSaveParams,
   type BridgeFileShareParams,
   type BridgeClipboardMime,
   type BridgeNativeVerb,
@@ -79,8 +82,11 @@ export type NativeVerbs = {
   shareFile: (params: BridgeFileShareParams) => Promise<void>
   cancelFileShare: () => Promise<void>
   canSaveVideos: boolean
-  saveVideo: (params: BridgeFileShareParams) => Promise<void>
+  saveVideo: (params: Extract<BridgeFileShareParams, { relativePath: string }>) => Promise<void>
   cancelVideoSave: () => Promise<void>
+  canSaveFiles: boolean
+  saveFile: (params: BridgeFileSaveParams) => Promise<BridgeFileSaveDestination>
+  cancelFileSave: () => Promise<void>
   canActOnImages: boolean
   stageImage: (offset: number, base64: string) => Promise<void>
   runImageAction: (params: BridgeImageRunParams) => Promise<void>
@@ -239,6 +245,13 @@ export function useNativeVerbs(): NativeVerbs {
       },
       cancelVideoSave: async () => {
         await call('native.video.save', { action: 'cancel' }, videoSaveResultSchema)
+      },
+      canSaveFiles: has('native.file.save'),
+      saveFile: async (params) =>
+        (await call('native.file.save', { action: 'open', ...params }, fileSaveResultSchema))
+          .destination,
+      cancelFileSave: async () => {
+        await call('native.file.save', { action: 'cancel' }, fileSaveResultSchema)
       },
       canActOnImages: has('native.image.act'),
       stageImage: async (offset, base64) => {

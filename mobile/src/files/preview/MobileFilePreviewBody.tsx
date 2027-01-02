@@ -31,6 +31,7 @@ import {
   refreshTerminalArtifactSourceAfterGrantFailure,
   type MobileTerminalArtifactPreviewSource
 } from '../terminal-artifacts/mobile-terminal-artifact-grant-refresh'
+import type { RefreshFileSaveTarget } from './file-save-grant-retry'
 
 type Props = {
   preview: MobileFilePreviewResult
@@ -56,6 +57,7 @@ type Props = {
   swipe?: MobileMediaSwipe | null
   /** Action offered instead of Retry when inline preview is unsupported (e.g. Share). */
   unavailableAction?: MobileStateAction | null
+  onRefreshShareTarget?: RefreshFileSaveTarget
   onTerminalArtifactSourceRefreshed?: (source: MobileTerminalArtifactPreviewSource) => void
 }
 
@@ -122,6 +124,7 @@ export function MobileFilePreviewBody({
         connected={options.connected}
         title={options.title}
         swipe={options.swipe}
+        onRefreshShareTarget={options.onRefreshShareTarget}
         refreshTerminalArtifactSource={
           activeClient
             ? async (source, refusal, signal) => {

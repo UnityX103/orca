@@ -1,5 +1,6 @@
 import type { BridgeHostFileVerb } from '../../mobile-web-shell/bridge/native-capabilities/bridge-native-verbs'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+import { createNativeFileSaver } from '../file-sharing/native-file-save'
 import { createNativeFileSharer, createNativeVideoSaver } from '../file-sharing/native-file-share'
 import {
   createNativeDocumentViewer,
@@ -12,6 +13,7 @@ function createNativeHostFileVerbs(readClient: () => RpcClient | null, isFocused
   const document = createNativeDocumentViewer(readClient, isFocused)
   const share = createNativeFileSharer(readClient, isFocused)
   const video = createNativeVideoSaver(readClient, isFocused)
+  const save = createNativeFileSaver(readClient, isFocused)
   return {
     serve: (verb: BridgeHostFileVerb, params: unknown): Promise<unknown> =>
       verb === 'native.pdf.view'
@@ -20,17 +22,20 @@ function createNativeHostFileVerbs(readClient: () => RpcClient | null, isFocused
           ? document.serve(params)
           : verb === 'native.video.save'
             ? video.serve(params)
-            : share.serve(params),
+            : verb === 'native.file.save'
+              ? save.serve(params)
+              : share.serve(params),
     dispose: () => {
       pdf.dispose()
       document.dispose()
       share.dispose()
       video.dispose()
+      save.dispose()
     }
   }
 }
 
-/** Share one host-client and focus subscription across PDF, Office document, share and video save handoffs. */
+/** Share one host-client and focus subscription across PDF, Office document, share, video save, and file save handoffs. */
 export function useNativeHostFileVerbs(hostId: string, sessionId: string | null) {
   return useNativeHostFileHandoff(hostId, sessionId, createNativeHostFileVerbs).serve
 }

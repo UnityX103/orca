@@ -18,6 +18,12 @@ import { usePreviewSourceMode } from './preview/documents/MobilePreviewSourceTab
 import { MobileFilePreviewHeader } from './preview/MobileFilePreviewHeader'
 import { useMobileFilePreviewShare } from './preview/use-mobile-file-preview-share'
 import {
+  unavailableFilePreviewAction,
+  usePreviewSourceSaveToDevice,
+  withRefreshedTerminalArtifactMedia
+} from './preview/use-mobile-file-save-to-device'
+import type { MobileTerminalArtifactPreviewSource } from './terminal-artifacts/mobile-terminal-artifact-grant-refresh'
+import {
   displayNameFromPreviewPath,
   type MobileFilePreviewRouteState
 } from './preview/mobile-file-preview-route'
@@ -175,6 +181,15 @@ function MobileFilePreviewDocument({
     onSaved
   })
 
+  const applyRefreshedTerminalArtifact = useCallback(
+    (source: MobileTerminalArtifactPreviewSource) => {
+      previewSourceRef.current = source
+      setPreviewSource(source)
+      setPreview((current) => withRefreshedTerminalArtifactMedia(current, source))
+    },
+    []
+  )
+
   const loadPreview = useCallback(async () => {
     const revision = ++previewLoadRevisionRef.current
     const loadRoute = routeRef.current
@@ -211,12 +226,8 @@ function MobileFilePreviewDocument({
     try {
       const result = await loadMobileFilePreview(client, loadSource, undefined, {
         isCurrent,
-        onTerminalArtifactSourceRefreshed: (source) => {
-          if (isCurrent()) {
-            previewSourceRef.current = source
-            setPreviewSource(source)
-          }
-        },
+        onTerminalArtifactSourceRefreshed: (source) =>
+          isCurrent() && applyRefreshedTerminalArtifact(source),
         refreshGrant: true
       })
       if (!isCurrent()) {
@@ -284,6 +295,17 @@ function MobileFilePreviewDocument({
   const [previewMode, setPreviewMode] = usePreviewSourceMode(displayPath, lineColumn?.line)
   const insets = useSafeAreaInsets()
   const { message: toast, showToast } = useTransientToast()
+  const { saveToDevice, refreshShareTarget } = usePreviewSourceSaveToDevice({
+    scope: previewSourceKey,
+    source: previewSource,
+    sourceRef: previewSourceRef,
+    displayPath,
+    title,
+    client,
+    connected: connState === 'connected',
+    onRefreshed: applyRefreshedTerminalArtifact,
+    onSavedToast: showToast
+  })
   const canSave = editing && draftLoaded && draftContent !== savedContent
   const hasUnsavedDraft = hasUnsavedMobileFilePreviewDraft({
     draftSourceKey: draftSourceKeyRef.current,
@@ -325,6 +347,7 @@ function MobileFilePreviewDocument({
         displayPath={displayPath}
         preview={preview}
         share={share}
+        saveToDevice={saveToDevice}
         editing={editing}
         canEdit={canEdit}
         isArtifact={isArtifact}
@@ -354,23 +377,15 @@ function MobileFilePreviewDocument({
         lineColumn={lineColumn}
         onDraftChange={setDraftContent}
         onImageError={() =>
-          setPreview({
-            status: 'error',
-            message: t('files.filePreviewScreen.loadFailed', 'Unable to load preview'),
-            reconnect: false
-          })
+          setPreview(
+            previewError(t('files.filePreviewScreen.loadFailed', 'Unable to load preview'))
+          )
         }
         onRetry={retry}
         swipe={mediaNav?.swipe ?? null}
-        unavailableAction={
-          share && !share.busy && !share.failure
-            ? { label: t('files.fileExplorerRowActions.share', 'Share'), onPress: share.onPress }
-            : null
-        }
-        onTerminalArtifactSourceRefreshed={(source) => {
-          previewSourceRef.current = source
-          setPreviewSource(source)
-        }}
+        unavailableAction={unavailableFilePreviewAction(saveToDevice, share, t)}
+        onRefreshShareTarget={refreshShareTarget}
+        onTerminalArtifactSourceRefreshed={applyRefreshedTerminalArtifact}
         linkParams={previewParams}
         onOpenFileFailed={showToast}
       />

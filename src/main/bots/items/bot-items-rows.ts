@@ -112,7 +112,11 @@ const CHAT_KINDS: readonly BotItemChatKind[] = ['home', 'chat', 'thread', 'autom
 function sourceOf(value: unknown): BotItemSource {
   const fields = record(value)
   const kind = CHAT_KINDS.find((entry) => entry === fields?.kind) ?? 'chat'
-  return { kind, title: str(fields?.title) }
+  return {
+    kind,
+    title: str(fields?.title),
+    ...(fields?.dedicatedTab === true ? { dedicatedTab: true as const } : {})
+  }
 }
 
 function madeByOf(value: unknown): BotItemMadeBy | null {

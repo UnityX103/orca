@@ -10,8 +10,10 @@ import { botItemRequestMail } from '../../../../../bots/items/bot-items-mail-tex
 import {
   assertBotItemAddable,
   uniqueBotItemLinks,
-  type BotItemLinkInput
+  type BotItemLinkInput,
+  type BotItemWriteOutcome
 } from '../../../../../bots/items/bot-items-input'
+import { createDedicatedBotItemTab, shouldCreateDedicatedItemTab } from '../../../../../bots/bot-item-tab'
 import { sessionCallerOf } from '../../../../orchestration/addressing/orchestration-caller-identity'
 import type { BotRequestAsker } from '../../../../../../shared/bots/access/bot-acts-for'
 import type { RpcContext } from '../../../core'
@@ -54,17 +56,50 @@ export async function addItem(
     ...(actsFor ? { actsFor } : {})
   }
   if (target.id === writer.bot.id && params.chat === undefined) {
-    const outcome = await store.add(
-      {
-        ...fields,
-        ...(slackOrigin ? { slackOrigin } : {}),
-        ownerBotId: writer.bot.id,
-        chatId: writer.actor.chatId,
-        source: writer.source,
-        actsForAccounts: writer.actsForAccounts
-      },
-      writer.actor
-    )
+    assertBotItemAddable(fields)
+    const dedicatedTab = shouldCreateDedicatedItemTab({
+      runtime,
+      sameBot: true,
+      explicitChat: params.chat,
+      sourceKind: writer.source.kind,
+      sessionId: writer.sessionId,
+      hasSlackOrigin: Boolean(slackOrigin)
+    })
+      ? await createDedicatedBotItemTab(runtime, writer.bot, writer.actor.chatId).catch(
+          (error: unknown) => {
+            console.warn(
+              '[bots] could not open dedicated item tab; falling back to caller chat',
+              error
+            )
+            return null
+          }
+        )
+      : null
+    let outcome: BotItemWriteOutcome
+    try {
+      outcome = await store.add(
+        {
+          ...fields,
+          ...(slackOrigin ? { slackOrigin } : {}),
+          ownerBotId: writer.bot.id,
+          chatId: dedicatedTab ? dedicatedTab.sessionId : writer.actor.chatId,
+          source: dedicatedTab
+            ? { kind: 'chat', title: fields.title, dedicatedTab: true }
+            : writer.source,
+          actsForAccounts: writer.actsForAccounts
+        },
+        writer.actor
+      )
+    } catch (error) {
+      await dedicatedTab?.cleanup()
+      throw error
+    }
+    if (dedicatedTab) {
+      const saved = await store.get(outcome.uid)
+      if (saved) {
+        await dedicatedTab.finalize(store, saved, null, undefined)
+      }
+    }
     return writeResult(context, outcome, writer)
   }
   assertBotItemAddable(fields)

@@ -1,5 +1,7 @@
 import { closeFinishedThenWakeBotChats } from '../../../bots/chats/bot-chat-restart-wake'
+import { closeFinishedBotChatIfIdle } from '../../../bots/chats/bot-finished-chat-close'
 import { syncDefaultBotHomePermissions } from '../../../bots/workspaces/bot-home-permission-sync'
+import { closeFinishedDedicatedItemTabs } from '../../../bots/bot-item-tab-sweep'
 import {
   createDailyQuietBotChatSweep,
   QUIET_BOT_CHAT_SWEEP_INTERVAL_MS
@@ -13,7 +15,7 @@ export function structuredHostBotChatSweeps(
   runtime: OrcaRuntimeService
 ): Pick<
   RuntimeStructuredAgentSessionHostBootstrapContext,
-  'closeFinishedBotChatsOnStart' | 'onIdleSweepTick'
+  'closeFinishedBotChatsOnStart' | 'onIdleSweepTick' | 'onSubscribersEmpty'
 > {
   const sweep = createDailyQuietBotChatSweep(runtime, QUIET_BOT_CHAT_SWEEP_INTERVAL_MS, Date.now())
   return {
@@ -24,7 +26,13 @@ export function structuredHostBotChatSweeps(
         )
         .then(() => closeFinishedThenWakeBotChats(runtime)),
     onIdleSweepTick: async (now: number) => {
+      await closeFinishedDedicatedItemTabs(runtime)
       await sweep(now)
+    },
+    onSubscribersEmpty: (sessionId: string) => {
+      void closeFinishedBotChatIfIdle(runtime, sessionId).catch((error: unknown) =>
+        console.warn('[bots] could not recycle finished item tab after viewer left', error)
+      )
     }
   }
 }

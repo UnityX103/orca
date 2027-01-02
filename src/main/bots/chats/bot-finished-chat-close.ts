@@ -16,10 +16,8 @@ import {
 import { readStructuredAgentSessionDetachedJobs } from '../../native-chat/agent-session-wire/termination/structured-agent-session-detached-jobs'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { StructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-host'
-import {
-  closeStructuredAgentSessionChild,
-  isHeldInChatTab
-} from '../../runtime/agent-session/lifecycle/structured-agent-session-close'
+import { closeStructuredAgentSessionChild } from '../../runtime/agent-session/lifecycle/structured-agent-session-close'
+import { isHeldInTeammateTab } from '../../runtime/agent-session/lifecycle/structured-agent-session-tab-guard'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import {
   canonicalOrcaSessionId,
@@ -35,6 +33,8 @@ import {
   hasQueuedRecoverableSubmission,
   isProtectedBackgroundRun
 } from './bot-finished-chat-eligibility'
+import { hasStructuredSessionUnsentDraft } from '../bot-item-tab'
+import { botOfSession } from './bot-session-tabs'
 import { sideChatOwesNoRunsOrAutomations } from '../runs/bot-side-chat-handover'
 
 export type FinishedBotChatCloseReason = 'task' | 'quiet'
@@ -90,11 +90,16 @@ export type CloseableBotChat = {
   fromIds: OrcaSessionId[]
   matchIds: ReadonlySet<string>
   backgroundRun: boolean
+  tabHeld: boolean
 }
 
-/** The tabless side chat running `chatId` in the bot's home on this host, unless it is a
- *  Home Chat, group member, protected background run or
- *  thread-linked chat. */
+export type CloseableBotChatOptions = {
+  /** Dedicated item tabs may auto-close once idle on `'task'` closes; startup sweeps keep tabs. */
+  allowDedicatedTab?: boolean
+}
+
+/** The side chat running `chatId` in the bot's home on this host, unless it is a Home Chat, group
+ *  member, protected background run, thread-linked chat, or held by a teammate tab or unsent draft. */
 export function closeableBotChat(
   runtime: OrcaRuntimeService,
   host: StructuredAgentSessionHost,
@@ -102,7 +107,8 @@ export function closeableBotChat(
   store: AgentSessionRecordReader,
   chatId: string,
   why: FinishedBotChatCloseReason,
-  teammateTabs?: ReadonlySet<string>
+  teammateTabs?: ReadonlySet<string>,
+  options?: CloseableBotChatOptions
 ): CloseableBotChat | null {
   const resolved = resolveLineageRunningSession(store, chatId)
   if (resolved.kind !== 'here') {
@@ -117,6 +123,8 @@ export function closeableBotChat(
   const matchIds = new Set<string>([...fromIds, chatId])
   const chatIds = [...matchIds]
   const backgroundRun = isBotBackgroundRun(runtime.lookAround, record)
+  const tabHeld = !host.deps.store.isSessionInBackground(sessionId)
+  const allowTab = why === 'task' && options?.allowDedicatedTab !== false
   if (
     botHomeOfSession(bot, rootId, createChatOrcaSessionIdResolver(store)) !== null ||
     isBotGroupMemberSession(sessionId) ||
@@ -124,13 +132,22 @@ export function closeableBotChat(
     !botOfHomeWorkspace([bot], record.location.workspaceId) ||
     (backgroundRun &&
       (why !== 'quiet' || isProtectedBackgroundRun(runtime.lookAround, bot.id, record, chatIds))) ||
-    isHeldInChatTab(host.deps.store, sessionId, runtime, teammateTabs)
+    isHeldInTeammateTab(sessionId, runtime, teammateTabs) ||
+    (tabHeld && !allowTab) ||
+    hasStructuredSessionUnsentDraft(chatIds)
   ) {
     return null
   }
   return isThreadLinkedChat(runtime, chatIds)
     ? null
-    : { sessionId, lastActivityAt: botChatLastActivityAt(record), fromIds, matchIds, backgroundRun }
+    : {
+        sessionId,
+        lastActivityAt: botChatLastActivityAt(record),
+        fromIds,
+        matchIds,
+        backgroundRun,
+        tabHeld
+      }
 }
 
 /** When the newest of `ids`' closed items closed; null when none has a close time. */
@@ -205,25 +222,42 @@ export async function closeFinishedBotChat(
   return closeIdleFinishedChat(runtime, host, bot, store, chat, why)
 }
 
+/** Re-checks a bot session after its last viewer leaves or its unsent composer draft clears. */
+export async function closeFinishedBotChatIfIdle(
+  runtime: OrcaRuntimeService,
+  sessionId: string
+): Promise<boolean> {
+  const bot = botOfSession(runtime.bots, sessionId, getStructuredAgentSessionHost())
+  return bot ? closeFinishedBotChat(runtime, bot.id, sessionId, 'task') : false
+}
+
 /** The items, queued-input and idle-gated close steps for a chat `closeableBotChat` admitted. */
 export async function closeIdleFinishedChat(
   runtime: OrcaRuntimeService,
   host: StructuredAgentSessionHost,
   bot: Bot,
   store: AgentSessionRecordReader,
-  { sessionId, fromIds, matchIds, backgroundRun }: CloseableBotChat,
+  { sessionId, fromIds, matchIds, backgroundRun, tabHeld }: CloseableBotChat,
   why: FinishedBotChatCloseReason
 ): Promise<boolean> {
   const chatIds = [...matchIds]
   const itemsRev = runtime.botItems?.itemWrites?.value
   let taskClosedAt: number | null = null
+  let isDedicatedItemTab = false
   if (why === 'task') {
     const itemsStore = await runtime.botItems?.existingStore?.().catch(() => null)
     if (!itemsStore) {
       return false
     }
     try {
-      const { withOpenItems, lastClosedAt } = await itemsStore.chatsHoldingItems(bot.id, chatIds)
+      const { withOpenItems, lastClosedAt, dedicatedTabChats } = await itemsStore.chatsHoldingItems(
+        bot.id,
+        chatIds
+      )
+      isDedicatedItemTab = chatIds.some((id) => dedicatedTabChats.includes(id))
+      if (tabHeld && !isDedicatedItemTab) {
+        return false
+      }
       taskClosedAt = newestItemCloseAt(chatIds, lastClosedAt)
       if (
         withOpenItems.length > 0 ||
@@ -236,6 +270,9 @@ export async function closeIdleFinishedChat(
       return false
     }
   } else if (runtime.botItems?.existingStore) {
+    if (tabHeld) {
+      return false
+    }
     try {
       const itemsStore = await runtime.botItems.existingStore()
       if (itemsStore) {
@@ -249,6 +286,7 @@ export async function closeIdleFinishedChat(
     }
   }
   if (
+    hasStructuredSessionUnsentDraft(chatIds) ||
     (await hasQueuedRecoverableSubmission(host, sessionId)) ||
     (await readStructuredAgentSessionDetachedJobs(host.deps, sessionId)) !== 'none'
   ) {
@@ -262,6 +300,8 @@ export async function closeIdleFinishedChat(
       // A reopen during the reads above keeps a task chat.
       (taskClosedAt === null || !reopenedSince(live.record, taskClosedAt)) &&
       host.reads.subscriberCount(sessionId) === 0 &&
+      !hasStructuredSessionUnsentDraft(chatIds) &&
+      !isHeldInTeammateTab(sessionId, runtime) &&
       (why !== 'quiet' ||
         hostNow(host) - botChatLastActivityAt(live.record) >= QUIET_BOT_CHAT_CLOSE_MS) &&
       (!backgroundRun ||
@@ -275,7 +315,8 @@ export async function closeIdleFinishedChat(
     evictedBy: 'bot-chat-finished',
     runtime,
     admitClose: (work) => work.state === 'idle' && recheck(),
-    keepPersonInputAfter: taskClosedAt ?? undefined
+    keepPersonInputAfter: taskClosedAt ?? undefined,
+    ...(tabHeld && isDedicatedItemTab ? { closesHeldTab: true as const } : {})
   })
   return outcome.stopped
 }
