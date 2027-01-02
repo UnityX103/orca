@@ -110,7 +110,6 @@ function viewer(opener: { current: Element | null }) {
       editor,
       title: 'a.png',
       onOpenChange: vi.fn(),
-      showPanel: noop,
       onRestored: noop
     })
     return { editor, delivery }

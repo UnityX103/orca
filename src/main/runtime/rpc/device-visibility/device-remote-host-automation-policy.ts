@@ -5,7 +5,11 @@ import {
   nonEmptyText,
   type ExcludedStoreIndex
 } from './device-remote-host-index'
-import type { RemoteHostAdmissionRuntime } from './device-remote-host-admission'
+import {
+  automationOwnerPreconditionOf,
+  showAutomationOf,
+  type RemoteHostAdmissionRuntime
+} from './device-remote-host-admission'
 import type { SyncHostExclusionCheck } from './device-remote-host-sidebar-filter'
 import {
   filterBotGroupRemoteMembers,
@@ -140,11 +144,11 @@ export function filterAutomationRunsResult(
     if (!automationId) {
       return true
     }
-    if (runtime.automationOwnerPrecondition?.(automationId)?.selector.kind === 'ssh') {
+    if (automationOwnerPreconditionOf(runtime, automationId)?.selector.kind === 'ssh') {
       return false
     }
     try {
-      const auto: unknown = runtime.showAutomation?.(automationId)
+      const auto: unknown = showAutomationOf(runtime, automationId)
       return !isRecordRow(auto) || !isExcludedAutomationRecord(auto, index, isExcludedHost)
     } catch {
       return true

@@ -4,8 +4,7 @@ import { ORCA_SESSION_ADDRESS_PREFIX } from '../../shared/agent-session/identity
 import {
   chatSessionForTabId,
   copiedTerminalTabId,
-  findTerminalsForTabId,
-  type SessionTabsInventory
+  findTerminalsForTabId
 } from './copied-tab-reference-parse'
 
 export {
@@ -30,18 +29,6 @@ export async function resolveRecipientReference(
   return options.remote ? to : resolveTerminalReference(client, to, options.flag ?? '--to')
 }
 
-/** Only an older host's missing method passes the value through; other failures surface as they are. */
-async function callUnlessMissing<T>(client: RuntimeClient, method: string, params: unknown) {
-  try {
-    return (await client.call<T>(method, params)).result
-  } catch (error) {
-    if (error instanceof RuntimeClientError && error.code === 'method_not_found') {
-      return null
-    }
-    throw error
-  }
-}
-
 /** Maps a copied terminal tab id to its terminal handle; handles and other values pass through. */
 export async function resolveTerminalReference(
   client: RuntimeClient,
@@ -53,13 +40,8 @@ export async function resolveTerminalReference(
   if (!tabId) {
     return terminal
   }
-  const inventory = await callUnlessMissing<SessionTabsInventory>(
-    client,
-    'session.tabs.listAll',
-    null
-  )
-  const panes =
-    inventory && Array.isArray(inventory.snapshots) ? findTerminalsForTabId(inventory, tabId) : []
+  const { result: inventory } = await client.call('session.tabs.listAll', null)
+  const panes = findTerminalsForTabId(inventory, tabId)
   if (panes.length === 0) {
     return terminal
   }

@@ -44,7 +44,7 @@ import { nativeChatComposerScopeDestination } from '../../../store/native-chat/m
 
 type AppState = ReturnType<typeof useAppStore.getState>
 
-export type ResolvedTabDragDrop = {
+type ResolvedTabDragDrop = {
   activeData: TabDragItemData
   targetGroupId: string
   drop: TabDrop

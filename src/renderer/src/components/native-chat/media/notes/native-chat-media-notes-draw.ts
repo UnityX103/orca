@@ -1,12 +1,13 @@
 import { nativeChatNoteImageSize, type NativeChatMediaNote } from './native-chat-media-notes'
-import { GENERATED_NOTE_IMAGE_MAX_BYTES } from '../../../../../../shared/native-chat/media-notes/generated-note-image'
+import { GENERATED_NOTE_IMAGE_MAX_BYTES } from '#shared/native-chat/media-notes/generated-note-image'
 import {
   drawNativeChatNoteMarks,
   nativeChatNoteBadgePoint
-} from '../../../../../../shared/native-chat/media-notes/media-notes-draw-marks'
+} from '#shared/native-chat/media-notes/media-notes-draw-marks'
 
 export { nativeChatNoteBadgePoint }
 
+/** Smaller steps tried when a marked image encodes over the byte budget. */
 const FIT_STEPS = 4
 const FIT_SCALE = 0.75
 

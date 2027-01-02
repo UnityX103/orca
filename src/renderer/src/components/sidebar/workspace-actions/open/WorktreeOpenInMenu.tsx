@@ -25,8 +25,8 @@ import {
 import type { WorkspaceOwnerRef } from '@/lib/workspace/ownership/resolve-owner'
 import { NO_OPEN_IN_APPLICATIONS } from '@/lib/files/os-open/open-in-application-selection'
 import { showOpenFailureToast } from './worktree-open-failure-toast'
-import type { OpenInApplication } from '../../../../../../shared/ui-chrome/ui-chrome-types'
-import type { RuntimeFileOpenPosition } from '../../../../../../shared/file-access/runtime-editor-file-open'
+import type { OpenInApplication } from '#shared/ui-chrome/ui-chrome-types'
+import type { RuntimeFileOpenPosition } from '#shared/file-access/runtime-editor-file-open'
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 
@@ -137,6 +137,7 @@ export function openOpenInAppsSettings(): void {
 export async function openWorktreePath(args: {
   target: 'file-manager' | 'external-editor'
   worktreePath: string
+  isDirectory?: boolean
   connectionId?: string | null
   runtimeEnvironmentId?: string | null
   ownerUnresolved?: boolean
@@ -189,6 +190,7 @@ export async function openWorktreePath(args: {
           path: args.worktreePath,
           workspaceRoot: args.workspaceRoot,
           position: args.position,
+          isDirectory: args.isDirectory,
           openInApplicationId: args.openInApplicationId,
           connectionId: editorConnectionId,
           ownerHostId: owner
@@ -210,6 +212,7 @@ function useOpenInWorktreePath({
       await openWorktreePath({
         target,
         worktreePath,
+        isDirectory: true,
         connectionId,
         runtimeEnvironmentId,
         ownerUnresolved,

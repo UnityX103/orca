@@ -4,7 +4,8 @@ import { readTerminalStreamFrameId } from '../../../../shared/terminal/stream/te
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { MobileDesktopRelay } from '../../mobile-desktop-relay/mobile-desktop-relay'
 import type { MobileRelayHostCatalog } from '../../mobile-desktop-relay/mobile-relay-host-catalog'
-import type { OrcaRuntimeService } from '../../orca-runtime'
+import type { RuntimeHostPart } from '../../construction/runtime-host-part'
+import type { RuntimeWorkspacesPart } from '../../workspaces/runtime-workspaces-part'
 import type { RpcRequest, RpcResponse } from '../core'
 import {
   isExcludedRemoteHostId,
@@ -20,12 +21,35 @@ import {
 } from './runtime-rpc-mobile-tracker-methods'
 import { translateRelayedMobileVirtualFileRequest } from './runtime-rpc-mobile-relay-virtual-file'
 
+export type MobileRelayDispatchRuntime = {
+  parts?: {
+    host?: Pick<RuntimeHostPart, 'getClientDefaultScopeHost'>
+    workspaces?: Pick<RuntimeWorkspacesPart, 'ownsRecipeWorkspaceRemoval'>
+  }
+  getClientDefaultScopeHost?: () => ExecutionHostId
+  ownsRecipeWorkspaceRemoval?: RuntimeWorkspacesPart['ownsRecipeWorkspaceRemoval']
+}
+
 export type MobileRelayDispatchDeps = {
-  runtime: Pick<OrcaRuntimeService, 'getClientDefaultScopeHost' | 'ownsRecipeWorkspaceRemoval'>
+  runtime: MobileRelayDispatchRuntime
   mobileDesktopRelay: MobileDesktopRelay | null
   mobileRelayHostCatalog: Pick<MobileRelayHostCatalog, 'relayReady'> | null
   isOwnWslRelayHost: OwnWslHostLookup
   buildError: (id: string, code: string, message: string) => RpcResponse
+}
+
+function getDefaultScopeHost(runtime: MobileRelayDispatchRuntime): ExecutionHostId {
+  const fn = runtime.parts?.host?.getClientDefaultScopeHost ?? runtime.getClientDefaultScopeHost
+  return fn ? fn() : 'local'
+}
+
+function ownsRecipeWorkspaceRemoval(
+  runtime: MobileRelayDispatchRuntime,
+  params: Parameters<RuntimeWorkspacesPart['ownsRecipeWorkspaceRemoval']>[0]
+): boolean {
+  const fn =
+    runtime.parts?.workspaces?.ownsRecipeWorkspaceRemoval ?? runtime.ownsRecipeWorkspaceRemoval
+  return fn ? fn(params) : false
 }
 
 export async function resolveMobileTrackerRequest(
@@ -49,7 +73,7 @@ export async function resolveMobileTrackerRequest(
         : parseExecutionHostId(
             typeof request.executionHost === 'string' ? request.executionHost : null
           )
-    const defaultHost: ExecutionHostId = deps.runtime.getClientDefaultScopeHost()
+    const defaultHost: ExecutionHostId = getDefaultScopeHost(deps.runtime)
     // Block account setup targeting an excluded default host whether untagged or forced to 'local'.
     if (
       (request.executionHost === undefined || requestedHost?.kind === 'local') &&
@@ -71,12 +95,16 @@ export async function resolveMobileTrackerRequest(
     return request
   }
   if (excludeRemoteHosts) {
-    const defaultHost = deps.runtime.getClientDefaultScopeHost()
+    const defaultHost = getDefaultScopeHost(deps.runtime)
     if (await isExcludedRemoteHostId(defaultHost, deps.isOwnWslRelayHost)) {
       return request
     }
   }
-  return await withDefaultScopeServer(request, deps.runtime, deps.mobileRelayHostCatalog)
+  return await withDefaultScopeServer(
+    request,
+    { getClientDefaultScopeHost: () => getDefaultScopeHost(deps.runtime) },
+    deps.mobileRelayHostCatalog
+  )
 }
 
 export async function isExcludedExecutionHostTarget(
@@ -130,7 +158,7 @@ export async function relayOrAdmitMobileRequest(
       hostId: target.id
     })
     try {
-      if (params.success && deps.runtime.ownsRecipeWorkspaceRemoval?.(params.data)) {
+      if (params.success && ownsRecipeWorkspaceRemoval(deps.runtime, params.data)) {
         return { ...request, params: params.data }
       }
     } catch (error) {

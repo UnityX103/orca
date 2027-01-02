@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import { LoaderCircle, GitMerge, ChevronDown, GitPullRequestClosed } from 'lucide-react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { cn } from '@/lib/class-names'
@@ -15,22 +15,24 @@ import {
   presentGitHubPRMergeState,
   viewerMergeDeniedTooltip
 } from '@/components/github/github-pr-merge-state'
-import type { PRInfo } from '../../../../../../shared/github/pull-requests/pull-request-types'
-import type { Repo } from '../../../../../../shared/repository/repo-types'
-import type { Worktree } from '../../../../../../shared/worktree/types'
-import { resolveGitHubPRMergeMethods } from '../../../../../../shared/github/pull-requests/merge/pull-request-merge-methods'
+import type { GitHubPRMergeMethod, PRInfo } from '#shared/github/pull-requests/pull-request-types'
+import type { Repo } from '#shared/repository/repo-types'
+import type { Worktree } from '#shared/worktree/types'
+import { resolveGitHubPRMergeMethods } from '#shared/github/pull-requests/merge/pull-request-merge-methods'
 import { getPullRequestMergeMethodLabel } from '@/components/github/pull-request-confirmation-copy'
 import {
   isGitHubPRStackMergeQueueRequired,
   resolveGitHubPRStackMergeDecision
-} from '../../../../../../shared/github/pull-requests/merge/pull-request-stack-merge'
+} from '#shared/github/pull-requests/merge/pull-request-stack-merge'
 import { runWorktreeDelete } from '../../../sidebar/workspace-actions/deletion/delete-worktree-flow'
 import { getDeleteStateForWorktreeHost } from '@/store/slices/worktrees/teardown/worktree-delete-state-host-match'
 import { presentGitLabMRMergeState } from './gitlab-mr-merge-state'
 import {
+  canDeleteReviewWorkspace,
   ClosedReviewActions,
   DraftReviewActions,
   HostedReviewActionError,
+  isHostedReviewWriteBusy,
   MergedReviewActions
 } from './HostedReviewStateActions'
 import { useHostedReviewActions, type HostedReviewActionInfo } from './use-hosted-review-actions'
@@ -47,7 +49,7 @@ import { getGitHubPRStackMergeBlocker, getGitHubPRStackMergeScope } from './gith
 import { presentCnbPRMergeState } from './hosted-review-cnb-actions'
 import { isDetailedChecksPanelReviewProvider } from '../../checks-panel/review-state/checks-panel-review'
 
-export default function HostedReviewActions({
+export function useHostedReviewActionModel({
   review,
   githubPR,
   repo,
@@ -60,8 +62,8 @@ export default function HostedReviewActions({
   repo: Repo
   worktree: Worktree
   actionState: HostedReviewActionState
-  onRefreshReview: () => Promise<void>
-}): React.JSX.Element | null {
+  onRefreshReview: () => Promise<boolean | void>
+}) {
   const t = useTranslate()
   const languageRevision = useUiLanguageRevision()
   const isDeletingWorktree = useAppStoreKey(
@@ -164,40 +166,75 @@ export default function HostedReviewActions({
     () => resolveGitHubPRMergeMethods(isGitLab ? null : (githubPR?.mergeMethodSettings ?? null)),
     [githubPR?.mergeMethodSettings, isGitLab]
   )
+  const [chosen, setChosen] = useState<{ key: string; method: GitHubPRMergeMethod } | null>(null)
+  const reviewKey = actionState.reviewActionKey
+  const selectedMergeMethod =
+    chosen?.key === reviewKey && mergeMethods.methods.includes(chosen.method)
+      ? chosen.method
+      : mergeMethods.defaultMethod
+  const setSelectedMergeMethod = useCallback(
+    (method: GitHubPRMergeMethod) => setChosen({ key: reviewKey, method }),
+    [reviewKey]
+  )
   const { merging, readying, stateUpdating, actionError } = actionState
-  const {
-    handleMerge,
-    handleAutoMerge,
-    handleMarkReadyForReview,
-    handleCloseReview,
-    handleReopenReview,
-    deletingSourceBranch,
-    handleDeleteSourceBranch
-  } = useHostedReviewActions({
+  const hostedActions = useHostedReviewActions({
     review,
     githubPR,
     repo,
     isGitLab,
     shortLabel,
     reviewLabel,
-    defaultMergeMethod: mergeMethods.defaultMethod,
+    defaultMergeMethod: selectedMergeMethod,
     autoMergeAction: mergePresentation.autoMergeAction,
     actionState,
     onRefreshReview
   })
-  const isUpdatingReviewState = stateUpdating !== null
-  const primaryMergeDisabled =
-    merging ||
-    isUpdatingReviewState ||
-    (!mergePresentation.directMergeAvailable && !mergePresentation.autoMergeAction)
-  const directMergeDisabled =
-    merging || isUpdatingReviewState || !mergePresentation.directMergeAvailable
-  const menuDisabled = merging || isUpdatingReviewState
-
   const handleDeleteWorktree = useCallback(() => {
     // Share the delete funnel so skip-confirm, main-worktree, and child-workspace safeguards cannot drift.
     runWorktreeDelete(worktree.id, worktree.hostId ? { expectedHostId: worktree.hostId } : {})
   }, [worktree.hostId, worktree.id])
+
+  return {
+    ...hostedActions,
+    merging,
+    readying,
+    stateUpdating,
+    actionError,
+    isCnb,
+    isGitLab,
+    shortLabel,
+    reviewLabel,
+    stackMergeLabel,
+    stackUsesMergeQueue: Boolean(stackMergeScope && stackUsesMergeQueue),
+    mergePresentation,
+    mergeMethods,
+    selectedMergeMethod,
+    setSelectedMergeMethod,
+    isDeletingWorktree,
+    canDeleteWorkspace: canDeleteReviewWorkspace(worktree, repo),
+    handleDeleteWorktree
+  }
+}
+
+export type HostedReviewActionModel = ReturnType<typeof useHostedReviewActionModel>
+
+export default function HostedReviewActions(props: {
+  review: HostedReviewActionInfo
+  githubPR?: PRInfo | null
+  repo: Repo
+  worktree: Worktree
+  actionState: HostedReviewActionState
+  onRefreshReview: () => Promise<boolean | void>
+}): React.JSX.Element | null {
+  const { review, repo, worktree } = props
+  const t = useTranslate()
+  const model: HostedReviewActionModel = useHostedReviewActionModel(props)
+  const { isCnb, mergePresentation, mergeMethods } = model
+  const writeBusy = isHostedReviewWriteBusy(model)
+  const primaryMergeDisabled =
+    writeBusy || (!mergePresentation.directMergeAvailable && !mergePresentation.autoMergeAction)
+  const directMergeDisabled = writeBusy || !mergePresentation.directMergeAvailable
+  const menuDisabled = writeBusy
 
   // Other providers only get the merged delete-worktree action; review mutations are GitHub/GitLab/CNB-only.
   if (
@@ -211,14 +248,15 @@ export default function HostedReviewActions({
   if (review.state === 'draft' && !isCnb) {
     return (
       <DraftReviewActions
-        shortLabel={shortLabel}
-        reviewLabel={reviewLabel}
-        isGitLab={isGitLab}
-        readying={readying}
-        stateUpdating={stateUpdating}
-        actionError={actionError}
-        onMarkReadyForReview={() => void handleMarkReadyForReview()}
-        onCloseReview={() => void handleCloseReview()}
+        shortLabel={model.shortLabel}
+        reviewLabel={model.reviewLabel}
+        isGitLab={model.isGitLab}
+        readying={model.readying}
+        stateUpdating={model.stateUpdating}
+        writing={writeBusy}
+        actionError={model.actionError}
+        onMarkReadyForReview={() => void model.handleMarkReadyForReview()}
+        onCloseReview={() => void model.handleCloseReview()}
       />
     )
   }
@@ -248,20 +286,20 @@ export default function HostedReviewActions({
                     )}
                     onClick={() =>
                       mergePresentation.autoMergeAction && !mergePresentation.directMergeAvailable
-                        ? void handleAutoMerge()
-                        : void handleMerge(mergeMethods.defaultMethod)
+                        ? void model.handleAutoMerge()
+                        : void model.handleMerge(mergeMethods.defaultMethod)
                     }
                     disabled={primaryMergeDisabled}
                   >
-                    {merging ? (
+                    {model.merging ? (
                       <LoaderCircle className="size-3.5 animate-spin" />
                     ) : (
                       <GitMerge className="size-3.5" />
                     )}
                     <span className={RIGHT_SIDEBAR_PRIMARY_BUTTON_LABEL_CLASS}>
-                      {merging
-                        ? stackMergeScope
-                          ? stackUsesMergeQueue
+                      {model.merging
+                        ? model.stackMergeLabel
+                          ? model.stackUsesMergeQueue
                             ? t(
                                 'auto.components.right.sidebar.HostedReviewActions.73e0e1819d',
                                 'Queueing stack...'
@@ -275,7 +313,7 @@ export default function HostedReviewActions({
                               'Working...'
                             )
                         : mergePresentation.directMergeAvailable
-                          ? (stackMergeLabel ??
+                          ? (model.stackMergeLabel ??
                             getPullRequestMergeMethodLabel(mergeMethods.defaultMethod, t))
                           : (mergePresentation.autoMergeAction?.label ?? mergePresentation.label)}
                     </span>
@@ -302,14 +340,14 @@ export default function HostedReviewActions({
                   aria-label={t(
                     'auto.components.right.sidebar.HostedReviewActions.2bfaf4379c',
                     'More {{value0}} actions',
-                    { value0: reviewLabel }
+                    { value0: model.reviewLabel }
                   )}
                   title={t(
                     'auto.components.right.sidebar.HostedReviewActions.9845a71e17',
                     'More actions'
                   )}
                 >
-                  {stateUpdating === 'closed' ? (
+                  {model.stateUpdating === 'closed' ? (
                     <LoaderCircle className="size-3.5 animate-spin" />
                   ) : (
                     <ChevronDown className="size-3.5" />
@@ -321,7 +359,7 @@ export default function HostedReviewActions({
                   <>
                     <DropdownMenuItem
                       disabled={menuDisabled}
-                      onSelect={() => void handleAutoMerge()}
+                      onSelect={() => void model.handleAutoMerge()}
                     >
                       <GitMerge className="size-3.5" />
                       {mergePresentation.autoMergeAction.label}
@@ -329,12 +367,12 @@ export default function HostedReviewActions({
                     <DropdownMenuSeparator />
                   </>
                 )}
-                {(!stackMergeScope || !stackUsesMergeQueue) &&
+                {!model.stackUsesMergeQueue &&
                   mergeMethods.methods.map((method) => (
                     <DropdownMenuItem
                       key={method}
                       disabled={directMergeDisabled}
-                      onSelect={() => void handleMerge(method)}
+                      onSelect={() => void model.handleMerge(method)}
                     >
                       <GitMerge className="size-3.5" />
                       {getPullRequestMergeMethodLabel(method, t)}
@@ -344,20 +382,20 @@ export default function HostedReviewActions({
                 <DropdownMenuItem
                   variant="destructive"
                   disabled={menuDisabled}
-                  onSelect={() => void handleCloseReview()}
+                  onSelect={() => void model.handleCloseReview()}
                 >
                   <GitPullRequestClosed className="size-3.5" />
                   {t(
                     'auto.components.right.sidebar.HostedReviewActions.closeReview',
                     'Close {{review}}',
-                    { review: shortLabel }
+                    { review: model.shortLabel }
                   )}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </TooltipProvider>
-        <HostedReviewActionError message={actionError} />
+        <HostedReviewActionError message={model.actionError} />
       </div>
     )
   }
@@ -365,10 +403,11 @@ export default function HostedReviewActions({
   if (review.state === 'closed') {
     return (
       <ClosedReviewActions
-        shortLabel={shortLabel}
-        stateUpdating={stateUpdating}
-        actionError={actionError}
-        onReopenReview={() => void handleReopenReview()}
+        shortLabel={model.shortLabel}
+        stateUpdating={model.stateUpdating}
+        writing={writeBusy}
+        actionError={model.actionError}
+        onReopenReview={() => void model.handleReopenReview()}
       />
     )
   }
@@ -378,12 +417,12 @@ export default function HostedReviewActions({
       <MergedReviewActions
         repo={repo}
         worktree={worktree}
-        isDeletingWorktree={isDeletingWorktree}
+        isDeletingWorktree={model.isDeletingWorktree}
         showDeleteSourceBranch={Boolean(isCnb && review.cnbSourceBranch && review.headSha)}
-        deletingSourceBranch={deletingSourceBranch}
-        actionError={actionError}
-        onDeleteSourceBranch={() => void handleDeleteSourceBranch()}
-        onDeleteWorktree={handleDeleteWorktree}
+        deletingSourceBranch={model.deletingSourceBranch}
+        actionError={model.actionError}
+        onDeleteSourceBranch={() => void model.handleDeleteSourceBranch()}
+        onDeleteWorktree={model.handleDeleteWorktree}
       />
     )
   }

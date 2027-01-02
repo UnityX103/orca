@@ -7,7 +7,7 @@ import {
 import {
   NATIVE_CHAT_VISUAL_IMAGE_MAX_BYTES,
   isNativeChatVisualImageSrc
-} from '../../native-chat/visuals/native-chat-visual-images'
+} from '../../native-chat/visuals/native-chat-visual-image-source'
 import { SessionId } from './structured-agent-session-identifiers'
 
 // Read visuals on their owning host. `file` is a bare scratch-folder name; `path` is an absolute host path a Codex
@@ -59,7 +59,8 @@ export const ReadVisualImageParams = lazyZodSchema(() =>
       scratchFolder: z.string().startsWith('path:').max(4096).optional(),
       // For a copy being published: only files in the chat's own folder, whoever asks.
       sharedCopy: z.literal(true).optional(),
-      // As the page wrote it: an absolute or file: path, or one relative to the chat's folder.
+      // Older clients sent encoded attributes. New ones mark literal `&amp;` to avoid decoding twice.
+      literalAmpersands: z.literal(true).optional(),
       src: z.string().refine(isNativeChatVisualImageSrc, 'Invalid visual image source'),
       knownRevision: Revision.optional(),
       // Later pages of an image too large for one reply; bytes, a multiple of 3.

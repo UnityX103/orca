@@ -47,6 +47,7 @@ import {
   setStructuredSessionUnsentDraft,
   shouldCreateDedicatedItemTab
 } from './bot-item-tab'
+import { BOT_WORK_CHOICE_DEFAULTS } from '#shared/bots/settings/bot-work-choices'
 import { BotItemWriteRevisions } from './items/bot-item-write-revisions'
 import { BotItemsStore } from './items/bot-items-store'
 
@@ -108,9 +109,9 @@ describe('dedicated bot item tabs', () => {
     await eventually(() =>
       expect(r.host.collaboratorsForTests().sessions.get(primary)?.child?.phase).toBe('ready')
     )
-    await r.host.setSessionTabVisibility(primary, true)
+    await r.host.tabs.setSessionTabVisibility(primary, true)
     expect(await attachChat(r.host, HOME, 'thread-home')).toMatchObject({ ok: true })
-    await r.host.setSessionTabVisibility(HOME, true)
+    await r.host.tabs.setSessionTabVisibility(HOME, true)
     const bot = makeBot(HOME)
     const automations: Automation[] = []
     const itemWrites = new BotItemWriteRevisions()
@@ -123,61 +124,85 @@ describe('dedicated bot item tabs', () => {
       return target
     })
     const runtime = asRuntime({
-      ensureStructuredAgentSessionHost: async () => {},
-      bots: { list: () => [bot], enabled: () => true, assertEnabled: () => {} },
-      requireStore: () => ({
-        getFolderWorkspaces: () => [{ id: HOME_FOLDER_ID, folderPath: '/tmp/bots/finish-bot' }],
-        getBots: () => [bot],
-        getBotsIncludingPending: () => [bot]
-      }),
-      chatTabPeople: () => ['owner'],
-      chatTabPersonOf: () => 'owner' as const,
-      parts: { tabClose: { closeChatTabs } },
-      captureStructuredAgentSessionPresentation: () => ({ raw: null, saved: [] }),
-      currentLocalStructuredSessionPresentation: () => null,
-      retireStructuredAgentSessionTabFromSnapshot: vi.fn(),
-      removeCapturedStructuredSessionSavedTabs: vi.fn(),
-      publishStructuredAgentSessionTab: async ({ sessionId: sid }: { sessionId: string }) => {
-        await r.host.setSessionTabVisibility(sid, true)
-      },
-      getExistingOrchestrationDb: () => d,
-      getOrchestrationDb: () => d,
-      listAutomations: () => automations,
-      showAutomation: (id: string) => {
-        const found = automations.find((entry) => entry.id === id)
-        if (!found) {
-          throw new Error(`missing automation ${id}`)
+      parts: {
+        chatHost: { ensureStructuredAgentSessionHost: async () => {} },
+        host: {
+          requireStore: () => ({
+            getFolderWorkspaces: () => [{ id: HOME_FOLDER_ID, folderPath: '/tmp/bots/finish-bot' }],
+            getBots: () => [bot],
+            getBotsIncludingPending: () => [bot]
+          })
+        },
+        chats: {
+          chatTabPeople: () => ['owner'],
+          chatTabPersonOf: () => 'owner' as const,
+          teammateChatTabSessionIds: () => new Set<string>(),
+          captureStructuredAgentSessionPresentation: () => ({ raw: null, saved: [] }),
+          currentLocalStructuredSessionPresentation: () => null,
+          retireStructuredAgentSessionTabFromSnapshot: vi.fn(),
+          removeCapturedStructuredSessionSavedTabs: vi.fn(),
+          publishStructuredAgentSessionTab: async ({ sessionId: sid }: { sessionId: string }) => {
+            await r.host.tabs.setSessionTabVisibility(sid, true)
+          }
+        },
+        tabClose: { closeChatTabs },
+        orchestration: {
+          getExistingOrchestrationDb: () => d,
+          getOrchestrationDb: () => d
+        },
+        commands: {
+          automations: {
+            list: () => automations,
+            show: (id: string) => {
+              const found = automations.find((entry) => entry.id === id)
+              if (!found) {
+                throw new Error(`missing automation ${id}`)
+              }
+              return found
+            },
+            update: updateAutomation
+          }
+        },
+        bots: {
+          records: {
+            list: () => [bot],
+            enabled: () => true,
+            assertEnabled: () => {},
+            workChoices: () => BOT_WORK_CHOICE_DEFAULTS
+          },
+          lookAround: {
+            botOfLook: () => null,
+            botOfTidyUp: () => null,
+            get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
+          },
+          botItems: {
+            itemWrites,
+            store: () => ({
+              ...asyncItemsRemote(store),
+              byNumber: async (n: number) => store.byNumber(n),
+              get: async (uid: string) => store.get(uid),
+              links: async (uid: string) => store.links(uid),
+              link: async (...args: Parameters<BotItemsStore['link']>) => store.link(...args),
+              events: async (...args: Parameters<BotItemsStore['events']>) => store.events(...args)
+            }),
+            existingStore: async () => asyncItemsRemote(store),
+            chatRootOf: (id: string) => id,
+            chatSource: () => ({ kind: 'home' as const, title: 'Home Chat' }),
+            owningChat: ({ chatId }: { chatId: string }) => ({
+              id: chatId,
+              kind: 'chat',
+              title: null
+            }),
+            changed: vi.fn(),
+            sendOwedMail: async () => {},
+            numbers: { saw: vi.fn() },
+            views: async (records: ReturnType<BotItemsStore['get']>[]) =>
+              records.map((record) => ({
+                ...record,
+                links: record ? store.links(record.uid) : []
+              }))
+          }
         }
-        return found
-      },
-      updateAutomation,
-      lookAround: {
-        botOfLook: () => null,
-        botOfTidyUp: () => null,
-        get: () => ({ runs: [], suggestions: [], dismissals: [], tidyUp: { runs: [] } })
-      },
-      botItems: {
-        itemWrites,
-        store: () => ({
-          ...asyncItemsRemote(store),
-          byNumber: async (n: number) => store.byNumber(n),
-          get: async (uid: string) => store.get(uid),
-          links: async (uid: string) => store.links(uid),
-          link: async (...args: Parameters<BotItemsStore['link']>) => store.link(...args),
-          events: async (...args: Parameters<BotItemsStore['events']>) => store.events(...args)
-        }),
-        existingStore: async () => asyncItemsRemote(store),
-        chatRootOf: (id: string) => id,
-        chatSource: () => ({ kind: 'home' as const, title: 'Home Chat' }),
-        owningChat: ({ chatId }: { chatId: string }) => ({ id: chatId, kind: 'chat', title: null }),
-        changed: vi.fn(),
-        sendOwedMail: async () => {},
-        numbers: { saw: vi.fn() },
-        views: async (records: ReturnType<BotItemsStore['get']>[]) =>
-          records.map((record) => ({
-            ...record,
-            links: record ? store.links(record.uid) : []
-          }))
       }
     })
     runtimeRef = runtime
@@ -186,8 +211,10 @@ describe('dedicated bot item tabs', () => {
 
   it('scopes dedicated tabs to single-bot Home Chat items and formats titles cleanly', () => {
     const rt = asRuntime({
-      ensureStructuredAgentSessionHost: async () => {},
-      requireStore: () => ({})
+      parts: {
+        chatHost: { ensureStructuredAgentSessionHost: async () => {} },
+        host: { requireStore: () => ({}) }
+      }
     })
     expect(
       shouldCreateDedicatedItemTab({
@@ -261,7 +288,7 @@ describe('dedicated bot item tabs', () => {
   it('silently auto-recycles closed dedicated item tabs while keeping regular side-chat tabs open', async () => {
     const { rig: r, db: d, store, bot, runtime, closeChatTabs } = await setup(DEDICATED_A)
     expect(await attachChat(r.host, TASK_CHAT, 'thread-regular')).toMatchObject({ ok: true })
-    await r.host.setSessionTabVisibility(TASK_CHAT, true)
+    await r.host.tabs.setSessionTabVisibility(TASK_CHAT, true)
     const reader = readAgentSessionRecordStore()!
 
     const regularActor = { kind: 'bot' as const, botId: bot.id, chatId: TASK_CHAT }
@@ -315,7 +342,7 @@ describe('dedicated bot item tabs', () => {
   it('defers recycling while viewed or holding an unsent draft, and recycles once clear', async () => {
     const { rig: r, store, bot, runtime } = await setup(DEDICATED_A)
     expect(await attachChat(r.host, DEDICATED_B, 'thread-draft')).toMatchObject({ ok: true })
-    await r.host.setSessionTabVisibility(DEDICATED_B, true)
+    await r.host.tabs.setSessionTabVisibility(DEDICATED_B, true)
     const reader = readAgentSessionRecordStore()!
     const homeActor = { kind: 'bot' as const, botId: bot.id, chatId: HOME }
 
@@ -402,14 +429,14 @@ describe('dedicated bot item tabs', () => {
       },
       homeActor
     )
-    const run = d.createRun({
+    const run = d.runs.createRun({
       objective: 'worker',
       coordinatorHandle: null,
       coordinatorPaneKey: null,
       coordinatorOrcaSessionId: DEDICATED_C
     })
-    const task = d.createTask({ runId: run.id, spec: 'work' })
-    d.createDispatchContext({
+    const task = d.tasks.createTask({ runId: run.id, spec: 'work' })
+    d.dispatches.createDispatchContext({
       taskId: task.id,
       assigneeHandle: 'term_worker_1',
       creator: { kind: 'system' },
@@ -447,7 +474,7 @@ describe('dedicated bot item tabs', () => {
       homeActor
     )
     const item = store.get(added.uid)!
-    await r.host.setUserConversationName(DEDICATED_A, '#1 Old title', 'rename')
+    await r.host.mutations.setUserConversationName(DEDICATED_A, '#1 Old title', 'rename')
 
     // Worker started from Home Chat for this item routes to DEDICATED_A; starting inside DEDICATED_A needs no override.
     const homeContext = asStub<Parameters<typeof checkedWorkerOrigin>[1]>({
@@ -496,7 +523,7 @@ describe('dedicated bot item tabs', () => {
     // Renaming the item updates its auto-generated tab title, but preserves a manual user rename.
     await maybeRenameDedicatedBotItemTab(runtime, item, 'Old title', 'New title')
     expect(reader.getRecord(DEDICATED_A)?.conversationName).toBe('#1 New title')
-    await r.host.setUserConversationName(DEDICATED_A, 'My custom tab name', 'rename')
+    await r.host.mutations.setUserConversationName(DEDICATED_A, 'My custom tab name', 'rename')
     await maybeRenameDedicatedBotItemTab(runtime, item, 'New title', 'Another title')
     expect(reader.getRecord(DEDICATED_A)?.conversationName).toBe('My custom tab name')
 

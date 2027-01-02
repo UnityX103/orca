@@ -9,16 +9,16 @@ import {
 /** Combines photo + staged file/video draft attachments for a bot item comment box. */
 export function useBotItemCommentDraftAttachments(args: {
   client: RpcClient | null
-  uid: string
+  draftKey: string
   attachTo: string | null
   online: boolean
   editText: (change: (text: string) => string) => void
   showToast: (message: string) => void
 }) {
-  const { client, uid, attachTo, online, editText, showToast } = args
+  const { client, draftKey, attachTo, online, editText, showToast } = args
   const photos = useBotDraftImages({
     client,
-    draftKey: uid,
+    draftKey,
     sessionId: attachTo,
     editText,
     showToast
@@ -26,7 +26,7 @@ export function useBotItemCommentDraftAttachments(args: {
   const files = useMobileNativeChatFileAttachments({
     client,
     sessionId: attachTo,
-    scopeKey: uid,
+    scopeKey: draftKey,
     enabled: online && Boolean(attachTo),
     showToast
   })

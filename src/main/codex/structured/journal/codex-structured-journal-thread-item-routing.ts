@@ -5,6 +5,7 @@ import type {
   CodexJournalTranslatorDeps
 } from './codex-structured-journal-contracts'
 import type { CodexJournalTurnBoundaries } from './codex-structured-journal-translation-turn-boundaries'
+import { readCodexTurnId } from '../../app-server/codex-structured-thread-facts'
 import { readCodexThreadItem } from '../items/codex-thread-item-identity'
 import {
   readCodexNotificationThreadItem,
@@ -16,13 +17,13 @@ import type { CodexStructuredSessionEvent } from '../session-lifecycle/codex-str
 type ThreadItemEvent = Extract<CodexStructuredSessionEvent, { type: 'notification' }>
 
 /** Null means no arm claimed the item; the caller falls back to a generic row. */
-export type CodexThreadItemRouting = CodexJournalTranslationAdmission | null
+type CodexThreadItemRouting = CodexJournalTranslationAdmission | null
 
 export function createCodexThreadItemRouter(input: {
   deps: Pick<CodexJournalTranslatorDeps, 'dispatchRequestOrigin' | 'onUserMessageEcho'>
   items: Pick<CodexJournalItems, 'handle' | 'citations'>
   turnBoundaries: Pick<CodexJournalTurnBoundaries, 'attributeRequest'>
-  genericFrames: Pick<CodexJournalGenericFrames, 'appendUnhandled'>
+  genericFrames: Pick<CodexJournalGenericFrames, 'appendUnhandled' | 'observeOutput'>
 }): (event: ThreadItemEvent) => CodexThreadItemRouting {
   return (event) => {
     if (event.method === 'rawResponseItem/completed') {
@@ -32,6 +33,9 @@ export function createCodexThreadItemRouter(input: {
       return null
     }
     const subagentItem = readCodexNotificationThreadItem(event.params, readCodexThreadItem)
+    if (event.method === 'item/started' && subagentItem && subagentItem.type !== 'userMessage') {
+      input.genericFrames.observeOutput(event.threadId, readCodexTurnId(event.params))
+    }
     // The host records child activity; duplicating it here would create extra rows.
     if (subagentItem && readCodexSubagentActivity(subagentItem) !== null) {
       return CODEX_JOURNAL_ADMITTED

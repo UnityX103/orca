@@ -1,6 +1,6 @@
 import type { TaskListReadInput } from './task-list-read'
 import { hashKey, type QueryClient } from '@tanstack/react-query'
-import type { TaskProvider } from '../../../../src/shared/work-items/task-providers'
+import type { TaskProvider } from '#shared/work-items/task-providers'
 import { translate } from '../../i18n/mobile-i18n'
 import { hostQueryPersistenceOf } from '../../query/host-query-persistence'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -39,7 +39,7 @@ class UnavailableGitLabInboxError extends Error {
   }
 }
 
-export type SingleStreamReadInputs = {
+type SingleStreamReadInputs = {
   fetchGitHubItemsPage: (
     requestClient: RpcClient,
     queriedRepos: RepoSummary[],

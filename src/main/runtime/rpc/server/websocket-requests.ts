@@ -1,6 +1,8 @@
 import type { WebSocket } from 'ws'
 import { routeOwnerDeviceViewRequest } from '../../../bots/team-share/teammate-peer-view-request'
-import type { OrcaRuntimeService } from '../../orca-runtime'
+import type { RuntimeBotsPart } from '../../agent-session/runtime-bots-part'
+import type { RuntimeHostPart } from '../../construction/runtime-host-part'
+import type { RuntimeWorkspacesPart } from '../../workspaces/runtime-workspaces-part'
 import type { RpcRequest } from '../core'
 import type { RpcDispatcher } from '../dispatcher'
 import type { AuthenticatedMobileSocket } from '../mobile/mobile-socket-wiring'
@@ -36,10 +38,13 @@ type WebSocketRequestsHost = {
   deviceRequests: Pick<DeviceRequests, 'dispatch'>
   pairedDeviceContexts: Pick<PairedDeviceContexts, 'contextFor'>
   dispatcher: Pick<RpcDispatcher, 'ensureMethodLoaded'>
-  runtime: Pick<
-    OrcaRuntimeService,
-    'bots' | 'getClientDefaultScopeHost' | 'ownsRecipeWorkspaceRemoval'
-  >
+  runtime: {
+    parts: {
+      bots: Pick<RuntimeBotsPart, 'records'>
+      host: Pick<RuntimeHostPart, 'getClientDefaultScopeHost'>
+    }
+  }
+  workspaces: Pick<RuntimeWorkspacesPart, 'ownsRecipeWorkspaceRemoval'>
   buildError: BuildRpcError
 }
 
@@ -129,7 +134,7 @@ export class WebSocketRequests {
     const route = routeOwnerDeviceViewRequest(
       request,
       { deviceId: device.deviceId, view: authenticatedSocket?.device.teammateView },
-      this.host.runtime.bots.list()
+      this.host.runtime.parts.bots.records.list()
     )
     if (route.kind === 'refused') {
       reply(
@@ -231,7 +236,7 @@ export class WebSocketRequests {
       const localRequest = relayPhoneRequest(
         {
           relay: this.host.serverRelay.relay,
-          runtime: this.host.runtime,
+          workspaces: this.host.workspaces,
           buildError: this.host.buildError
         },
         request,

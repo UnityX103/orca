@@ -1,3 +1,4 @@
+import { BotToolAddressError } from '#shared/bot-tool-sign-in'
 import { BotFailureError } from '../../../../shared/bots/core/bot-failure-copy'
 import { HostCopyError } from '../../../../shared/host-copy/host-copy-error'
 import { BranchSwitchCollisionError } from '../../../git/worktrees/checkout/branch-switch-target'
@@ -31,6 +32,7 @@ import { computerUseErrorRecoveryData } from '../../../../shared/computer/comput
 import { COMPUTER_ERROR_CODES } from '../../../../shared/computer/computer-use-runtime-types'
 import { TerminalSplitOutcomeError } from '../../../../shared/workspace-layout/terminal-topology/terminal-split-outcome'
 import { WslHostWindowsDriveRefusalError } from '../../../../shared/remote-runtime/wsl-hosts/wsl-host-windows-drive-refusal'
+import { WslProjectNeedsHostError } from '#shared/remote-runtime/wsl-hosts/wsl-project-needs-host-refusal'
 import { StructuredSessionTeardownRefusedError } from '../../../../shared/worktree/removal/structured-session-teardown-refusal'
 import { WorktreeRecycleHostOccupancyError } from '../../../../shared/worktree/recycle/worktree-recycle-occupancy'
 import { wslDistroHoldRpcFailure } from '../../../../shared/remote-runtime/wsl-hosts/wsl-distro-stopped-hold'
@@ -111,6 +113,7 @@ const STRUCTURED_RUNTIME_PASSTHROUGH_CODES: ReadonlySet<string> = new Set([
   'selector_ambiguous',
   // A refused worker-start names its flag in data; a plain Error('selector_not_found') keeps the bare code.
   'selector_not_found',
+  'wsl_distro_stopped',
   'run_not_found',
   'run_home_unreachable',
   'run_required',
@@ -214,7 +217,7 @@ export function mapRuntimeError(id: string, meta: RpcEnvelopeMeta, error: unknow
     return errorResponse(id, meta, error.code, message, { effectsApplied: false })
   }
   if (error instanceof McpServersError) {
-    return errorResponse(id, meta, error.code, message)
+    return errorResponse(id, meta, error.code, message, error.data)
   }
   // A recipe workspace removal keeps its environment's own code (archive hook, PTY stop, selector).
   if (
@@ -228,10 +231,12 @@ export function mapRuntimeError(id: string, meta: RpcEnvelopeMeta, error: unknow
     error instanceof TerminalSplitOutcomeError ||
     error instanceof SparsePresetValidationError ||
     error instanceof WslHostWindowsDriveRefusalError ||
+    error instanceof WslProjectNeedsHostError ||
     error instanceof StructuredSessionTeardownRefusedError ||
     error instanceof WorktreeRecycleHostOccupancyError ||
     error instanceof BotSessionRefusedError ||
     error instanceof BotFailureError ||
+    error instanceof BotToolAddressError ||
     error instanceof HostCopyError
   ) {
     // Keep the existing RPC code while preserving structured details.

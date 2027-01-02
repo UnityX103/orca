@@ -1,4 +1,4 @@
-import { getAppEnvironment } from '../../../../shared/app-lifecycle/app-environment'
+import { getAppEnvironment } from '#shared/app-lifecycle/app-environment'
 import type { IpcHandleRegistrar } from '../../lazy-ipc-handle-group'
 import { constants } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
@@ -10,14 +10,15 @@ import {
   resolveLocalRenamePaths,
   resolveLocalRequestPath
 } from '../../../filesystem/access/local-file-access-resolution'
-import type { LocalFileAccess } from '../../../../shared/file-access/local-file-access'
+import type { LocalFileAccess } from '#shared/file-access/local-file-access'
 import {
   FileWriteRefusedError,
   type LocalFileRenameResult
-} from '../../../../shared/file-write/file-write-disk-precondition'
+} from '#shared/file-write/file-write-disk-precondition'
 import { SshHostNotServedError } from '../../../providers/ssh-host-not-served-error'
 import { resolveLocalDroppedPathsForAgent } from './dropped-path-resolution'
-import type { SshMutationExpectation } from '../../../../shared/remote-runtime/ssh/ssh-types'
+import { assertLocalFileMutationHost } from './local-file-mutation-host'
+import type { SshMutationExpectation } from '#shared/remote-runtime/ssh/ssh-types'
 import { assertSshMutationExpectation } from '../../../ssh/connection/authority/ssh-connection-generation'
 import { renameLocalPathSerializedByDestination } from '../../../filesystem/destination-serialized-local-rename'
 import {
@@ -27,11 +28,11 @@ import {
 import type {
   ImportItemResult,
   ResolveDroppedPathsResult
-} from '../../../../shared/file-import/filesystem-import-result'
+} from '#shared/file-import/filesystem-import-result'
 import type {
   StagedRuntimeUploadSource as StagedExternalImportSource,
   RuntimeUploadFileStreamRequest
-} from '../../../../shared/file-import/runtime-upload-staging-contract'
+} from '#shared/file-import/runtime-upload-staging-contract'
 import { importOneSource } from '../imports/filesystem-import-local'
 import {
   stagedRuntimeUploadByteLength,
@@ -40,8 +41,8 @@ import {
 import { streamExternalFileToRuntime } from '../../runtime-transfers/runtime-upload-file-stream'
 import { abortWhenRendererGone } from '../../renderer-requests/renderer-lifetime-abort'
 import { sweepAbandonedRuntimeUploadTempPath } from '../../runtime-transfers/runtime-upload-temp-sweep'
-import { parseRelayedWslHostEnvironmentId } from '../../../../shared/remote-runtime/relay/relayed-wsl-host-id'
-import { resolveEnvironment } from '../../../../shared/remote-runtime/host-store/runtime-environment-store'
+import { parseRelayedWslHostEnvironmentId } from '#shared/remote-runtime/relay/relayed-wsl-host-id'
+import { resolveEnvironment } from '#shared/remote-runtime/host-store/runtime-environment-store'
 import { windowsFsPath } from '../../../wsl/filesystem/wsl-unc-drive-fs-path'
 import { withLocalRecycleFileAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
 
@@ -54,15 +55,7 @@ export function registerFilesystemMutationHandlers(store: Store, ipc: IpcHandleR
       _event,
       args: { filePath: string; connectionId?: string } & FilesystemMutationExpectation
     ): Promise<void> => {
-      assertSshMutationExpectation(
-        args.connectionId,
-        args.expectedSshTargetId,
-        args.expectedSshConnectionGeneration,
-        args.expectedExecutionHostId
-      )
-      if (args.connectionId) {
-        throw new SshHostNotServedError(args.connectionId)
-      }
+      assertLocalFileMutationHost(args)
       const filePath = await resolveDesktopAuthorizedPath(args.filePath, store)
       await withLocalRecycleFileAction(
         store,
@@ -79,15 +72,7 @@ export function registerFilesystemMutationHandlers(store: Store, ipc: IpcHandleR
       _event,
       args: { dirPath: string; connectionId?: string } & FilesystemMutationExpectation
     ): Promise<void> => {
-      assertSshMutationExpectation(
-        args.connectionId,
-        args.expectedSshTargetId,
-        args.expectedSshConnectionGeneration,
-        args.expectedExecutionHostId
-      )
-      if (args.connectionId) {
-        throw new SshHostNotServedError(args.connectionId)
-      }
+      assertLocalFileMutationHost(args)
       const dirPath = await resolveDesktopAuthorizedPath(args.dirPath, store)
       await withLocalRecycleFileAction(
         store,
@@ -110,15 +95,7 @@ export function registerFilesystemMutationHandlers(store: Store, ipc: IpcHandleR
         access?: LocalFileAccess
       } & FilesystemMutationExpectation
     ): Promise<LocalFileRenameResult> => {
-      assertSshMutationExpectation(
-        args.connectionId,
-        args.expectedSshTargetId,
-        args.expectedSshConnectionGeneration,
-        args.expectedExecutionHostId
-      )
-      if (args.connectionId) {
-        throw new SshHostNotServedError(args.connectionId)
-      }
+      assertLocalFileMutationHost(args)
       // Preserve both leaves: rename acts on directory entries, including links; opened documents can move outside project roots.
       const { from, to } = await resolveLocalRenamePaths(
         args.oldPath,
@@ -152,15 +129,7 @@ export function registerFilesystemMutationHandlers(store: Store, ipc: IpcHandleR
         connectionId?: string
       } & FilesystemMutationExpectation
     ): Promise<void> => {
-      assertSshMutationExpectation(
-        args.connectionId,
-        args.expectedSshTargetId,
-        args.expectedSshConnectionGeneration,
-        args.expectedExecutionHostId
-      )
-      if (args.connectionId) {
-        throw new SshHostNotServedError(args.connectionId)
-      }
+      assertLocalFileMutationHost(args)
       // Resolve sourcePath through symlinks because copyFile dereferences its source.
       const sourcePath = await resolveDesktopAuthorizedPath(args.sourcePath, store)
       const destinationPath = await resolveDesktopAuthorizedPath(args.destinationPath, store, {
@@ -194,15 +163,7 @@ export function registerFilesystemMutationHandlers(store: Store, ipc: IpcHandleR
         access?: LocalFileAccess
       } & FilesystemMutationExpectation
     ): Promise<{ results: ImportItemResult[] }> => {
-      assertSshMutationExpectation(
-        args.connectionId,
-        args.expectedSshTargetId,
-        args.expectedSshConnectionGeneration,
-        args.expectedExecutionHostId
-      )
-      if (args.connectionId) {
-        throw new SshHostNotServedError(args.connectionId)
-      }
+      assertLocalFileMutationHost(args)
 
       // Authorize before copying; opened-document images may target that document's own folder.
       const resolvedDest = await resolveLocalRequestPath(

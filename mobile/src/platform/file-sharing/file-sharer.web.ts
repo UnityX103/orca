@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
-import { parseExecutionHostId } from '../../../../src/shared/execution-host/execution-host'
+import { parseExecutionHostId } from '#shared/execution-host/execution-host'
 import {
   encodeChatAttachmentShareRelativePath,
   encodeTerminalArtifactShareRelativePath
-} from '../../../../src/shared/native-chat/attachments/chat-attachment-file-share-ref'
+} from '#shared/native-chat/attachments/chat-attachment-file-share-ref'
 import { translate } from '../../i18n/mobile-i18n'
 import type { BridgeFileShareParams } from '../../mobile-web-shell/bridge/native-capabilities/bridge-native-verbs'
 import {
@@ -11,6 +11,7 @@ import {
   useNativeVerbs
 } from '../../mobile-web-shell/bridge/native-capabilities/use-native-verbs'
 import { useWorkspaceExecutionHost } from '../../navigation/workspace-execution-host'
+import { isRpcDeliveryUnknown } from '../../transport/rpc/rpc-delivery-ambiguity'
 import {
   FileShareRefusedError,
   type FileSaveDestination,
@@ -174,6 +175,26 @@ export function useFileSharer(): FileSharer | null {
             try {
               await verbs.saveVideo({ ...file, ...host })
             } catch (error) {
+              // The copy may still reach the gallery, so an offered Retry could add a duplicate.
+              if (isRpcDeliveryUnknown(error)) {
+                throw new FileShareRefusedError(
+                  translate(
+                    'files.filePreviewShare.videoSaveUnconfirmed',
+                    'Couldn’t confirm the save. Check your gallery before saving again.'
+                  )
+                )
+              }
+              if (
+                error instanceof NativeVerbError &&
+                error.reason === 'native_image_permission_denied'
+              ) {
+                throw new FileShareRefusedError(
+                  translate(
+                    'chat.nativeChatImageViewer.photosAccessDenied',
+                    'Allow Orca to add photos in Settings'
+                  )
+                )
+              }
               throw withRefusalCopy(
                 error,
                 translate(

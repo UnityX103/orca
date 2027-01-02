@@ -20,5 +20,5 @@ export {
   type NativeChatNoteMark,
   type NativeChatNoteTimeDigits,
   type NativeChatNotesSource
-} from '../../../../../../shared/native-chat/media-notes/media-notes-model'
+} from '#shared/native-chat/media-notes/media-notes-model'
 export { nativeChatNotesText, type NativeChatMediaNote } from './native-chat-image-notes'

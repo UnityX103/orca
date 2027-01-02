@@ -2,8 +2,8 @@ import { createOutputSink } from '@orca/process-host/bounded-output-sink'
 import type { ChildProcess, ExecFileOptions } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import type { GitStderrProgressTimeout } from '../git-exec-options'
-import { boundChildOutputAfterExit } from '../../../../shared/process-streams/bounded-child-output-drain'
-import type { GitAdmissionTier } from '../../../../shared/rpc-contract/source-control/git-admission-tier-params'
+import { boundChildOutputAfterExit } from '#shared/process-streams/bounded-child-output-drain'
+import type { GitAdmissionTier } from '#shared/rpc-contract/source-control/git-admission-tier-params'
 import { hasLocalCommandSelection } from '../../../command-path/command-path-resolver'
 import {
   isWorkerChildStdinWriteError,
@@ -35,6 +35,8 @@ export type ExecFileCaptureOptions = Omit<ExecFileOptions, 'timeout'> &
     spawnOnWorkerThread?: boolean
     /** Native Git only: launch an owned group and retain it after abnormal stop until proof. */
     ownedPosixGroup?: boolean
+    /** Wait between SIGTERM and SIGKILL when stopping the owned group. */
+    terminationGraceMs?: number
     /** Rechecked synchronously at the spawn call, after any async executable resolution (so it keeps POSIX launches on main). */
     canStart?: () => boolean
     canDispatch?: () => boolean
@@ -42,7 +44,7 @@ export type ExecFileCaptureOptions = Omit<ExecFileOptions, 'timeout'> &
     gitEnvRecipe?: GitEnvRecipe
   }
 
-export type ExitDrainOptions = { boundOutputAfterExit?: boolean }
+type ExitDrainOptions = { boundOutputAfterExit?: boolean }
 
 type CaptureOptions = {
   cwd?: string | URL
@@ -51,6 +53,7 @@ type CaptureOptions = {
   encoding?: string | null
   maxBuffer: number
   ownedPosixGroup?: boolean
+  terminationGraceMs?: number
   errorCommand?: string
   onOverflow?: (error: Error) => void
   onError?: (error: Error) => void
@@ -157,7 +160,9 @@ export function workerExecFile(
       ...(process.platform === 'win32' && boundOutputAfterExit
         ? { boundOutputAfterExit: true as const }
         : {}),
-      ...(options.ownedPosixGroup ? { terminationBarrier: true as const } : {})
+      ...(options.ownedPosixGroup
+        ? { terminationBarrier: true as const, terminationGraceMs: options.terminationGraceMs }
+        : {})
     })
   )
 }

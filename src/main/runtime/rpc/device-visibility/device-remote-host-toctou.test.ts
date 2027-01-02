@@ -532,34 +532,59 @@ describe('device remote-host zero-match fail-closed and cache-invalidation TOCTO
             : null,
       getPtyExecutionHostMetadata: (ptyId: string) =>
         ptyId === 'ssh-pty' ? { executionHostId: 'ssh:box-1' } : { executionHostId: 'local' },
-      registerSubscriptionCleanup: (id: string, fn: () => void) => {
-        cleanups.set(id, fn)
-      },
-      cleanupSubscription: cleanupSpy,
-      observeClientHostedPageSnapshots: observeSpy,
-      forgetClientHostedPageObservation: vi.fn(),
-      listMobileSessionTabs: async () => ({
-        worktree: localRow.id,
-        activeTabId: 'tab-local',
-        tabs: [
-          {
-            type: 'terminal',
-            id: 'tab-local',
-            title: 'local-shell',
-            parentTabId: 'tab-local',
-            leafId: 'leaf-local',
-            ptyId: 'local-pty',
-            status: 'ready',
-            terminal: 'term-local-handle',
-            isActive: true
+      parts: {
+        host: { requireStore: () => store },
+        bots: { records: { list: () => [] } },
+        catalog: { readAgentWorkspaceSet: async () => null },
+        records: {
+          getTerminalPtyIdForHandle: (handle: string) =>
+            handle === 'term-ssh-handle'
+              ? 'ssh-pty'
+              : handle === 'term-local-handle'
+                ? 'local-pty'
+                : null
+        },
+        launches: {
+          getPtyExecutionHostMetadata: (ptyId: string) =>
+            ptyId === 'ssh-pty' ? { executionHostId: 'ssh:box-1' } : { executionHostId: 'local' }
+        },
+        events: {
+          subscriptions: {
+            register: (id: string, fn: () => void) => {
+              cleanups.set(id, fn)
+            },
+            cleanup: cleanupSpy
+          },
+          agentList: { subscribe: () => () => {} }
+        },
+        sidebar: { sidebarFacts: null },
+        chats: { restoreStructuredAgentSessionTabs: async () => {} },
+        tabs: {
+          observeClientHostedPageSnapshots: observeSpy,
+          forgetClientHostedPageObservation: vi.fn(),
+          listMobileSessionTabs: async () => ({
+            worktree: localRow.id,
+            activeTabId: 'tab-local',
+            tabs: [
+              {
+                type: 'terminal',
+                id: 'tab-local',
+                title: 'local-shell',
+                parentTabId: 'tab-local',
+                leafId: 'leaf-local',
+                ptyId: 'local-pty',
+                status: 'ready',
+                terminal: 'term-local-handle',
+                isActive: true
+              }
+            ]
+          }),
+          onMobileSessionTabsChanged: (listener: (snapshot: unknown) => void) => {
+            onChangedListener = listener
+            return stopListeningSpy
           }
-        ]
-      }),
-      onMobileSessionTabsChanged: (listener: (snapshot: unknown) => void) => {
-        onChangedListener = listener
-        return stopListeningSpy
-      },
-      onAgentListChanged: () => () => {}
+        }
+      }
     } as unknown as OrcaRuntimeService
     const guards = createDeviceRpcContextGuards(runtime, EXCLUDE_POLICY)
     const subscribeMethod = SESSION_TAB_METHODS.find((m) => m.name === 'session.tabs.subscribe')!

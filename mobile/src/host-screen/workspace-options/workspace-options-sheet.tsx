@@ -1,6 +1,5 @@
-import { useMemo, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, type ReactNode } from 'react'
 import { View } from 'react-native'
-import { useBackClaim } from '../../navigation/use-back-claim'
 import {
   BottomDrawer,
   OptionPager,
@@ -12,7 +11,7 @@ import {
   getShownWorkspaceViewSections,
   type WorkspaceViewOptionKey,
   type WorkspaceViewSection
-} from '../../../../src/shared/workspace-view/workspace-view-options'
+} from '#shared/workspace-view/workspace-view-options'
 import type { Translate } from '../../i18n/mobile-i18n'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import {
@@ -210,7 +209,7 @@ function WorkspaceOptionsContent({
         hasRemoteHosts: model.hostFilter.hasRemote,
         projectCount: model.uniqueRepos.length,
         mayHaveServerHosts: model.mayHaveServerHosts,
-        supportsCardDisplayOptions: false
+        supportsCardDisplayOptions: model.supportsCardDisplayOptions ?? false
       })
     )
   ).map(({ section, options }) => ({
@@ -222,17 +221,19 @@ function WorkspaceOptionsContent({
     .flatMap(({ options }) => options)
     .find((option) => option.key === pager.page)
   const pageControl = pageOption ? WORKSPACE_OPTION_CONTROLS[pageOption.key] : null
-  // Back from a page returns to the main sheet; the drawer's own claim closes it from there.
-  useBackClaim(
-    pageOption
-      ? () => {
-          pager.close()
-          return true
-        }
-      : null
-  )
+  // A live list or card style refresh can remove the active page. Reset the slide with it.
+  const { page: activePage, forget } = pager
+  useLayoutEffect(() => {
+    if (activePage && !pageControl) {
+      forget()
+    }
+  }, [activePage, pageControl, forget])
   const title = t('hostScreen.workspaceOptionsSheet.workspaceOptions', 'Workspace options')
-  const done = { label: t('hostScreen.workspaceOptionsSheet.done', 'Done'), onPress: onDone }
+  const done = {
+    label: t('hostScreen.workspaceOptionsSheet.done', 'Done'),
+    symbol: 'check' as const,
+    onPress: onDone
+  }
   const page =
     pageOption && pageControl?.kind === 'page' ? (
       <>
@@ -255,6 +256,7 @@ function WorkspaceOptionsContent({
         subtitle={model.pendingLine ?? undefined}
         leading={{
           label: t('hostScreen.workspaceOptionsSheet.reset', 'Reset'),
+          symbol: 'reset',
           onPress: settings.clearFilters,
           disabled: model.activeFilterCount === 0
         }}

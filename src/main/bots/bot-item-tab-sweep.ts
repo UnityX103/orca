@@ -27,17 +27,17 @@ export async function closeFinishedDedicatedItemTabs(
   if (!host || host.deps.store.readOnly) {
     return 0
   }
-  const itemsStore = await runtime.botItems?.existingStore?.().catch(() => null)
+  const itemsStore = await runtime.parts.bots.botItems?.existingStore?.().catch(() => null)
   if (!itemsStore) {
     return 0
   }
   const store = host.deps.store
-  const bots = runtime.bots.list()
+  const bots = runtime.parts.bots.records.list()
   const botByHome = new Map<string, Bot>(
     bots.map((bot) => [folderWorkspaceKey(bot.folderWorkspaceId), bot])
   )
   const lineageRootOf = createCanonicalOrcaSessionResolver(conversationRecordReader(store))
-  const teammateTabs = runtime.teammateChatTabSessionIds?.()
+  const teammateTabs = runtime.parts.chats.teammateChatTabSessionIds?.()
   const visibleByBot = new Map<Bot, { sessionId: OrcaSessionId; ids: OrcaSessionId[] }[]>()
   for (const visibleId of store.listVisibleSessionIds()) {
     if (!isOrcaSessionId(visibleId)) {
@@ -51,7 +51,7 @@ export async function closeFinishedDedicatedItemTabs(
     if (
       !bot ||
       host.reads.subscriberCount(visibleId) > 0 ||
-      isHeldInTeammateTab(visibleId, runtime, teammateTabs)
+      isHeldInTeammateTab(visibleId, runtime.parts.chats, teammateTabs)
     ) {
       continue
     }

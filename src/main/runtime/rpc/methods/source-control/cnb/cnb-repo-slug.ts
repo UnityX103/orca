@@ -27,7 +27,7 @@ export async function resolveCnbRepoSlug(
   }
   const localGitExecOptions =
     preloaded?.localGitExecOptions ??
-    getLocalProjectWorktreeGitOptions(runtime.requireStore(), repo)
+    getLocalProjectWorktreeGitOptions(runtime.parts.host.requireStore(), repo)
   return guardWslUncPathAccess(
     repo.path,
     () =>

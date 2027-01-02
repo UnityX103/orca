@@ -206,6 +206,7 @@
 !macroend
 
 Var orcaBusyFileDeadline
+Var orcaRecheckPending
 !macro customCheckAppRunning
   Push $0
   Push $1
@@ -247,6 +248,7 @@ Var orcaBusyFileDeadline
   !ifmacrodef ORCA_BANNER_STAGE_WAIT
     !insertmacro ORCA_BANNER_STAGE_WAIT
   !endif
+  StrCpy $orcaRecheckPending 0
 
   ${Do}
     ; $3 is this pass's start; $1 is how far past the grace deadline it is.
@@ -430,10 +432,18 @@ Var orcaBusyFileDeadline
       ${EndIf}
       DetailPrint "$(appClosing)"
     ${ElseIf} $2 != ""
-      ; A fresh scan 2 s after the first termination still finds something: TerminateProcess was
-      ; refused or the app keeps starting again.
+      ; Check how long the process list has stayed busy since the first close attempt.
       IntOp $4 $3 - $2
       ${If} $4 >= 2000
+!ifndef BUILD_UNINSTALLER
+        ; This pass counted processes before asking them to exit. Recheck once before prompting.
+        ${If} $orcaRecheckPending == 0
+        ${AndIf} $R7 != 0
+          StrCpy $orcaRecheckPending 1
+          Sleep 100
+          ${Continue}
+        ${EndIf}
+!endif
         ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDCANCEL`
           !insertmacro ORCA_RELEASE_OWNED_INSTALL_LOCK
           Quit
@@ -442,6 +452,7 @@ Var orcaBusyFileDeadline
         !insertmacro ORCA_ACQUIRE_OWNED_INSTALL_LOCK $9
         !insertmacro ORCA_SET_BUSY_FILE_GRACE $R8 $orcaBusyFileDeadline
         StrCpy $2 ""
+        StrCpy $orcaRecheckPending 0
       ${EndIf}
     ${ElseIf} $R0 = -1
     ${AndIf} $1 >= 2000
@@ -499,4 +510,9 @@ Var orcaBusyFileDeadline
   Pop $2
   Pop $1
   Pop $0
+!ifndef BUILD_UNINSTALLER
+  ; Redefines electron-builder's uninstallOldVersion macro, which is inserted next. NSIS allows that from
+  ; inside a macro only if the other one was defined later, as here.
+  !include "${ORCA_OLD_VERSION_REMOVAL}"
+!endif
 !macroend

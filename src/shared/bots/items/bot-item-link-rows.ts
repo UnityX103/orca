@@ -328,7 +328,7 @@ export function botItemWorkerRow(
     key: link.ref,
     title: link.title ?? link.ref,
     state: botItemWorkerState(link.state),
-    ...(link.idle ? { idle: true as const } : {}),
+    ...(link.state === 'working' && link.idle === true ? { idle: true as const } : {}),
     ...(link.agent ? { agent: link.agent } : {}),
     startedAt: link.startedAt ?? 0,
     ...(link.settledAt !== null ? { settledAt: link.settledAt } : {}),

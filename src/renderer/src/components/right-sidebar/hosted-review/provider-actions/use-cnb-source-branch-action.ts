@@ -14,7 +14,7 @@ export function useCnbSourceBranchAction({
 }: {
   review: HostedReviewActionInfo
   repo: Repo
-  onRefreshReview: () => Promise<void>
+  onRefreshReview: () => Promise<unknown>
   setActionError: (message: string | null) => void
 }) {
   const t = useTranslate()
@@ -22,7 +22,7 @@ export function useCnbSourceBranchAction({
   const [deletingSourceBranch, setDeletingSourceBranch] = useState(false)
   const handleDeleteSourceBranch = async (): Promise<void> => {
     const { cnbSourceBranch: branch, headSha: expectedHeadSha, url } = review
-    if (review.provider !== 'cnb' || !branch || !expectedHeadSha || deletingSourceBranch) {
+    if (review.provider !== 'cnb' || !branch || !expectedHeadSha || !url || deletingSourceBranch) {
       return
     }
     setDeletingSourceBranch(true)

@@ -37,7 +37,9 @@ const storedHydrationSchema = z.object({
   glabInstalled: z.boolean(),
   linearConnected: z.boolean(),
   cnbAvailable: z.boolean().optional(),
-  linearWorkspaceId: z.string().nullable().optional()
+  linearWorkspaceId: z.string().nullable().optional(),
+  linearNeedsReconnect: z.boolean().optional(),
+  linearTeamIds: z.array(z.string()).optional()
 })
 
 export const taskHydrationStorage: PersistedHostFamily<TaskHydration> = {
@@ -57,7 +59,11 @@ export const taskHydrationStorage: PersistedHostFamily<TaskHydration> = {
       ...(hydration.cnbAvailable !== undefined ? { cnbAvailable: hydration.cnbAvailable } : {}),
       ...(hydration.linearWorkspaceId === undefined
         ? {}
-        : { linearWorkspaceId: hydration.linearWorkspaceId })
+        : { linearWorkspaceId: hydration.linearWorkspaceId }),
+      ...(hydration.linearNeedsReconnect === undefined
+        ? {}
+        : { linearNeedsReconnect: hydration.linearNeedsReconnect }),
+      ...(hydration.linearTeamIds ? { linearTeamIds: hydration.linearTeamIds } : {})
     })
   }
 }

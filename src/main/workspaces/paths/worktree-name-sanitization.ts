@@ -1,12 +1,12 @@
-import { escapeWindowsDeviceName } from '../../../shared/browser/downloads/browser-download-filename'
-import { wslDistroForCommand } from '../../../shared/file-access/wsl-paths'
-import { foldLatinAccents } from '../../../shared/text/latin-accent-folding'
+import { escapeWindowsDeviceName } from '#shared/browser/downloads/browser-download-filename'
+import { wslDistroForCommand } from '#shared/file-access/wsl-paths'
+import { foldLatinAccents } from '#shared/text/latin-accent-folding'
 import {
   containsEmoji,
   replaceKnownEmojiWithShortcodes,
   setEmojiShortcodeDatasetLoader
-} from '../../../shared/text/emoji-shortcode-catalog'
-import { clampUtf8TextPrefix } from '../../../shared/text/utf8-byte-limits'
+} from '#shared/text/emoji-shortcode-catalog'
+import { clampUtf8TextPrefix } from '#shared/text/utf8-byte-limits'
 import { requireEmojiShortcodeDataset } from './deferred-emoji-shortcode-dataset'
 
 setEmojiShortcodeDatasetLoader(requireEmojiShortcodeDataset)

@@ -11,7 +11,7 @@ import {
   deriveFolderWorkspaceHost,
   folderCatalogOf
 } from '../../workspaces/catalog/workspace-selector-candidates'
-import type { DeviceVisibilityRuntime } from './device-visibility-scope'
+import { runtimeStoreOf, type DeviceVisibilityRuntime } from './device-visibility-scope'
 import {
   emptyExcludedStoreIndex,
   isExcludedConnectionId,
@@ -114,15 +114,10 @@ export function buildSyncExcludedStoreIndex(
 }
 
 export async function collectExcludedStoreIndex(
-  runtime: Pick<DeviceVisibilityRuntime, 'requireStore'>,
+  runtime: Pick<DeviceVisibilityRuntime, 'parts' | 'requireStore'>,
   isOwnWslHost?: OwnWslHostLookup
 ): Promise<ExcludedStoreIndex> {
-  let store: RuntimeStore | null = null
-  try {
-    store = runtime.requireStore?.() ?? null
-  } catch {
-    return emptyExcludedStoreIndex()
-  }
+  const store = runtimeStoreOf(runtime)
   if (!store) {
     return emptyExcludedStoreIndex()
   }

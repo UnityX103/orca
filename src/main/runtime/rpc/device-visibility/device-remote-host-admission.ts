@@ -3,9 +3,11 @@ import {
   isDeviceExcludingRemoteHosts,
   type DeviceAccessPolicy
 } from '../../../../shared/remote-runtime/pairing/device-access-policy'
+import type { RuntimeCommandsPart } from '../../construction/runtime-commands-part'
 import type { OrcaRuntimeService } from '../../orca-runtime'
+import type { RuntimeOrchestrationPart } from '../../orchestration/runtime-orchestration-part'
 import { getPairedServerAsk } from '../../orchestration/db/federation/paired-server-asks-store'
-import type { DeviceVisibilityRuntime } from './device-visibility-scope'
+import type { TerminalAdmissionRuntime } from './device-remote-host-terminal-admission'
 import {
   forbiddenRemoteHostError,
   isExcludedConnectionId,
@@ -42,23 +44,48 @@ export {
   assertWorktreeRemovalTargetAllowed
 } from './device-remote-host-terminal-admission'
 
-export type RemoteHostAdmissionRuntime = DeviceVisibilityRuntime &
-  Partial<
+type AutomationsController = RuntimeCommandsPart['automations']
+
+export type RemoteHostAdmissionRuntime = TerminalAdmissionRuntime & {
+  parts?: TerminalAdmissionRuntime['parts'] & {
+    commands?: {
+      automations?: Pick<AutomationsController, 'ownerPrecondition' | 'show'>
+    }
+    orchestration?: Pick<
+      RuntimeOrchestrationPart,
+      'getExistingOrchestrationDb' | 'getOrchestrationDb'
+    >
+  }
+  automationOwnerPrecondition?: AutomationsController['ownerPrecondition']
+  showAutomation?: AutomationsController['show']
+  getExistingOrchestrationDb?: RuntimeOrchestrationPart['getExistingOrchestrationDb']
+  getOrchestrationDb?: RuntimeOrchestrationPart['getOrchestrationDb']
+} & Partial<
     Pick<
       OrcaRuntimeService,
-      | 'getTerminalPtyIdForHandle'
-      | 'resolveLiveLeafForHandle'
-      | 'resolveLeafForHandle'
-      | 'getPtyExecutionHostMetadata'
-      | 'automationOwnerPrecondition'
-      | 'showAutomation'
-      | 'getExistingOrchestrationDb'
-      | 'getOrchestrationDb'
-      | 'listResolvedWorktreesForAdmission'
-      | 'workspaceRows'
-      | 'repoIconDataUrls'
+      'listResolvedWorktreesForAdmission' | 'workspaceRows' | 'repoIconDataUrls'
     >
   >
+
+export function automationOwnerPreconditionOf(
+  runtime: RemoteHostAdmissionRuntime,
+  automationId: string
+): ReturnType<AutomationsController['ownerPrecondition']> {
+  if (runtime.parts?.commands?.automations) {
+    return runtime.parts.commands.automations.ownerPrecondition(automationId)
+  }
+  return runtime.automationOwnerPrecondition?.(automationId) ?? null
+}
+
+export function showAutomationOf(
+  runtime: RemoteHostAdmissionRuntime,
+  automationId: string
+): ReturnType<AutomationsController['show']> | undefined {
+  if (runtime.parts?.commands?.automations) {
+    return runtime.parts.commands.automations.show(automationId)
+  }
+  return runtime.showAutomation?.(automationId)
+}
 
 const SSH_LIST_METHODS = new Set([
   'ssh.listTargets',
@@ -84,12 +111,12 @@ async function assertExistingAutomationAllowed(
   index: ExcludedStoreIndex,
   isOwnWslHost?: OwnWslHostLookup
 ): Promise<void> {
-  if (runtime.automationOwnerPrecondition?.(automationId)?.selector.kind === 'ssh') {
+  if (automationOwnerPreconditionOf(runtime, automationId)?.selector.kind === 'ssh') {
     throw forbiddenRemoteHostError()
   }
-  let existing: ReturnType<NonNullable<RemoteHostAdmissionRuntime['showAutomation']>> | undefined
+  let existing: ReturnType<AutomationsController['show']> | undefined
   try {
-    existing = runtime.showAutomation?.(automationId)
+    existing = showAutomationOf(runtime, automationId)
   } catch {
     return
   }
@@ -149,7 +176,10 @@ export async function assertDeviceRemoteHostAdmission(
   ) {
     const db =
       methodName === 'pairedServerAsks.decide'
-        ? (runtime.getExistingOrchestrationDb?.() ?? runtime.getOrchestrationDb?.())
+        ? (runtime.parts?.orchestration?.getExistingOrchestrationDb() ??
+          runtime.parts?.orchestration?.getOrchestrationDb() ??
+          runtime.getExistingOrchestrationDb?.() ??
+          runtime.getOrchestrationDb?.())
         : null
     const messageId = nonEmptyText(row?.messageId)
     const envId =

@@ -14,9 +14,15 @@ func presentImageShareSheet(url: URL, from presenter: UIViewController) {
   presenter.present(controller, animated: true)
 }
 
-/// Adds the image file to Photos with add-only access, which never shows the user's library to Orca.
-func saveImageToPhotoLibrary(url: URL, promise: Promise) {
-  saveMediaToPhotoLibrary(url: url, resourceType: .photo, noun: "image", promise: promise)
+/// Adds an image or video to Photos with add-only access, which never shows the user's library to Orca.
+func saveImageToPhotoLibrary(url: URL, mime: String = "image/png", promise: Promise) {
+  let isVideo = mime.hasPrefix("video/")
+  saveMediaToPhotoLibrary(
+    url: url,
+    resourceType: isVideo ? .video : .photo,
+    noun: isVideo ? "video" : "image",
+    promise: promise
+  )
 }
 
 /// Adds the video file to Photos with add-only access, which never shows the user's library to Orca.

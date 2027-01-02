@@ -9,12 +9,14 @@ import { basename, dirname, join, relative, isAbsolute, sep } from 'node:path'
 import {
   NATIVE_CHAT_VISUAL_MAX_BYTES,
   isNativeChatVisualFileName,
+  isNativeChatVisualPageFileName,
+  isNativeChatVisualImageFileName,
   isNativeChatVisualPath
-} from '../../../shared/native-chat/visuals/native-chat-visual-directive'
+} from '#shared/native-chat/visuals/native-chat-visual-directive'
 import type {
   AgentSessionReadVisualResult,
   AgentSessionVisualReadError
-} from '../../../shared/rpc-contract/structured-agent-session/agent-session-visual-params'
+} from '#shared/rpc-contract/structured-agent-session/agent-session-visual-params'
 import { isENOENT } from '../../filesystem/local-file-io/filesystem-path-containment'
 import { readLocalFileBounded } from '../../filesystem/local-file-io/local-regular-file-read'
 
@@ -159,6 +161,11 @@ export type NativeChatVisualReadRoots = {
   workspaceRoot?: string
 }
 
+/** A page showing one image; clients fill in its bytes as for any image a page names. */
+function imagePage(file: string): string {
+  return `<!doctype html><html><body style="margin:0"><img src="${file}" alt="${file}" style="display:block;max-width:100%;height:auto;margin:0 auto"></body></html>`
+}
+
 /** Resolve a requested read to the folder that owns the file, refusing paths outside every owned root. */
 function resolveCandidate(
   roots: NativeChatVisualReadRoots,
@@ -206,6 +213,10 @@ async function readContained(
   knownRevision: string | undefined
 ): Promise<AgentSessionReadVisualResult> {
   const target = resolveCandidate(roots, file, path)
+  const isImage = !isNativeChatVisualPageFileName(target.file)
+  if (isImage && !isNativeChatVisualImageFileName(target.file)) {
+    refuse('outside_folder')
+  }
   const folderReal = await canonicalFolder(target.folder)
   // A Codex absolute path may sit under a subdirectory; prove its real location stays inside an owned root.
   if (path !== undefined) {
@@ -234,13 +245,15 @@ async function readContained(
     if (!stats.isFile()) {
       refuse('not_a_file')
     }
-    if (stats.size > NATIVE_CHAT_VISUAL_MAX_BYTES) {
+    if (!isImage && stats.size > NATIVE_CHAT_VISUAL_MAX_BYTES) {
       refuse('too_large')
     }
     await assertStillContained(target.folder, candidate, folderReal, target.file, stats)
     let buffer: Buffer
     try {
-      buffer = await readLocalFileBounded(handle, NATIVE_CHAT_VISUAL_MAX_BYTES, stats.size)
+      buffer = isImage
+        ? Buffer.from(imagePage(target.file), 'utf8')
+        : await readLocalFileBounded(handle, NATIVE_CHAT_VISUAL_MAX_BYTES, stats.size)
     } catch (error) {
       if (error instanceof Error && error.message.startsWith('File too large')) {
         refuse('too_large')

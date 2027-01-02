@@ -19,7 +19,9 @@ export type MobileMediaSwipe = {
 
 export type MediaSwipeDirection = 'previous' | 'next'
 
-export function hasMobileMediaSwipe(swipe: MobileMediaSwipe | null | undefined): boolean {
+export function hasMobileMediaSwipe(
+  swipe: { onPrevious?: unknown; onNext?: unknown } | null | undefined
+): boolean {
   return Boolean(swipe && (swipe.onPrevious || swipe.onNext))
 }
 

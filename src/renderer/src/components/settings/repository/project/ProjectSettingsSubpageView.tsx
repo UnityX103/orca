@@ -6,8 +6,9 @@ import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import type { GlobalSettings } from '../../../../../../shared/settings/global-settings-types'
 import type { SourceControlAiSettingsPatch } from '../../../../../../shared/source-control/ai/settings/source-control-ai-settings-types'
-import { getRepoHostIdentity } from '../../../../../../shared/repository/repo-host-identity'
 import { isFolderRepo } from '../../../../../../shared/repository/repo-kind'
+import { getDefaultRepoDisplayName } from '#shared/repository/repo-display-name'
+import { getRepoHostIdentity } from '#shared/repository/repo-host-identity'
 import { useTranslate } from '@/i18n/use-translate'
 import { Button } from '../../../ui/button'
 import { Label } from '../../../ui/label'
@@ -104,6 +105,7 @@ export function ProjectSettingsSubpageView(
                 id={`repo-display-name-${repo.id}`}
                 repoId={repo.id}
                 storeValue={repo.displayName}
+                blankReplacement={getDefaultRepoDisplayName(repo)}
                 onTextChange={(text) => updateSelectedRepo(repo.id, { displayName: text })}
                 className="h-9 text-sm"
               />
@@ -203,7 +205,9 @@ export function ProjectSettingsSubpageView(
           {!isFolder && !repo.connectionId ? (
             <WorktreeSymlinksSection repo={repo} updateRepo={updateSelectedRepo} />
           ) : null}
-          {!isFolder ? <SparsePresetSettingsSection repoId={repo.id} /> : null}
+          {!isFolder ? (
+            <SparsePresetSettingsSection key={getRepoHostIdentity(repo)} repo={repo} />
+          ) : null}
           {recycleHost ? (
             <RepositoryRecycleSection
               key={getRepoHostIdentity(repo)}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { CLOSE_ALL_CONTEXT_MENUS_EVENT } from '@/lib/overlay-interaction/close-all-context-menus'
 import type { useAppStore } from '@/store'
-import type { Worktree } from '../../../../../../shared/worktree/types'
+import type { Worktree } from '#shared/worktree/types'
 import { unnestWorktrees } from '../parenting/worktree-unnest'
 import { shouldSuppressContextMenuFollowUpClick } from './worktree-context-menu-policy'
 

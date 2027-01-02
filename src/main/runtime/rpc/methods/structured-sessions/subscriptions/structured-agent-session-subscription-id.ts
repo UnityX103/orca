@@ -40,9 +40,9 @@ export function cleanupStructuredSessionSubscription(
 ): void {
   const base = structuredAgentSessionSubscriptionBase(ctx, sessionId)
   if (subscriptionId) {
-    ctx.runtime.cleanupSubscription(`${base}:${subscriptionId}`)
+    ctx.runtime.parts.events.subscriptions.cleanup(`${base}:${subscriptionId}`)
   } else {
-    ctx.runtime.cleanupSubscription(base)
-    ctx.runtime.cleanupSubscriptionsByPrefix(`${base}:`)
+    ctx.runtime.parts.events.subscriptions.cleanup(base)
+    ctx.runtime.parts.events.subscriptions.cleanupByPrefix(`${base}:`)
   }
 }

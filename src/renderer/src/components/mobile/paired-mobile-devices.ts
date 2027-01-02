@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import type { DeviceAccessPolicy } from '../../../../shared/remote-runtime/pairing/device-access-policy'
-import { createListenerSet } from '../../../../shared/collections/listener-set'
+import type { DeviceAccessPolicy } from '#shared/remote-runtime/pairing/device-access-policy'
+import { onPairedServerChanged } from '@/lib/remote-pairing/paired-server-change'
+import { createListenerSet } from '#shared/collections/listener-set'
 
 export type PairedMobileDevice = {
   deviceId: string
@@ -224,3 +225,14 @@ export function usePairedMobileDevices({
     refresh
   }
 }
+
+function resetPairedMobileDevices(): void {
+  latestRequestId += 1
+  activeRequest = null
+  publish(EMPTY_SNAPSHOT)
+  if (enabledConsumerCount > 0) {
+    void refreshPairedMobileDevices({ force: true }).catch(() => {})
+  }
+}
+
+onPairedServerChanged(resetPairedMobileDevices)

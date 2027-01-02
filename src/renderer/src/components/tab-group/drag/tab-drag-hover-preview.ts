@@ -109,15 +109,18 @@ export function useTabDragHoverPreview({
       }
 
       const state = useAppStore.getState()
-      const splitTarget = resolveActivePaneColumnSplitTarget({
-        event,
-        groupsByWorktree: state.groupsByWorktree,
-        layoutByWorktree: state.layoutByWorktree,
-        worktreeId,
-        getDragPointer,
-        geometry: dragGeometryRef.current
-      })
-      const pointer = isTabDragData(activeData) ? getDragPointer(event) : null
+      const splitTarget = isTabOutsideRef.current
+        ? null
+        : resolveActivePaneColumnSplitTarget({
+            event,
+            groupsByWorktree: state.groupsByWorktree,
+            layoutByWorktree: state.layoutByWorktree,
+            worktreeId,
+            getDragPointer,
+            geometry: dragGeometryRef.current
+          })
+      const pointer =
+        !isTabOutsideRef.current && isTabDragData(activeData) ? getDragPointer(event) : null
       const chatTarget =
         isTabDragData(activeData) && pointer
           ? resolveChatDropTargetAtPoint(pointer.x, pointer.y, {

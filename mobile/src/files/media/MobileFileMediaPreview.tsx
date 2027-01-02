@@ -78,7 +78,9 @@ function MediaDownload({
     return (
       <MobileMediaSwipeStage swipe={swipe}>
         <View style={styles.state}>
-          <Text style={styles.stateText}>{t('common.waitingForHost', 'Waiting for host…')}</Text>
+          <Text style={styles.stateText}>
+            {t('common.waitingForHost', 'Waiting for your computer…')}
+          </Text>
         </View>
       </MobileMediaSwipeStage>
     )

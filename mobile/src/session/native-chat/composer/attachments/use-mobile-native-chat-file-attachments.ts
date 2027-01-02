@@ -32,6 +32,7 @@ import {
   uploadStagedNativeChatFiles,
   type PendingNativeChatFile
 } from './mobile-native-chat-file-attachment'
+import { failToast } from '../../../../components/feedback/fail-toast'
 
 type ShowToast = (message: string, durationMs?: number) => void
 
@@ -135,7 +136,7 @@ export function useMobileNativeChatFileAttachments(args: {
             updateScope(destination, (current) => current.filter((file) => file.id !== id)),
           onError: (message) => {
             if (destination.active) {
-              showToast(message)
+              failToast(showToast, message)
             }
           }
         })
@@ -235,11 +236,10 @@ export function useMobileNativeChatFileAttachments(args: {
   )
 
   const removeFiles = useCallback(
-    (ids: readonly string[], destination?: MobileNativeChatDraftDestination) => {
-      const target = destination ?? scopeKey
-      if (target) {
+    (ids: readonly string[]) => {
+      if (scopeKey) {
         const removed = new Set(ids)
-        updateScope(target, (current) => current.filter((file) => !removed.has(file.id)))
+        updateScope(scopeKey, (current) => current.filter((file) => !removed.has(file.id)))
       }
     },
     [scopeKey, updateScope]

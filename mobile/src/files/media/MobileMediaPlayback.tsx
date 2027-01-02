@@ -22,7 +22,7 @@ import type { RefreshFileSaveTarget } from '../preview/file-save-grant-retry'
 
 export type MobileMediaPlaybackShareTarget = FileShareTarget
 
-export type MobileMediaPlaybackProps = {
+type MobileMediaPlaybackProps = {
   uri?: string
   stream?: MobileProgressiveMediaStream
   mimeType: string

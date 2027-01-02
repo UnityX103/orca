@@ -17,6 +17,16 @@ import type { ActionableTaskItem } from '../../mobile-tasks-project-workspace-ty
 import { useMobileTasksWorkspaceCreateActions } from '../../workspace-creation/use-mobile-tasks-workspace-create-actions'
 
 vi.mock('react-native', () => ({}))
+vi.mock('@react-native-async-storage/async-storage', async () => {
+  const { createInMemoryAsyncStorage } =
+    await import('../../../test-support/in-memory-async-storage')
+  return { default: createInMemoryAsyncStorage() }
+})
+vi.mock('../../../device-store/device-store', () => ({
+  processDeviceStore: () => ({
+    read: async () => ({ status: 'ok', values: [null] })
+  })
+}))
 vi.mock('../../../platform/haptics/haptics', () => ({
   triggerError: () => {},
   triggerSuccess: () => {}
@@ -127,7 +137,9 @@ function mountCreateActions(overrides: {
     runtimeTaskSettings: { defaultTuiAgent: 'claude', disabledTuiAgents: [] },
     trustedOrcaHooks: {},
     workspaceDetectedAgentIds: new Set(['claude']),
-    workspaceLastAutoName: '',
+    form: { lastAutoName: '' },
+    updateForm: noop,
+    clearItemFailure: noop,
     ensureWorkspaceSshReady: async () => {},
     getWorkspaceTargetRepo: () => repo,
     resolveCreateSetupDecision: async () => ({
@@ -138,12 +150,13 @@ function mountCreateActions(overrides: {
     setActionItem: noop,
     setCreatingKey: noop,
     setError: overrides.onError ?? noop,
+    setMergeMethodTaskItem: noop,
     setOrcaYamlTrustPrompt: noop,
+    setPendingHostedMerge: noop,
+    setPendingHostedStateChange: noop,
     setRuntimeTaskSettings: noop,
     setSetupPrompt: noop,
-    setWorkspaceAgent: noop,
-    setWorkspaceAgentOverridden: noop,
-    setWorkspaceCreateDraft: noop
+    setWorkspaceRepoPickerItem: noop
   } as unknown as CreateModel
   function Harness() {
     actions = useMobileTasksWorkspaceCreateActions(model)

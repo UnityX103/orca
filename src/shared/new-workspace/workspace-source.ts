@@ -1,4 +1,5 @@
 import { isCnbHost, parseCnbWorkItemUrl } from '../cnb/cnb-work-item-url'
+import type { GitLabProjectRef } from '../gitlab/gitlab-types'
 import { parseJiraIssueUrl } from '../jira/jira-issue-url'
 import { getLinearOrganizationUrlKeyFromIssueUrl } from '../linear/links'
 import { branchRefLabel } from '../git/refs/branch-ref-label'
@@ -8,6 +9,7 @@ import type { LinearIssue } from '../linear/issue-types'
 import {
   getLinkedWorkItemWorkspaceName,
   type WorkspaceIntentName,
+  type WorkspaceSeedNameOptions,
   type WorkspaceIntentWorkItem
 } from '../workspace/naming/workspace-name'
 import { isWorkItemLookupText } from './work-item-lookup-text'
@@ -15,6 +17,7 @@ import { isWorkItemLookupText } from './work-item-lookup-text'
 export type WorkspaceSourceProvider = FolderWorkspaceLinkedTask['provider']
 
 export type WorkspaceSourceLinkedItem = FolderWorkspaceLinkedTask & {
+  projectRef?: GitLabProjectRef
   linearWorkspaceId?: string
   linearOrganizationUrlKey?: string
   linearBranchName?: string
@@ -117,6 +120,7 @@ export function buildGitHubWorkspaceSource(item: {
 }
 
 export function buildGitLabWorkspaceSource(item: {
+  projectRef?: GitLabProjectRef
   type: 'issue' | 'mr'
   number: number
   title: string
@@ -199,8 +203,11 @@ function toWorkspaceIntentItem(item: WorkspaceSourceItemLike): WorkspaceIntentWo
   return { ...item, provider: getWorkspaceSourceProvider(item) }
 }
 
-export function getWorkspaceSourceName(item: WorkspaceSourceItemLike): WorkspaceIntentName {
-  return getLinkedWorkItemWorkspaceName(toWorkspaceIntentItem(item))
+export function getWorkspaceSourceName(
+  item: WorkspaceSourceItemLike,
+  options?: WorkspaceSeedNameOptions
+): WorkspaceIntentName {
+  return getLinkedWorkItemWorkspaceName(toWorkspaceIntentItem(item), options)
 }
 
 export function buildWorkspaceSourceSelection(args: {

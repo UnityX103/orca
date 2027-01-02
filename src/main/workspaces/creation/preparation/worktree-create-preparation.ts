@@ -1,4 +1,4 @@
-import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-signal-reason'
+import { waitForPromiseWithSignal } from '#shared/concurrency/abort-signal-reason'
 import {
   discardPreparationEntry,
   trackPreparationDiscard,
@@ -8,17 +8,17 @@ import { worktreePreparationGit } from '../../../git/worktrees/creation/worktree
 import { mkdir } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
 import type { ProjectRuntimeResolutionStore } from '../../execution-host/local-project-runtime-resolution'
-import type { Repo } from '../../../../shared/repository/repo-types'
+import type { Repo } from '#shared/repository/repo-types'
 import { recycledCheckoutAvailable } from '../../recycle/worktree-recycle-host'
 import type { RecycleHostSettings } from '../../recycle/worktree-recycle-host-setting'
 import type { RuntimeStore } from '../../../runtime/construction/runtime-store-contract'
-import { isFolderRepo } from '../../../../shared/repository/repo-kind'
-import { isWindowsAbsolutePathLike } from '../../../../shared/file-access/cross-platform-path'
+import { isFolderRepo } from '#shared/repository/repo-kind'
+import { isWindowsAbsolutePathLike } from '#shared/file-access/cross-platform-path'
 import type {
   PreparedCheckoutMissReason,
   PreparedCheckoutOrigin,
   PreparedCheckoutReset
-} from '../../../../shared/worktree/creation/create-timing-vocabulary'
+} from '#shared/worktree/creation/create-timing-vocabulary'
 import type {
   AddWorktreeOptions,
   AddWorktreeResult
@@ -58,7 +58,7 @@ import { toHostFilesystemPath } from '../../../filesystem/host-tree-removal'
 import { prepareUnlessDistroStopped } from './worktree-preparation-stopped-distro'
 import { timePhase, type ConsumePreparedWorktreeArgs } from './worktree-preparation-consumption'
 
-import { getRepoRoutingConnectionId } from '../../../../shared/execution-host/execution-host'
+import { getRepoRoutingConnectionId } from '#shared/execution-host/execution-host'
 
 export { hasPendingPreparations as hasPendingWorktreeCreatePreparations } from './worktree-create-preparation-pool'
 
@@ -264,18 +264,18 @@ async function attemptPreparedWorktreeCreate(
           ? win32.dirname(args.worktreePath)
           : posix.dirname(args.worktreePath)
         await mkdir(toHostFilesystemPath(parentDir), { recursive: true })
-        return finalizePreparedWorktree(
-          args.repoPath,
-          entry.preparedPath,
-          args.worktreePath,
-          args.branch,
-          args.baseBranch,
-          args.refreshLocalBaseRef,
+        return finalizePreparedWorktree({
+          repoPath: args.repoPath,
+          preparedPath: entry.preparedPath,
+          worktreePath: args.worktreePath,
+          branch: args.branch,
+          baseBranch: args.baseBranch,
+          refreshLocalBaseRef: args.refreshLocalBaseRef,
           options,
-          entry.lockReason,
-          entry.operation,
-          entry.lockPath
-        )
+          expectedLockReason: entry.lockReason,
+          operation: entry.operation,
+          knownLockPath: entry.lockPath
+        })
       }
     )
     releasePreparationObligation(entry)

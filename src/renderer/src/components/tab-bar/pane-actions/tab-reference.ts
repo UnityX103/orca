@@ -1,13 +1,13 @@
 import type {
   BrowserPage,
   BrowserWorkspace
-} from '../../../../../shared/browser/workspaces/browser-workspace-types'
+} from '#shared/browser/workspaces/browser-workspace-types'
 import type { RemoteBrowserPageHandle } from '@/store/slices/browser/browser-slice-contract'
 export {
   formatTabReference,
   type TabReference,
   type TabReferenceKind
-} from '../../../../../shared/workspace-layout/tab-groups/tab-reference'
+} from '#shared/workspace-layout/tab-groups/tab-reference'
 
 /** Resolve the `browserPageId` an agent can pass to `orca` CLI commands for this browser tab. */
 export function resolveBrowserTabReferencePageId(

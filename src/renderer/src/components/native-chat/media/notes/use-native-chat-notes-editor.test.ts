@@ -1,12 +1,32 @@
 // @vitest-environment happy-dom
+
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
-import { moveNativeChatNoteMark, NATIVE_CHAT_NOTE_MAX_FRAMES } from './native-chat-media-notes'
+import {
+  moveNativeChatNoteMark,
+  NATIVE_CHAT_NOTE_MAX_FRAMES,
+  type NativeChatMediaNote
+} from './native-chat-media-notes'
 import { useNativeChatNotesEditor } from './use-native-chat-notes-editor'
 
 afterEach(cleanup)
 
 const mark = { kind: 'pin', x: 0.5, y: 0.5 } as const
+
+const SAVED: NativeChatMediaNote[] = [
+  { id: 'saved', number: 1, text: 'Saved', mark: { kind: 'pin', x: 0.1, y: 0.1 } }
+]
+
+/** An editor with one saved note and a new one being typed. */
+function typing() {
+  const { result } = renderHook(() => useNativeChatNotesEditor({ notes: SAVED }))
+  act(() => void result.current.place({ kind: 'pin', x: 0.5, y: 0.5 }))
+  act(() => result.current.setDraftText('Half typed'))
+  return result
+}
+
+const texts = (editor: { notes: readonly NativeChatMediaNote[] }): string[] =>
+  editor.notes.map(({ number, text }) => `${number} ${text}`)
 
 it('keeps typed words across matching history until the user reverts to the displayed note', () => {
   const { result } = renderHook(() =>
@@ -21,10 +41,11 @@ it('keeps typed words across matching history until the user reverts to the disp
   act(() => expect(result.current.open('n')).toBe(true))
   act(() => result.current.setDraftText('B'))
   act(() => expect(result.current.undo()).toBe(true))
-  expect(result.current.hasUnadded).toBe(true)
+  expect(result.current.hasUnadded).toBe(false)
   act(() => expect(result.current.undo()).toBe(true))
   expect(result.current.editing?.text).toBe('A')
   expect(result.current.draftText).toBe('B')
+  expect(result.current.hasUnadded).toBe(true)
 
   act(() => expect(result.current.redo()).toBe(true))
   act(() => result.current.setDraftText('B '))
@@ -90,4 +111,15 @@ it('reserves a pending pin’s frame when restoring history, counting the same m
   act(() => expect(result.current.redo()).toBe(false))
   act(() => expect(result.current.undo()).toBe(true))
   expect(result.current.pending?.number).toBe(max + 1)
+})
+
+it('changes nothing while the notes are being handed off', () => {
+  const result = typing()
+  act(() => result.current.setLocked(true))
+  act(() => {
+    result.current.keepDraft()
+    result.current.discardPending()
+  })
+  expect(texts(result.current)).toEqual(['1 Saved'])
+  expect(result.current.draftText).toBe('Half typed')
 })

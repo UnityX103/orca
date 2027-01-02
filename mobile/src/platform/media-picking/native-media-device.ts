@@ -8,7 +8,7 @@ import type { NativeMediaDeps } from './native-media'
 
 // Isolate native imports so handlers can be tested with injected device calls.
 // Android may return an uncopied content: URI; copy it into cache before minting a handle whose release deletes the file.
-export function ownsStagedMediaUri(uri: string): boolean {
+function ownsStagedMediaUri(uri: string): boolean {
   return uri.startsWith('file:')
 }
 

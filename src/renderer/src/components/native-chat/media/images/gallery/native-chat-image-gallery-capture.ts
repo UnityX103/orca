@@ -15,7 +15,7 @@ export type NativeChatGalleryEntry = {
   notesOffset?: number
 }
 
-export type NativeChatGalleryCapture = { entries: NativeChatGalleryEntry[]; index: number }
+type NativeChatGalleryCapture = { entries: NativeChatGalleryEntry[]; index: number }
 
 let nextEntryKey = 0
 

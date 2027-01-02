@@ -74,7 +74,13 @@ function isSameFilesystemObject(pathA: string, pathB: string): boolean {
 
 async function isSameFilesystemObjectAsync(pathA: string, pathB: string): Promise<boolean> {
   try {
+    // Authorization can hold a single WSL worker permit. Don't leave a sibling stat running on failure.
     // NTFS file IDs can lose precision when represented as numbers.
+    if (process.platform === 'win32') {
+      const statA = await statBigIntWithoutArchiveLock(pathA)
+      const statB = await statBigIntWithoutArchiveLock(pathB)
+      return hasSameFilesystemIdentity(statA, statB)
+    }
     const [statA, statB] = await Promise.all([
       statBigIntWithoutArchiveLock(pathA),
       statBigIntWithoutArchiveLock(pathB)

@@ -1,25 +1,30 @@
 import { useCallback, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
+import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store/index'
 import { appStoreActions } from '@/store/actions'
 import { dirname } from '@/lib/path'
 import { useShortcutLabel } from '@/lib/keyboard/useShortcutLabel'
-import { isPathEqualOrDescendant } from '../navigation/file-explorer-paths'
-import { runBatchDeletion, selectDeletionRoots } from './file-explorer-batch-deletion'
+import {
+  remainingDeletionSelection,
+  runBatchDeletion,
+  selectDeletionRoots
+} from './file-explorer-batch-deletion'
 import type { TreeNode } from '@/lib/files/explorer/file-explorer-types'
 import { captureFileExplorerOperationGuard } from '@/lib/files/explorer/file-explorer-operation-owner'
 import {
   getFileExplorerDeletionEditors,
-  settleDeletionEditors,
-  type FileExplorerDeletionEditor
+  settleDeletionEditors
 } from './file-explorer-deletion-editors'
 import {
-  confirmBatchDelete,
-  confirmRemoteDelete,
+  confirmPermanentDelete,
   fileDeleteFailedMessage,
   getFileDeleteErrorMessage,
   isLocalDeleteNode,
-  needsRemoteDeleteConfirmation
+  isWslDeleteNode,
+  mixedBatchDeleteDescription,
+  needsRemoteDeleteConfirmation,
+  permanentBatchDeleteDescription
 } from './file-explorer-delete-classification'
 import {
   commitFileExplorerOp,
@@ -34,7 +39,7 @@ import {
 import {
   assertFileWriteApplied,
   missingOrIdenticalPrecondition
-} from '../../../../../../shared/file-write/file-write-disk-precondition'
+} from '#shared/file-write/file-write-disk-precondition'
 import {
   awaitUndoAfterFileOperation,
   useFileOperationConfirmation
@@ -49,8 +54,7 @@ import type { RuntimeFileOperationArgs } from '@/runtime/files/runtime-file-clie
 
 type UseFileDeletionParams = {
   activeWorktreeId: string | null
-  openFiles?: FileExplorerDeletionEditor[]
-  closeFile: (fileId: string) => void
+  closeFile: (fileId: string, opts?: { pinConfirmed?: boolean }) => void
   refreshDir: (dirPath: string) => Promise<void>
   setSelectedPaths: (paths: Set<string>) => void
   isWindows: boolean
@@ -60,19 +64,19 @@ type RunDeleteOptions = {
   started: StartedFileExplorerOp
   /** Undo need not wait for the refresh after the last delete. */
   onRecorded?: () => void
-  skipConfirmation?: boolean
-  editors: FileExplorerDeletionEditor[]
+  /** The batch's one question was answered, or it had nothing to ask about. */
+  skipConfirmation?: 'confirmed' | 'not-needed'
 }
 
 type UseFileDeletionResult = {
   deleteShortcutLabel: string
-  requestDelete: (node: TreeNode) => void
-  requestDeleteAll: (nodes: TreeNode[]) => void
+  requestDelete: (node: TreeNode) => Promise<void>
+  /** Settles once the delete finished, failed or was cancelled. */
+  requestDeleteAll: (nodes: TreeNode[]) => Promise<void>
 }
 
 export function useFileDeletion({
   activeWorktreeId,
-  openFiles,
   closeFile,
   refreshDir,
   setSelectedPaths,
@@ -101,17 +105,19 @@ export function useFileDeletion({
               node.operationOwner
             )
             // Remote deletes bypass Trash and may be unrecoverable; batches confirm once up front.
-            if (isRemote && !options.skipConfirmation) {
-              const confirmed = await confirmRemoteDelete(confirm, node)
+            const isWslDelete =
+              options.skipConfirmation !== 'not-needed' && isWslDeleteNode(node, isWindows)
+            if ((isRemote || isWslDelete) && !options.skipConfirmation) {
+              const confirmed = await confirmPermanentDelete(confirm, node, isWslDelete)
               if (!confirmed) {
                 return false
               }
             }
 
             const operationRoute = operationGuard.assertCurrent()
+            // Each target can gain unsaved edits while confirmation or earlier deletes wait.
             const filesToClose = getFileExplorerDeletionEditors(
               useAppStore.getState(),
-              options.editors,
               node.path,
               operationRoute
             )
@@ -146,6 +152,7 @@ export function useFileDeletion({
               name: node.name,
               isRemote,
               isWindows,
+              confirmedPermanent: isWslDelete,
               confirm,
               deletePath: (deleteOptions) =>
                 deleteRuntimePath(fileContext, node.path, node.isDirectory, deleteOptions),
@@ -180,10 +187,8 @@ export function useFileDeletion({
                   await refreshDir(parentDir)
                 },
                 redo: async () => {
-                  const storeAtRedo = useAppStore.getState()
                   const editors = getFileExplorerDeletionEditors(
-                    storeAtRedo,
-                    storeAtRedo.openFiles,
+                    useAppStore.getState(),
                     node.path,
                     operationGuard.assertCurrent()
                   )
@@ -193,7 +198,7 @@ export function useFileDeletion({
                     permanent
                   })
                   for (const file of editors) {
-                    closeFile(file.id)
+                    closeFile(file.id, { pinConfirmed: true })
                   }
                   await refreshDir(parentDir)
                 }
@@ -204,7 +209,7 @@ export function useFileDeletion({
             options.onRecorded?.()
 
             for (const file of filesToClose) {
-              closeFile(file.id)
+              closeFile(file.id, { pinConfirmed: true })
             }
 
             if (activeWorktreeId) {
@@ -232,12 +237,11 @@ export function useFileDeletion({
   )
 
   const requestDelete = useCallback(
-    (node: TreeNode) => {
+    (node: TreeNode): Promise<void> => {
       const started = startFileExplorerOp()
-      const editors = openFiles ?? useAppStore.getState().openFiles
       awaitUndoAfterFileOperation()
       setSelectedPaths(new Set([node.path]))
-      void runDelete(node, { started, onRecorded: started.end, editors })
+      return runDelete(node, { started, onRecorded: started.end })
         .then((deleted) => {
           if (deleted) {
             setSelectedPaths(new Set())
@@ -245,55 +249,75 @@ export function useFileDeletion({
         })
         .finally(started.end)
     },
-    [openFiles, runDelete, setSelectedPaths]
+    [runDelete, setSelectedPaths]
   )
 
   const requestDeleteAll = useCallback(
-    (nodes: TreeNode[]) => {
+    async (nodes: TreeNode[]): Promise<void> => {
       if (nodes.length === 0) {
         return
       }
       if (nodes.length === 1) {
-        requestDelete(nodes[0])
-        return
+        return requestDelete(nodes[0])
       }
-      const editors = openFiles ?? useAppStore.getState().openFiles
       const roots = selectDeletionRoots(nodes)
       // Mixed batches must distinguish permanent remote deletion from local Trash.
-      const hasLocalDelete = roots.some(isLocalDeleteNode)
+      const hasLocalDelete = roots.some(
+        (node) => isLocalDeleteNode(node) && !isWslDeleteNode(node, isWindows)
+      )
+      const hasWslDelete = roots.some((node) => isWslDeleteNode(node, isWindows))
+      const needsConfirmation = hasWslDelete || roots.some(needsRemoteDeleteConfirmation)
       const started = startFileExplorerOp()
       awaitUndoAfterFileOperation()
       // Clear selection after the whole batch so concurrent completions cannot restore stale partial sets.
-      void (async () => {
+      await (async () => {
         const deletedRoots = await runBatchDeletion({
           roots,
-          // Local Trash remains prompt-free; only remote roots need confirmation.
-          needsConfirmation: roots.some(needsRemoteDeleteConfirmation),
-          confirmBatch: () => confirmBatchDelete(confirm, nodes.length, hasLocalDelete, isWindows),
+          // Local Trash remains prompt-free; only permanent deletes need confirmation.
+          needsConfirmation,
+          confirmBatch: () =>
+            confirm({
+              title: translate('common.delete', 'Delete'),
+              // Count selected children even when ancestor roots subsume their deletes.
+              description: [
+                hasLocalDelete
+                  ? translate(
+                      'auto.components.right.sidebar.useFileDeletion.deleteItems',
+                      'Delete {{count}} items?',
+                      { count: nodes.length, defaultValue_one: 'Delete {{count}} item?' }
+                    )
+                  : translate(
+                      'auto.components.right.sidebar.useFileDeletion.permanentlyDeleteItems',
+                      'Permanently delete {{count}} items?',
+                      {
+                        count: nodes.length,
+                        defaultValue_one: 'Permanently delete {{count}} item?'
+                      }
+                    ),
+                !hasLocalDelete
+                  ? permanentBatchDeleteDescription(hasWslDelete)
+                  : mixedBatchDeleteDescription(isWindows)
+              ].join('\n'),
+              confirmLabel: translate(
+                'auto.components.right.sidebar.useFileDeletion.92276aceb7',
+                'Delete'
+              ),
+              confirmVariant: 'destructive'
+            }),
           deleteNode: (node) =>
             runDelete(node, {
               started,
               onRecorded: node === roots.at(-1) ? started.end : undefined,
-              editors,
-              skipConfirmation: true
+              skipConfirmation: needsConfirmation ? 'confirmed' : 'not-needed'
             })
         })
         if (deletedRoots === null || deletedRoots.length === 0) {
           return
         }
-        setSelectedPaths(
-          new Set(
-            nodes
-              .filter(
-                (node) =>
-                  !deletedRoots.some((deleted) => isPathEqualOrDescendant(node.path, deleted.path))
-              )
-              .map((node) => node.path)
-          )
-        )
+        setSelectedPaths(remainingDeletionSelection(nodes, deletedRoots))
       })().finally(started.end)
     },
-    [confirm, isWindows, openFiles, runDelete, requestDelete, setSelectedPaths]
+    [confirm, isWindows, runDelete, requestDelete, setSelectedPaths]
   )
 
   return useMemo(

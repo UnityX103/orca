@@ -7,6 +7,7 @@ export type ShellOpenExternalEditorRequest = {
   /** The root of the file's workspace on ownerHostId, when known by the file entry. */
   workspaceRoot?: string
   position?: RuntimeFileOpenPosition
+  isDirectory?: boolean
   /** Id of a persisted Open In application; main launches its saved command. */
   openInApplicationId?: string
   builtInEditorId?: BuiltInEditorId

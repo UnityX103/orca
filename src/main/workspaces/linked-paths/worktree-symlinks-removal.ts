@@ -1,6 +1,9 @@
 import { lstat, unlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { isFileMissing } from '#shared/errors/errno-code'
 import { getSafeRelativePath } from '../../git/worktrees/content-paths/worktree-symlink-detection'
+import { realpathAcrossWslDriveMount } from '../../wsl/filesystem/wsl-unc-drive-fs-path'
+import { resolveContainedTargetParent } from './worktree-target-containment'
 
 export function worktreeSymlinkTypeCandidates(
   platform: NodeJS.Platform,
@@ -12,13 +15,27 @@ export function worktreeSymlinkTypeCandidates(
   return platform === 'win32' ? ['junction', 'dir'] : ['dir']
 }
 
+/** Unlinks configured symlinks before Git removal, so they do not look untracked; regular files stay. */
 export async function removeWorktreeLinkedPaths(
   worktreePath: string,
   paths: readonly string[]
 ): Promise<void> {
+  const canonicalWorktreeRoot = await realpathAcrossWslDriveMount(worktreePath)
+    .then((p) => resolve(p))
+    .catch(() => null)
+  if (!canonicalWorktreeRoot) {
+    return
+  }
   for (const rawPath of paths) {
     const safePath = getSafeRelativePath(rawPath)
     if (!safePath.safe) {
+      continue
+    }
+    if (
+      (await resolveContainedTargetParent(worktreePath, canonicalWorktreeRoot, safePath.rel, {
+        requireExisting: true
+      })) === null
+    ) {
       continue
     }
     const target = resolve(worktreePath, safePath.rel)
@@ -28,7 +45,7 @@ export async function removeWorktreeLinkedPaths(
         await unlink(target)
       }
     } catch (error) {
-      if ((error as { code?: unknown })?.code !== 'ENOENT') {
+      if (!isFileMissing(error)) {
         console.error(`[worktree-symlinks] Failed to remove "${safePath.rel}" (${target}):`, error)
       }
     }

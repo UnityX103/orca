@@ -39,17 +39,8 @@ function joinRelativePath(parentDir: string, name: string): string {
   return parentDir ? `${parentDir}/${name}` : name
 }
 
-function entriesForDirectory(
-  read: DirectoryRead | undefined,
-  parentDir: string
-): readonly MobileDirEntry[] {
-  if (!read) {
-    return []
-  }
-  if (read.kind === 'directory') {
-    return read.entries
-  }
-  return read.cache[parentDir]?.entries ?? []
+function entriesForDirectory(read: DirectoryRead | undefined): readonly MobileDirEntry[] {
+  return read?.entries ?? []
 }
 
 /** Ordered sibling images and videos in the same directory as `activeRelativePath`. */
@@ -58,7 +49,7 @@ export function resolveWorktreeMediaSiblings(
   parentDir: string,
   activeRelativePath: string
 ): MobileMediaSiblingNavigation<MobileWorktreeMediaSibling> {
-  const entries = entriesForDirectory(read, parentDir)
+  const entries = entriesForDirectory(read)
   if (entries.length === 0) {
     return { items: [], index: -1, previous: null, next: null }
   }

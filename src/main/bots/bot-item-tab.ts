@@ -11,7 +11,9 @@ import {
   type OrcaSessionAddress,
   type OrcaSessionId
 } from '../../shared/agent-session/identity/orca-session-address'
+import type { RuntimeHostPart } from '../runtime/construction/runtime-host-part'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { StructuredChatHostPart } from '../runtime/session-tabs/chat/structured-chat-host-part'
 import { readAgentSessionRecordStore } from '../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import { botChatTakingMailNow } from '../runtime/rpc/methods/bots/chats/chat-reach'
 import { closeBotSession, requireStructuredHost, startBotSession } from './chats/bot-chat-session'
@@ -36,7 +38,12 @@ export function formatBotItemTabTitle(number: number, title: string): string {
 /** Only single-bot Home Chat items (not group rooms, Slack threads, automations or explicit `--chat`)
  *  auto-open a dedicated item chat tab. */
 export function shouldCreateDedicatedItemTab(input: {
-  runtime: Partial<Pick<OrcaRuntimeService, 'ensureStructuredAgentSessionHost' | 'requireStore'>>
+  runtime: {
+    parts?: {
+      chatHost?: Partial<Pick<StructuredChatHostPart, 'ensureStructuredAgentSessionHost'>>
+      host?: Partial<Pick<RuntimeHostPart, 'requireStore'>>
+    }
+  }
   sameBot: boolean
   explicitChat: string | undefined
   sourceKind: BotItemRecord['source']['kind']
@@ -49,8 +56,8 @@ export function shouldCreateDedicatedItemTab(input: {
     input.sourceKind === 'home' &&
     !isBotGroupMemberSession(input.sessionId) &&
     !input.hasSlackOrigin &&
-    typeof input.runtime.ensureStructuredAgentSessionHost === 'function' &&
-    typeof input.runtime.requireStore === 'function'
+    typeof input.runtime.parts?.chatHost?.ensureStructuredAgentSessionHost === 'function' &&
+    typeof input.runtime.parts?.host?.requireStore === 'function'
   )
 }
 
@@ -86,10 +93,10 @@ export async function createDedicatedBotItemTab(
       const tabTitle = formatBotItemTabTitle(record.number, record.title)
       await (
         await requireStructuredHost(runtime)
-      )
+      ).mutations
         .setUserConversationName(sessionId, tabTitle, 'rename')
         .catch((error: unknown) => console.warn('[bots] could not name dedicated item tab', error))
-      await showBotSessionTab(runtime, bot, sessionId, { activate: false }).catch(
+      await showBotSessionTab(runtime.parts.chats, bot, sessionId, { activate: false }).catch(
         (error: unknown) => console.warn('[bots] could not show dedicated item tab', error)
       )
       if (eventId !== null) {
@@ -99,7 +106,7 @@ export async function createDedicatedBotItemTab(
       }
     },
     cleanup: async () => {
-      await closeBotSession(runtime, sessionId).catch((error: unknown) =>
+      await closeBotSession(runtime, sessionId, 'bot-request-refused').catch((error: unknown) =>
         console.warn('[bots] could not clean up unused dedicated item tab', error)
       )
     }
@@ -117,7 +124,7 @@ export async function maybeRenameDedicatedBotItemTab(
   if (!item.source.dedicatedTab || previousTitle === nextTitle) {
     return
   }
-  const bot = runtime.bots.list().find((entry) => entry.id === item.ownerBotId)
+  const bot = runtime.parts.bots.records.list().find((entry) => entry.id === item.ownerBotId)
   const target = bot ? botChatTakingMailNow(runtime, bot, item.chatId) : null
   if (!target) {
     return
@@ -128,7 +135,7 @@ export async function maybeRenameDedicatedBotItemTab(
   }
   await (
     await requireStructuredHost(runtime)
-  )
+  ).mutations
     .setUserConversationName(
       target.sessionId,
       formatBotItemTabTitle(item.number, nextTitle),
@@ -146,7 +153,7 @@ export function dedicatedItemTabSessionForItem(
   if (!item.source.dedicatedTab || item.ownerBotId !== botId) {
     return null
   }
-  const bot = runtime.bots.list().find((entry) => entry.id === botId)
+  const bot = runtime.parts.bots.records.list().find((entry) => entry.id === botId)
   if (!bot) {
     return null
   }
@@ -165,10 +172,11 @@ export async function retargetLinkedAutomationsToItemTab(
   writerChatId: string,
   links: readonly BotItemLinkInput[]
 ): Promise<void> {
+  const automations = runtime.parts.commands?.automations
   if (
     !item.source.dedicatedTab ||
     item.chatId === writerChatId ||
-    typeof runtime.updateAutomation !== 'function'
+    typeof automations?.update !== 'function'
   ) {
     return
   }
@@ -180,7 +188,7 @@ export async function retargetLinkedAutomationsToItemTab(
       continue
     }
     try {
-      const automation = runtime.showAutomation(link.ref)
+      const automation = automations.show(link.ref)
       const target = automation.bot
       if (!target || target.botId !== item.ownerBotId || target.runsIn !== 'chat') {
         continue
@@ -188,7 +196,7 @@ export async function retargetLinkedAutomationsToItemTab(
       if (target.chat && target.chat.sessionId !== writerChatId) {
         continue
       }
-      await runtime.updateAutomation(automation.id, {
+      await automations.update(automation.id, {
         bot: {
           ...target,
           runsIn: 'chat',

@@ -7,8 +7,8 @@ import {
   NATIVE_CHAT_VISUAL_DIRECTIVE_MARKER,
   isNativeChatVisualFileName,
   isNativeChatVisualPath
-} from '../../../../../../shared/native-chat/visuals/native-chat-visual-directive'
-import { WEBHOOK_HOOK_ID_PATTERN } from '../../../../../../shared/connector-webhook-contract'
+} from '#shared/native-chat/visuals/native-chat-visual-directive'
+import { WEBHOOK_HOOK_ID_PATTERN } from '#shared/connector-webhook-contract'
 import { NativeChatInlineVisual } from './NativeChatInlineVisual'
 import { NativeChatWebhookCard } from '../../NativeChatWebhookCard'
 import type { NativeChatVisualOwner } from '@/lib/agent-session/tab-identity/native-chat-visual-owner'

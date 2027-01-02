@@ -57,6 +57,7 @@ export function createTables(db: Database.Database): void {
   }
   for (const [table, column] of [
     ['worker_terminal_resources', 'workspace_instance_id'],
+    ['bot_conversation_acts_for', 'new_chat_id'],
     ['remote_placements', 'creator_orca_session_id'],
     ['remote_placements', 'creator_pane_key'],
     ['remote_dispatches', 'creator_orca_session_id'],
@@ -66,10 +67,13 @@ export function createTables(db: Database.Database): void {
     ['remote_dispatches', 'creator_handle'],
     ['remote_dispatches', 'creator_turn_source'],
     ['remote_dispatches', 'worktree_id'],
+    ['remote_dispatches', 'dispatched_at'],
+    ['remote_dispatches', 'completed_at'],
     ['remote_dispatches', 'progress_note'],
     ['remote_dispatches', 'progress_updated_at'],
     ['remote_dispatches', 'follow_up_of_dispatch_id'],
-    ['remote_dispatches', 'task_title']
+    ['remote_dispatches', 'task_title'],
+    ['remote_owned_questions', 'held_by']
   ] as const) {
     if (!hasColumn(db, table, column)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`)

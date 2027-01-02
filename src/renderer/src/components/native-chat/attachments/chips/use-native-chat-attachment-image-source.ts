@@ -11,7 +11,10 @@ import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { NativeChatImageRuntimeContext } from '../../media/images/native-chat-image-runtime-context'
 import { useNativeChatImageOriginal } from '../../media/images/native-chat-image-original'
-import { useNativeChatImageThumbnail } from '../../media/images/native-chat-image-thumbnail'
+import {
+  useContainCoverImage,
+  useNativeChatImageThumbnail
+} from '../../media/images/native-chat-image-thumbnail'
 import type { NativeChatComposerImageAttachment } from '../../../../store/native-chat/attachments/native-chat-image-attachment'
 
 // Named annotations keep their filename and put the paste ID on the parent folder.
@@ -92,6 +95,10 @@ export function useAttachmentImageSource(
   const fileSrc = local.status === 'ready' ? availableSrc : undefined
   const fileThumbnail = file.src === failedThumbnail ? availableSrc : file.src
   const thumbnailSrc = decodeFailed ? preview.src : (fileThumbnail ?? preview.src)
+  const coverFit = useContainCoverImage(
+    thumbnailSrc,
+    thumbnailSrc === fileThumbnail && file.contain
+  )
   const fileKey = isPending ? null : (local.cacheKey ?? attachment.path)
   const readFailed = !isPending && (local.status === 'failed' || decodeFailed)
   const imageFailed = isPending ? preview.blocked : file.blocked || readFailed
@@ -103,6 +110,7 @@ export function useAttachmentImageSource(
     availableSrc,
     fileSrc,
     thumbnailSrc,
+    coverFit,
     fileKey,
     imageFailed,
     canRetryRead,

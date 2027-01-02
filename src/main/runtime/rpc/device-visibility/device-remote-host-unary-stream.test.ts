@@ -486,33 +486,40 @@ describe('excludeRemoteHosts unary, pagination, pre-aggregation, and stateless W
         // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: minimal runtime double for listedBotsFacts.
         {
           ...runtime,
-          getExistingOrchestrationDb: () => db,
-          botItems: { needsYouCounts: async () => null },
-          listAutomationsForScope: () => ({
-            automations: [
-              {
-                id: 'wait-local',
-                name: 'Local wait',
-                once: { by: 4_102_444_800_000 },
-                enabled: true,
-                bot: { botId: 'bot-a', runsIn: 'home' },
-                executionTargetType: 'local',
-                projectId: 'repo-1',
-                workspaceId: null
-              },
-              {
-                id: 'wait-ssh',
-                name: 'SSH wait',
-                once: { by: 4_102_444_800_000 },
-                enabled: true,
-                bot: { botId: 'bot-a', runsIn: 'home' },
-                executionTargetType: 'ssh',
-                projectId: 'repo-ssh',
-                workspaceId: null
+          parts: {
+            host: { requireStore: runtime.requireStore },
+            orchestration: { getExistingOrchestrationDb: () => db },
+            bots: { botItems: { needsYouCounts: async () => null } },
+            commands: {
+              automations: {
+                listForScope: () => ({
+                  automations: [
+                    {
+                      id: 'wait-local',
+                      name: 'Local wait',
+                      once: { by: 4_102_444_800_000 },
+                      enabled: true,
+                      bot: { botId: 'bot-a', runsIn: 'home' },
+                      executionTargetType: 'local',
+                      projectId: 'repo-1',
+                      workspaceId: null
+                    },
+                    {
+                      id: 'wait-ssh',
+                      name: 'SSH wait',
+                      once: { by: 4_102_444_800_000 },
+                      enabled: true,
+                      bot: { botId: 'bot-a', runsIn: 'home' },
+                      executionTargetType: 'ssh',
+                      projectId: 'repo-ssh',
+                      workspaceId: null
+                    }
+                  ]
+                }),
+                listRunsByAutomation: () => new Map()
               }
-            ]
-          }),
-          listAutomationRunsByAutomation: () => new Map()
+            }
+          }
         } as unknown as Parameters<typeof listedBotsFacts>[0],
         false,
         { excludeRemoteHosts: true, isOwnWslHost }

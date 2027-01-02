@@ -197,7 +197,7 @@ export function MobileSessionSiblingMediaContent({
     if (!client) {
       setPreview({
         status: 'waiting',
-        message: t('common.waitingForHost', 'Waiting for host…'),
+        message: t('common.waitingForHost', 'Waiting for your computer…'),
         reconnect: true
       })
       return

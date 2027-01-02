@@ -33,7 +33,9 @@ function contextFor(
 ) {
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the handler reads only these context fields.
   return {
-    runtime: { getOrchestrationDb: () => db },
+    runtime: {
+      parts: { orchestration: { getOrchestrationDb: () => db } }
+    },
     caller,
     callerScope,
     pairedDeviceId: caller.kind === 'paired-device' ? caller.deviceId : undefined

@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { STAGED_FILE_UPLOAD_RUNTIME_CAPABILITY } from '../../../../src/shared/file-write/staged-file-save'
 import { BottomDrawer } from '../../components/bottom-drawer/BottomDrawer'
 import { ActionSheetContent } from '../../components/sheets/ActionSheetModal'
+import { loadErrorLine } from '../../components/feedback/load-error-description'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { triggerError, triggerSelection } from '../../platform/haptics/haptics'
 import { useMediaPicker } from '../../platform/media-picking/media-picker'
@@ -37,8 +38,7 @@ export function useMobileFileExplorerUploads(args: {
   /** The panel's scope, which its rows read uploads under. */
   scope: string
   target: ExplorerTarget
-  /** False for an older host's whole-tree listing, whose host predates phone uploads. */
-  pagedListing: boolean
+  rootListed: boolean
   setExpanded: Dispatch<SetStateAction<Set<string>>>
   showToast: (message: string) => void
 }) {
@@ -51,7 +51,7 @@ export function useMobileFileExplorerUploads(args: {
   const uploads = useUploadRows(scope)
 
   const startUpload =
-    client && pickStagedFiles && hostTakesUploads && args.pagedListing
+    client && pickStagedFiles && hostTakesUploads && args.rootListed
       ? async (parent: string) => {
           let files
           try {
@@ -75,9 +75,9 @@ export function useMobileFileExplorerUploads(args: {
                       'files.fileExplorerUpload.pickFailed',
                       "Couldn't open your files. {{reason}}",
                       {
-                        reason: error instanceof Error ? error.message : ''
+                        reason: loadErrorLine(error, t)
                       }
-                    ).trim()
+                    )
             )
             return
           }

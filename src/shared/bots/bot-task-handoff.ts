@@ -9,6 +9,7 @@ type KeyedTask = { url: string; identifier: string }
 export type BotTask =
   | ({ provider: 'github' } & NumberedTask)
   | ({ provider: 'gitlab'; kind: 'issue' | 'mr' } & NumberedTask)
+  | ({ provider: 'cnb'; kind: 'issue' | 'pr' } & NumberedTask)
   | ({ provider: 'linear' } & KeyedTask)
   | ({ provider: 'jira' } & KeyedTask)
 
@@ -20,14 +21,22 @@ export function botTaskAttachment(task: BotTask): WorkspaceAttachment {
     return { provider: task.provider, type: 'issue', number: 0, identifier: task.identifier }
   }
   const type =
-    task.provider === 'gitlab' ? task.kind : (parseGitHubIssueOrPRLink(task.url)?.type ?? 'issue')
+    task.provider === 'gitlab' || task.provider === 'cnb'
+      ? task.kind
+      : (parseGitHubIssueOrPRLink(task.url)?.type ?? 'issue')
   return { provider: task.provider, type, number: task.number }
 }
 
 function taskUrl(raw: string): URL | null {
-  const url = URL.canParse(raw) ? new URL(raw) : null
-  const web = url?.protocol === 'https:' || url?.protocol === 'http:'
-  return url && web && !url.username && !url.password ? url : null
+  // Not URL.canParse: phones load this module, and WebKit lacks it before iOS 17.
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  const web = url.protocol === 'https:' || url.protocol === 'http:'
+  return web && !url.username && !url.password ? url : null
 }
 
 /** Null for a task whose link or identifier can't be passed on safely. */

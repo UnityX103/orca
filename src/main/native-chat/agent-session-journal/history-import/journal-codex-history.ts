@@ -1,3 +1,4 @@
+import { createCodexViewedImageRecovery } from './journal-codex-viewed-images'
 import type { CodexHistoryRecord } from '../../transcript-history/codex/codex-local-history'
 import { readRecord, readString } from '../../../codex/app-server/codex-item-field-readers'
 import { codexRolloutItem } from '../../../codex/history/rollouts/codex-rollout-item-projection'
@@ -8,7 +9,7 @@ import {
 } from '../../../codex/history/journal-views/codex-history-projection'
 import { codexDelegatedPrompt } from '../../../codex/structured/items/codex-delegated-prompt'
 import { codexTurnLifecycleIdentity } from '../../../codex/structured/journal/codex-structured-journal-translation-turns'
-import { agentJournalItemKey } from '../../../../shared/agent-session/journal/agent-session-journal-item-key'
+import { agentJournalItemKey } from '#shared/agent-session/journal/agent-session-journal-item-key'
 import type { JournalReplacementItem } from '../context-epochs/journal-epoch-replacement'
 import { createNewestItemWindow } from './journal-newest-item-window'
 import {
@@ -137,7 +138,15 @@ export function createCodexHistoryCollector(
     }
     store(key, row, turn.root, -Infinity, false, 'root')
   }
+  const recover = createCodexViewedImageRecovery(sessionId)
+  const findImage = (id: string) => {
+    const body = window.get(`${segment}:${id}`)?.body
+    return body?.kind === 'message'
+      ? body.blocks.find((block) => block.type === 'image-ref')
+      : undefined
+  }
   const beginSegment = (segmentId: string) => {
+    recover(null, findImage)
     segment = segmentId
     facts.clear()
     factBytes = 0
@@ -268,6 +277,7 @@ export function createCodexHistoryCollector(
       if (record?.type === 'response_item') {
         return reviseCodexHistoryCitation(record.payload, segment, window, placement, limits)
       }
+      recover(record, findImage)
       if (record?.type !== 'event_msg') {
         return
       }

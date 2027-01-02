@@ -26,6 +26,7 @@ import {
   resolveAllowedFolders
 } from './device-remote-host-selector-match'
 import {
+  ptyExecutionHostMetadataOf,
   resolveTerminalPtyId,
   type TerminalAdmissionRuntime
 } from './device-remote-host-terminal-admission'
@@ -54,7 +55,7 @@ async function resolveAllowedPtyHost(
   isOwnWslHost: OwnWslHostLookup | undefined,
   requireKnownOwner: boolean
 ): Promise<string | undefined> {
-  const meta = runtime.getPtyExecutionHostMetadata?.(ptyId)
+  const meta = ptyExecutionHostMetadataOf(runtime, ptyId)
   const ptyHost = meta?.executionHostId
   if (ptyHost) {
     if (

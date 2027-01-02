@@ -342,13 +342,23 @@ describe('device remote-host admission invariants', () => {
     const subscribeMethod = TERMINAL_SUBSCRIBE_METHODS[0]!
     const subscribeRuntime = {
       ...runtime,
-      resolveLeafForHandle: () => null,
-      rendererTerminalSerializer: { requestTabMount: () => false },
-      paneWaits: { waitForPtyId: async () => 'pty-ssh' },
-      registerSubscriptionCleanup: () => {},
-      registerOwnedSubscriptionCleanup: () => ({ releaseIfCurrent: () => {} }),
-      unregisterSubscriptionCleanup: () => {},
-      onPtyExit: () => () => {}
+      parts: {
+        records: {
+          resolveLeafForHandle: () => null,
+          paneWaits: { waitForPtyId: async () => 'pty-ssh' }
+        },
+        screens: {
+          rendererTerminalSerializer: { requestTabMount: () => false }
+        },
+        events: {
+          subscriptions: {
+            register: () => {},
+            registerOwned: () => ({ releaseIfCurrent: () => {} }),
+            unregister: () => {}
+          }
+        },
+        exits: { onPtyExit: () => () => {} }
+      }
     }
     const emit = vi.fn()
     await expect(
@@ -376,10 +386,12 @@ describe('device remote-host admission invariants', () => {
     const sendTerminalSpy = vi.fn()
     const sendRuntime = {
       ...runtime,
-      parts: { resume: { wakeSleptAgentHandle: async () => {} } },
-      resolveLiveLeafForHandle: () => ({ ptyId: 'pty-ssh' }),
-      getDriver: () => null,
-      sendTerminal: sendTerminalSpy
+      parts: {
+        resume: { wakeSleptAgentHandle: async () => {} },
+        records: { resolveLiveLeafForHandle: () => ({ ptyId: 'pty-ssh' }) },
+        views: { getDriver: () => null },
+        input: { sendTerminal: sendTerminalSpy }
+      }
     }
     await expect(
       sendMethod.handler(
@@ -408,13 +420,19 @@ describe('device remote-host admission invariants', () => {
     const state = {
       runtime: {
         ...runtime,
-        resolveLiveLeafForHandle: (handle: string) => ({
-          ptyId: handle === 'h-ssh' ? 'pty-ssh' : 'pty-wsl'
-        }),
-        getPtyExecutionHostMetadata: (ptyId: string) =>
-          ptyId === 'pty-ssh'
-            ? { executionHostId: 'ssh:box-1', incarnationId: 'inc-1' }
-            : { executionHostId: 'local', hostPlatform: 'linux', incarnationId: 'inc-2' }
+        parts: {
+          records: {
+            resolveLiveLeafForHandle: (handle: string) => ({
+              ptyId: handle === 'h-ssh' ? 'pty-ssh' : 'pty-wsl'
+            })
+          },
+          launches: {
+            getPtyExecutionHostMetadata: (ptyId: string) =>
+              ptyId === 'pty-ssh'
+                ? { executionHostId: 'ssh:box-1', incarnationId: 'inc-1' }
+                : { executionHostId: 'local', hostPlatform: 'linux', incarnationId: 'inc-2' }
+          }
+        }
       },
       pairedDeviceId: 'dev-1',
       closed: false,

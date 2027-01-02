@@ -1,20 +1,16 @@
 import { gitLabApiFor } from '@/runtime/repository-gitlab/gitlab-owner-api'
-import { getRepoExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import { useCallback } from 'react'
 import { toast } from 'sonner'
 import { useConfirmationDialog } from '@/lib/confirmation/confirmation-dialog-context'
 import type { GitHubPRAutoMergeAction } from '@/components/github/github-pr-merge-state'
-import type { HostedReviewInfo } from '../../../../../../shared/source-control/hosted-review/hosted-review-contracts'
-import type {
-  GitHubPRMergeMethod,
-  PRInfo
-} from '../../../../../../shared/github/pull-requests/pull-request-types'
-import type { Repo } from '../../../../../../shared/repository/repo-types'
+import type { HostedReviewInfo } from '#shared/source-control/hosted-review/hosted-review-contracts'
+import type { GitHubPRMergeMethod, PRInfo } from '#shared/github/pull-requests/pull-request-types'
+import type { Repo } from '#shared/repository/repo-types'
 import {
   mergeGitHubHostedReview,
-  setGitHubHostedReviewAutoMerge,
-  updateGitHubHostedReviewState
+  setGitHubHostedReviewAutoMerge
 } from './hosted-review-github-actions'
+import { getGitLabHostedReviewRepoSelector } from './hosted-review-gitlab-actions'
 import { translate } from '@/i18n/i18n'
 import { getHostedReviewStateChangeCopy } from './hosted-review-state-change-copy'
 import { buildGitHubPRStackMergeConfirmation } from './github-pr-stack-confirmation'
@@ -24,20 +20,27 @@ import { codeHostErrorText } from '@/lib/source-control/remote/code-host-error-c
 import { runCnbHostedReviewAction } from './hosted-review-cnb-actions'
 import { useCnbSourceBranchAction } from './use-cnb-source-branch-action'
 import { readIpcErrorDetail } from '@/runtime/errors/ipc-error'
+import type { PullRequestStatusTarget } from './pull-request-status-change'
+import {
+  useHostedReviewStatusAction,
+  writeHostedReviewState
+} from './use-hosted-review-status-action'
 
 export type HostedReviewActionInfo = Pick<
   HostedReviewInfo,
-  'provider' | 'number' | 'url' | 'state' | 'status' | 'mergeable' | 'headSha' | 'cnbSourceBranch'
+  'provider' | 'number' | 'state' | 'status' | 'mergeable' | 'headSha' | 'cnbSourceBranch'
 > &
   Partial<
     Pick<
       HostedReviewInfo,
+      | 'url'
       | 'checksSummary'
       | 'reviewDecision'
       | 'autoMergeEnabled'
       | 'autoMergeAllowed'
       | 'mergeQueueRequired'
       | 'mergeStateStatus'
+      | 'githubRepository'
       | 'gitlabProject'
       | 'headSha'
     >
@@ -64,8 +67,11 @@ export function useHostedReviewActions({
   defaultMergeMethod: GitHubPRMergeMethod
   autoMergeAction: GitHubPRAutoMergeAction | null
   actionState: HostedReviewActionState
-  onRefreshReview: () => Promise<void>
+  onRefreshReview: () => Promise<boolean | void>
 }): ReturnType<typeof useCnbSourceBranchAction> & {
+  statusPending: PullRequestStatusTarget | null
+  writing: boolean
+  handleSetStatus: (target: PullRequestStatusTarget, stillAllowed: () => boolean) => Promise<void>
   handleMerge: (method?: GitHubPRMergeMethod) => Promise<void>
   handleAutoMerge: () => Promise<void>
   handleMarkReadyForReview: () => Promise<void>
@@ -73,7 +79,18 @@ export function useHostedReviewActions({
   handleReopenReview: () => Promise<void>
 } {
   const confirm = useConfirmationDialog()
-  const { setMerging, stateUpdating, setStateUpdating, setActionError } = actionState
+  const {
+    reviewActionKey,
+    merging,
+    setMerging,
+    readying,
+    stateUpdating,
+    setStateUpdating,
+    statusPending: actionStatusPending,
+    setStatusPending,
+    setActionError,
+    writeLock
+  } = actionState
   const isCnb = review.provider === 'cnb'
   const sourceBranchAction = useCnbSourceBranchAction({
     review,
@@ -84,6 +101,7 @@ export function useHostedReviewActions({
   const { handleMarkReadyForReview } = useReadyHostedReviewAction({
     reviewNumber: review.number,
     gitlabProject: review.gitlabProject,
+    githubRepository: review.githubRepository,
     githubPR,
     repo,
     isGitLab,
@@ -96,7 +114,7 @@ export function useHostedReviewActions({
   const handleMerge = useCallback(
     async (method: GitHubPRMergeMethod = defaultMergeMethod) => {
       const expectedHeadSha = review.headSha
-      if (isCnb && !expectedHeadSha) {
+      if (writeLock.isHeld() || (isCnb && !expectedHeadSha)) {
         return
       }
       if (!isGitLab && !isCnb && githubPR?.stack) {
@@ -114,23 +132,23 @@ export function useHostedReviewActions({
           return
         }
       }
+      if (!writeLock.take()) {
+        return
+      }
       setMerging(true)
       setActionError(null)
       try {
+        const selector = isGitLab ? getGitLabHostedReviewRepoSelector(repo) : null
         const result =
-          isCnb && expectedHeadSha
+          isCnb && expectedHeadSha && review.url
             ? await runCnbHostedReviewAction(repo, review.url, {
                 kind: 'merge',
                 method,
                 expectedHeadSha
               })
-            : isGitLab
-              ? await gitLabApiFor({
-                  repoPath: repo.path,
-                  repoOwnerExecutionHostId: getRepoExecutionHostId(repo)
-                }).mergeMR({
-                  repoPath: repo.path,
-                  repoId: repo.id,
+            : selector
+              ? await gitLabApiFor(selector).mergeMR({
+                  ...selector,
                   iid: review.number,
                   projectRef: review.gitlabProject,
                   method,
@@ -140,7 +158,7 @@ export function useHostedReviewActions({
                   repo,
                   prNumber: review.number,
                   method,
-                  prRepo: githubPR?.prRepo ?? null,
+                  prRepo: githubPR?.prRepo ?? review.githubRepository ?? null,
                   expectedHeadSha: githubPR?.headSha ?? null
                 })
         if (!result.ok) {
@@ -151,6 +169,7 @@ export function useHostedReviewActions({
       } finally {
         await onRefreshReview().catch(() => {})
         setMerging(false)
+        writeLock.release()
       }
     },
     [
@@ -164,18 +183,20 @@ export function useHostedReviewActions({
       defaultMergeMethod,
       onRefreshReview,
       repo,
+      review.githubRepository,
       review.headSha,
       review.gitlabProject,
       review.url,
       review.mergeQueueRequired,
       review.number,
       setActionError,
-      setMerging
+      setMerging,
+      writeLock
     ]
   )
 
   const handleAutoMerge = useCallback(async () => {
-    if (isGitLab || isCnb || !autoMergeAction) {
+    if (isGitLab || isCnb || !autoMergeAction || !writeLock.take()) {
       return
     }
     const enabled = autoMergeAction.kind === 'enable'
@@ -187,7 +208,7 @@ export function useHostedReviewActions({
         prNumber: review.number,
         enabled,
         method: enabled ? defaultMergeMethod : undefined,
-        prRepo: githubPR?.prRepo ?? null
+        prRepo: githubPR?.prRepo ?? review.githubRepository ?? null
       })
       if (!result.ok) {
         setActionError(codeHostErrorText(result))
@@ -197,6 +218,7 @@ export function useHostedReviewActions({
     } finally {
       setMerging(false)
       await onRefreshReview().catch(() => {})
+      writeLock.release()
     }
   }, [
     githubPR?.prRepo,
@@ -206,14 +228,16 @@ export function useHostedReviewActions({
     defaultMergeMethod,
     onRefreshReview,
     repo,
+    review.githubRepository,
     review.number,
     setActionError,
-    setMerging
+    setMerging,
+    writeLock
   ])
 
   const handleReviewStateChange = useCallback(
     async (nextState: 'open' | 'closed') => {
-      if (stateUpdating) {
+      if (stateUpdating || writeLock.isHeld()) {
         return
       }
       const isClosing = nextState === 'closed'
@@ -225,33 +249,19 @@ export function useHostedReviewActions({
         confirmLabel: copy.confirmLabel,
         confirmVariant: isClosing ? 'destructive' : 'default'
       })
-      if (!confirmed) {
+      if (!confirmed || !writeLock.take()) {
         return
       }
       setStateUpdating(nextState)
       setActionError(null)
       try {
-        const result = isGitLab
-          ? await gitLabApiFor({
-              repoPath: repo.path,
-              repoOwnerExecutionHostId: getRepoExecutionHostId(repo)
-            })[isClosing ? 'closeMR' : 'reopenMR']({
-              repoPath: repo.path,
-              repoId: repo.id,
-              iid: review.number,
-              projectRef: review.gitlabProject
-            })
-          : isCnb
+        const result =
+          isCnb && review.url
             ? await runCnbHostedReviewAction(repo, review.url, {
                 kind: 'state',
                 state: nextState
               })
-            : await updateGitHubHostedReviewState({
-                repo,
-                prNumber: review.number,
-                prRepo: githubPR?.prRepo ?? null,
-                nextState
-              })
+            : await writeHostedReviewState({ review, githubPR, repo, isGitLab }, nextState)
         if (!result.ok) {
           const message = codeHostErrorText(result)
           setActionError(message)
@@ -278,25 +288,40 @@ export function useHostedReviewActions({
       } finally {
         await onRefreshReview().catch(() => {})
         setStateUpdating(null)
+        writeLock.release()
       }
     },
     [
       confirm,
-      githubPR?.prRepo,
+      githubPR,
       isCnb,
       isGitLab,
       onRefreshReview,
       repo,
-      review.gitlabProject,
-      review.number,
-      review.url,
+      review,
       reviewLabel,
       setActionError,
       setStateUpdating,
       shortLabel,
-      stateUpdating
+      stateUpdating,
+      writeLock
     ]
   )
+
+  const { statusPending, handleSetStatus } = useHostedReviewStatusAction({
+    review,
+    githubPR,
+    repo,
+    isGitLab,
+    reviewKey: reviewActionKey,
+    statusPending: actionStatusPending,
+    setStatusPending,
+    blocked: merging || readying || stateUpdating !== null,
+    lock: writeLock,
+    reviewLabel,
+    onRefreshReview,
+    setActionError
+  })
 
   const handleCloseReview = useCallback(async () => {
     await handleReviewStateChange('closed')
@@ -308,6 +333,9 @@ export function useHostedReviewActions({
 
   return {
     ...sourceBranchAction,
+    statusPending,
+    writing: writeLock.writing,
+    handleSetStatus,
     handleMerge,
     handleAutoMerge,
     handleMarkReadyForReview,

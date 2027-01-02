@@ -30,6 +30,7 @@ export type MobileSessionActiveContentController = Pick<
   | 'dictationControls'
   | 'nativeChat'
   | 'subscriptions'
+  | 'terminalSubscriber'
   | 'diffNoteActions'
   | 'tabReconciliation'
   | 'keyboardState'

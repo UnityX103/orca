@@ -1,10 +1,14 @@
+import { announceHeldTerminal } from '@/lib/provider-accounts/restart-typing-hold'
+import { hostAgentAvailabilityChanged } from '@/runtime/agent-launch-settings/host-agent-launch-preferences-resource'
 import { emitAutomationsChangedWindowEvent } from '@/components/automations/events/automations-changed-window-event'
+import { refreshPairedHostGitStatus } from '@/components/right-sidebar/source-control/sync/git-status-push-signal-refresh'
 import { emitWorkspaceCleanupRunFinishedWindowEvent } from '@/runtime/workspace-cleanup/workspace-cleanup-run-finished-window-event'
 import type { RuntimeClientEvent } from '../../../../../shared/remote-runtime/session-graph/runtime-client-events'
 import { emitPeerMailReturnedWindowEvent } from '@/lib/peer-mail-returned-window-event'
 import { emitCodexHistorySizeChangedWindowEvent } from '@/lib/codex-history-size-changed-window-event'
 import { emitMcpServersChangedWindowEvent } from '@/lib/mcp-servers-changed-window-event'
 import { emitPromptStashChangedWindowEvent } from '@/lib/prompt-stash-changed-window-event'
+import { emitThreadsChangedWindowEvent } from '@/lib/threads-changed-window-event'
 import { toRuntimeExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { noteRemoteAgentOrchestrationChanged } from '@/runtime/agent-orchestration/remote-agent-orchestration'
 import { noteRemoteActivityMarksChanged } from '@/runtime/activity-marks/activity-mark-host-reads'
@@ -17,6 +21,12 @@ export function emitRuntimeClientWindowEvent(
   environmentId: string,
   event: RuntimeClientEvent
 ): boolean {
+  if (event.type === 'settingsChanged') {
+    if (event.keys.includes('disabledTuiAgents')) {
+      hostAgentAvailabilityChanged(environmentId)
+    }
+    return true
+  }
   if (event.type === 'automationsChanged') {
     // Why: without the environment the subscriber cannot attribute the changed authority.
     emitAutomationsChangedWindowEvent({
@@ -36,6 +46,11 @@ export function emitRuntimeClientWindowEvent(
   }
   if (event.type === 'promptStashChanged') {
     emitPromptStashChangedWindowEvent(toRuntimeExecutionHostId(environmentId), event.workspaceId)
+    return true
+  }
+  if (event.type === 'threadsChanged') {
+    emitThreadsChangedWindowEvent(toRuntimeExecutionHostId(environmentId))
+    return true
   }
   if (event.type === 'codexHistorySizeChanged') {
     emitCodexHistorySizeChangedWindowEvent(toRuntimeExecutionHostId(environmentId))
@@ -49,8 +64,19 @@ export function emitRuntimeClientWindowEvent(
     noteRemoteActivityMarksChanged(environmentId)
     return true
   }
+  if (event.type === 'gitStatusChanged') {
+    refreshPairedHostGitStatus(toRuntimeExecutionHostId(environmentId), event)
+    return true
+  }
   if (event.type === 'terminalAgentAttention') {
     wakeSessionMirrorsForAgentAttention(environmentId)
+    return true
+  }
+  if (event.type === 'agentHeldForUnsentText') {
+    announceHeldTerminal(event, {
+      hostId: toRuntimeExecutionHostId(environmentId),
+      noticeId: event.noticeId
+    })
     return true
   }
   if (event.type === 'workspaceCleanupRunFinished') {

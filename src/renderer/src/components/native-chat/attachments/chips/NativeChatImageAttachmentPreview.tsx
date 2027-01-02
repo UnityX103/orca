@@ -24,16 +24,19 @@ import {
 import {
   isAgentConvertibleImagePath,
   isAgentInlineImagePath
-} from '../../../../../../shared/native-chat/input/composer/agent-inline-image-types'
-import { isNativeChatPastedImagePath } from '../../../../../../shared/native-chat/attachments/native-chat-image-label'
+} from '#shared/native-chat/input/composer/agent-inline-image-types'
+import { isNativeChatPastedImagePath } from '#shared/native-chat/attachments/native-chat-image-label'
 import type { NativeChatComposerImageAttachment } from '@/store/native-chat/attachments/native-chat-image-attachment'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { nativeChatImageNumberLabel } from '../../composer/editor/NativeChatImageReferencePill'
+import { nativeChatImageNumberLabel } from '../../media/images/native-chat-image-label'
 
 type Props = {
   attachment: NativeChatComposerImageAttachment
   /** Structured-chat image position, shared by prompt chips and send markers. */
   number?: number
+  /** Temporary uploads in text-only chats become inline files at their reserved text positions. */
+  canReorder?: boolean
+  reorderHint?: string
   /** The paired server the chat runs on; a file stored there is read back through it. */
   hostEnvironmentId?: string
   terminalHost?: NativeChatImageRuntimeContext
@@ -44,14 +47,8 @@ type Props = {
   onRemove?: (id: string) => void
 }
 
-export function NativeChatImageAttachmentPreview({
-  attachment,
-  hostEnvironmentId,
-  terminalHost,
-  notesScopeKey,
-  number,
-  onRemove
-}: Props): React.JSX.Element {
+export function NativeChatImageAttachmentPreview(props: Props): React.JSX.Element {
+  const { attachment, number, onRemove } = props
   if (attachment.unavailableName !== undefined) {
     return (
       <NativeChatUnavailableImageChip
@@ -62,16 +59,7 @@ export function NativeChatImageAttachmentPreview({
       />
     )
   }
-  return (
-    <NativeChatImageThumbnail
-      attachment={attachment}
-      hostEnvironmentId={hostEnvironmentId}
-      terminalHost={terminalHost}
-      notesScopeKey={notesScopeKey}
-      number={number}
-      onRemove={onRemove}
-    />
-  )
+  return <NativeChatImageThumbnail {...props} />
 }
 
 function ImageNumberBadge({ number }: { number?: number }): React.JSX.Element | null {
@@ -141,7 +129,7 @@ function NativeChatUnavailableImageChip({
     ? t('components.native-chat.composer.pastedImageNotKeptLabel', 'Not kept')
     : t('components.native-chat.composer.imageAttachAgainLabel', 'Attach again')
   return (
-    <div className="relative h-14 max-w-40 shrink-0">
+    <div data-composer-image={id} className="relative h-14 max-w-40 shrink-0">
       <div
         role="img"
         aria-label={numberedLabel(number, explanation, t)}
@@ -160,12 +148,41 @@ function NativeChatUnavailableImageChip({
   )
 }
 
+function thumbnailDragProps(
+  attachment: NativeChatComposerImageAttachment,
+  enabled: boolean,
+  reorderHint?: string
+) {
+  // A named drop can still resolve to a directory or file reference, even if it ends in .png.
+  const draggable = enabled && attachment.pendingName === undefined
+  const shortcut = draggable ? reorderHint : undefined
+  return {
+    'data-composer-image': enabled ? attachment.id : undefined,
+    draggable,
+    'aria-description': shortcut,
+    'aria-keyshortcuts': shortcut ? 'Shift+ArrowLeft Shift+ArrowRight' : undefined,
+    onDragStart(event: React.DragEvent<HTMLButtonElement>) {
+      if (draggable && !event.defaultPrevented) {
+        // Keep the thumbnail above the caret even for a full-resolution export.
+        const rect = event.currentTarget.getBoundingClientRect()
+        event.dataTransfer.setDragImage(
+          event.currentTarget,
+          event.clientX - rect.left,
+          rect.height + 4
+        )
+      }
+    }
+  }
+}
+
 function NativeChatImageThumbnail({
   attachment,
   hostEnvironmentId,
   terminalHost,
   notesScopeKey,
   number,
+  canReorder,
+  reorderHint,
   onRemove
 }: Props): React.JSX.Element {
   const t = useTranslate()
@@ -191,7 +208,7 @@ function NativeChatImageThumbnail({
     failed: uploadFailed,
     failedState: uploadFailedState
   } = useComposerUploadState(attachment.path || undefined)
-  const { fileSrc, thumbnailSrc, canRetryRead, setRejectedSrc, setFailedThumbnail } =
+  const { fileSrc, thumbnailSrc, coverFit, canRetryRead, setRejectedSrc, setFailedThumbnail } =
     useAttachmentImageSource(
       { attachment, hostEnvironmentId, terminalHost, notesScopeKey },
       isNearViewport || isOpen
@@ -221,6 +238,7 @@ function NativeChatImageThumbnail({
     !converting &&
     !isAgentInlineImagePath(attachment.pendingName)
   const KindIcon = isFile ? FileText : ImageIcon
+  const drag = thumbnailDragProps(attachment, Boolean(canReorder && onRemove), reorderHint)
 
   return (
     <>
@@ -230,6 +248,8 @@ function NativeChatImageThumbnail({
       >
         <button
           type="button"
+          data-image-number={number}
+          {...drag}
           aria-label={numberedLabel(
             number,
             isPending
@@ -248,13 +268,15 @@ function NativeChatImageThumbnail({
               ? uploadFailedState.reason
               : uploadProgress !== undefined
                 ? `${label} (${uploadProgress}%)`
-                : label
+                : drag.draggable && reorderHint
+                  ? `${label}\n${reorderHint}`
+                  : label
           }
           {...imageExport.buttonProps}
           onClick={() =>
             canRetryUpload ? retryNativeChatStagedUpload(attachment.path) : setIsOpen(true)
           }
-          className={`relative flex size-full items-center justify-center overflow-hidden rounded-md border bg-chat-canvas transition-colors hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring${uploadFailed ? ' border-destructive/70' : ' border-border'}`}
+          className={`relative flex size-full items-center justify-center overflow-hidden rounded-md border bg-chat-canvas transition-colors hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&[draggable=true]]:cursor-grab data-dragging:opacity-40 data-drag-pair:ring-1 data-drag-pair:ring-theme-accent${uploadFailed ? ' border-destructive/70' : ' border-border'}`}
         >
           {isFile ? (
             <span className="flex w-full min-w-0 items-center gap-2 px-2 text-xs">
@@ -266,6 +288,10 @@ function NativeChatImageThumbnail({
               src={thumbnailSrc}
               alt={label}
               {...imageExport.imageProps}
+              onLoad={(event) => {
+                imageExport.imageProps.onLoad(event)
+                coverFit.onLoad(event)
+              }}
               onError={() => {
                 if (fileSrc && thumbnailSrc !== fileSrc) {
                   setFailedThumbnail(thumbnailSrc)
@@ -273,7 +299,7 @@ function NativeChatImageThumbnail({
                   setRejectedSrc(fileSrc)
                 }
               }}
-              className={`size-full object-cover transition-opacity duration-200${isPending || uploadProgress !== undefined || uploadFailed ? ' opacity-55' : ''}`}
+              className={`size-full ${coverFit.contain ? 'object-contain' : 'object-cover'} transition-opacity duration-200${isPending || uploadProgress !== undefined || uploadFailed ? ' opacity-55' : ''}`}
             />
           ) : isPending ? (
             <NativeChatUploadPendingDisc />

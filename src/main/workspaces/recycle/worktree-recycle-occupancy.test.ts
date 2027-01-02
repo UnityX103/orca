@@ -521,7 +521,7 @@ describe.skipIf(process.platform !== 'darwin')(
       const resolvedRule = await resolveRecycleRule(repo)
       ruleHash = resolvedRule!.hash
       runtime = new OrcaRuntimeService(store)
-      vi.spyOn(runtime, 'listTerminals').mockResolvedValue(
+      vi.spyOn(runtime.parts.queries, 'listTerminals').mockResolvedValue(
         // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test stub supplies only listTerminals fields read by recycle authorization.
         {
           terminals: [],

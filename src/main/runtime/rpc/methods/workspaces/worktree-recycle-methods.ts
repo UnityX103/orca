@@ -80,7 +80,7 @@ export const WORKTREE_RECYCLE_METHODS = [
       return runtime.recycleManagedWorktree({
         ...params,
         hostId: resolvePairedCallerHostId(
-          () => runtime.listRepos(),
+          () => runtime.parts.catalog.listRepos(),
           params.worktreeId,
           params.hostId
         )

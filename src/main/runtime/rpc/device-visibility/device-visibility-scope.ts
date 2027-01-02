@@ -11,8 +11,10 @@ import {
   isWorktreeHostIdentity
 } from '../../../../shared/worktree/host-qualified-identity'
 import { botOwnerOf } from '../../../bots/workspaces/bot-workspace-place'
-import type { OrcaRuntimeService } from '../../orca-runtime'
+import type { RuntimeBotsPart } from '../../agent-session/runtime-bots-part'
+import type { RuntimeHostPart } from '../../construction/runtime-host-part'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
+import type { WorkspaceLookupsPart } from '../../workspaces/catalog/workspace-lookups-part'
 import type { AgentWorkspaceSet } from '../../workspaces/process-listing/agent-workspace-set'
 
 export type DeviceWorkspaceScope = {
@@ -31,16 +33,37 @@ export const EMPTY_DEVICE_WORKSPACE_SCOPE: DeviceWorkspaceScope = {
   botIdByWorkspaceKey: new Map()
 }
 
-export type DeviceVisibilityRuntime = Pick<OrcaRuntimeService, 'readAgentWorkspaceSet' | 'bots'> & {
+export type DeviceVisibilityRuntime = {
+  parts?: {
+    bots?: Pick<RuntimeBotsPart, 'records'>
+    catalog?: Pick<WorkspaceLookupsPart, 'readAgentWorkspaceSet'>
+    host?: Pick<RuntimeHostPart, 'requireStore'>
+  }
+  bots?: Pick<RuntimeBotsPart['records'], 'list'>
+  readAgentWorkspaceSet?: WorkspaceLookupsPart['readAgentWorkspaceSet']
   requireStore?: () => RuntimeStore
 }
 
-function safeStore(runtime: DeviceVisibilityRuntime): RuntimeStore | null {
+export function runtimeStoreOf(runtime: DeviceVisibilityRuntime): RuntimeStore | null {
   try {
-    return runtime.requireStore?.() ?? null
+    return runtime.parts?.host?.requireStore?.() ?? runtime.requireStore?.() ?? null
   } catch {
     return null
   }
+}
+
+function runtimeBotsList(runtime: DeviceVisibilityRuntime) {
+  return runtime.parts?.bots?.records?.list() ?? runtime.bots?.list() ?? []
+}
+
+function readAgentWorkspaceSetOf(
+  runtime: Pick<DeviceVisibilityRuntime, 'parts' | 'readAgentWorkspaceSet'>,
+  botId: string
+): Promise<AgentWorkspaceSet | null> {
+  if (runtime.parts?.catalog?.readAgentWorkspaceSet) {
+    return runtime.parts.catalog.readAgentWorkspaceSet(botId)
+  }
+  return runtime.readAgentWorkspaceSet?.(botId) ?? Promise.resolve(null)
 }
 
 function mergeSets(
@@ -77,14 +100,16 @@ function mergeSets(
 
 /** Collects the union of Home folders, spawned worker worktrees, repos, and project groups for allowed bots. */
 export async function collectDeviceWorkspaceScope(
-  runtime: Pick<OrcaRuntimeService, 'readAgentWorkspaceSet'>,
+  runtime: Pick<DeviceVisibilityRuntime, 'parts' | 'readAgentWorkspaceSet'>,
   allowedBotIds: readonly string[]
 ): Promise<DeviceWorkspaceScope> {
   if (allowedBotIds.length === 0) {
     return EMPTY_DEVICE_WORKSPACE_SCOPE
   }
   const entries = await Promise.all(
-    allowedBotIds.map(async (botId) => [botId, await runtime.readAgentWorkspaceSet(botId)] as const)
+    allowedBotIds.map(
+      async (botId) => [botId, await readAgentWorkspaceSetOf(runtime, botId)] as const
+    )
   )
   return mergeSets(allowedBotIds, entries)
 }
@@ -134,13 +159,13 @@ export function resolveNotificationOwnerBotId(
     return undefined
   }
   const targetKey = workspaceKeyOfRow(worktreeId)
-  const bots = runtime.bots?.list() ?? []
+  const bots = runtimeBotsList(runtime)
   for (const bot of bots) {
     if (folderWorkspaceKey(bot.folderWorkspaceId) === targetKey) {
       return bot.id
     }
   }
-  const store = safeStore(runtime)
+  const store = runtimeStoreOf(runtime)
   if (!store) {
     return undefined
   }

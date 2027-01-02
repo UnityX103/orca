@@ -1,6 +1,6 @@
 import { isBackAtDragStart } from './worktree-sidebar-drag-autoscroll'
 import type React from 'react'
-import type { WorkspaceStatus } from '../../../../../../shared/worktree/types'
+import type { WorkspaceStatus } from '#shared/worktree/types'
 import { clearWorkspaceKanbanSidebarDropTargetVisual } from '../../workspace-board/drag/workspace-kanban-sidebar-drop'
 import {
   clearNativeChatDropTargetHighlight,

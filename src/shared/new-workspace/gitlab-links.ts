@@ -1,10 +1,13 @@
 import { isCnbHost } from '../cnb/cnb-work-item-url'
+import { soleLinkField } from '../text/link-in-text'
+import { openItemUrl } from '../text/open-item-url'
 import { isPositiveSafeInteger } from '../validation/positive-safe-integer'
 
 // Use /-/ as the GitLab signal across self-hosted instances and nested groups. Both /issues and modern /work_items name issues;
 // /merge_requests names MRs, regardless of host.
 const GL_ITEM_PATH_RE = /\/(?:issues|work_items|merge_requests)\/(\d+)(?:\/.*)?$/i
-const GL_ITEM_PATH_FULL_RE = /^\/(.+)\/-\/(issues|work_items|merge_requests)\/(\d+)(?:\/.*)?$/i
+// A project path has no `:` or `%`; one there means other pasted text comes before the GitLab link.
+const GL_ITEM_PATH_FULL_RE = /^\/([^:%]+)\/-\/(issues|work_items|merge_requests)\/(\d+)(?:\/.*)?$/i
 
 /** GitLab also serves an issue at /-/issues/incident/<iid>; rewrite it to the /-/issues/<iid> route. */
 export function toGitLabIssueRoutePath(pathname: string): string {
@@ -33,7 +36,7 @@ export function parseGitLabIssueOrMRNumber(input: string): number | null {
 
   let url: URL
   try {
-    url = new URL(trimmed)
+    url = openItemUrl(new URL(soleLinkField(trimmed)))
   } catch {
     return null
   }
@@ -66,7 +69,7 @@ export function parseGitLabIssueOrMRLink(input: string): {
 
   let url: URL
   try {
-    url = new URL(trimmed)
+    url = openItemUrl(new URL(soleLinkField(trimmed)))
   } catch {
     return null
   }

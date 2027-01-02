@@ -3,13 +3,16 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { Project, ProjectHostSetup } from '../../../../shared/project/project-types'
-import type { Repo } from '../../../../shared/repository/repo-types'
+import type { Project, ProjectHostSetup } from '#shared/project/project-types'
+import type { Repo } from '#shared/repository/repo-types'
 import {
+  assertCompanionMembersCleanForRemoval,
+  cleanupCompanionMembersForWorktree,
   materializeCompanionMembersForWorktree,
   resolveProjectPrimaryMembersForWorktree,
   type ResolvedWorktreeMember
 } from './project-worktree-companion-members'
+import { taskFolderAnchorBases } from './task-folder-remote-base'
 
 const tempDirs: string[] = []
 
@@ -223,5 +226,197 @@ describe('materializeCompanionMembersForWorktree', () => {
       branchName: '中文-feat'
     })
     expect(mixedCreated.members.find((item) => item.memberId === 'web')?.branch).toBe('feat-2')
+  })
+
+  it.each([
+    [undefined, 'develop'],
+    ['release/1', 'release/1']
+  ])(
+    'starts every repo from its chosen remote without a recorded default (base %s)',
+    async (defaultBaseBranch, startsFrom) => {
+      const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'orca-companion-')))
+      tempDirs.push(root)
+      const upstreamPath = path.join(root, 'upstream')
+      const webPath = path.join(root, 'web')
+      await initRepo(upstreamPath, {})
+      git(root, 'clone', upstreamPath, webPath)
+      for (const branch of ['release/1', 'develop']) {
+        git(upstreamPath, 'checkout', '-b', branch)
+        git(upstreamPath, 'commit', '--allow-empty', '-m', branch)
+      }
+      git(webPath, 'remote', 'add', 'upstream', upstreamPath)
+      git(webPath, 'fetch', 'upstream')
+      // Git 2.48 and later record it on fetch.
+      git(webPath, 'update-ref', '--no-deref', '-d', 'refs/remotes/upstream/HEAD')
+      const web = { ...member('web', webPath), defaultRemote: 'upstream', defaultBaseBranch }
+      const expected = git(upstreamPath, 'rev-parse', startsFrom)
+
+      const { anchorDefaultBase } = await taskFolderAnchorBases(webPath, web, {}, {})
+      expect(git(webPath, 'rev-parse', `${anchorDefaultBase}`)).toBe(expected)
+
+      const checkouts = path.join(root, 'task')
+      await fs.mkdir(checkouts)
+      await materializeCompanionMembersForWorktree({
+        plan: { projectId: 'proj', anchor: member('api', upstreamPath), companions: [web] },
+        taskRootPath: checkouts,
+        anchorCheckoutPath: upstreamPath,
+        branchName: 'feat/x'
+      })
+      expect(git(path.join(checkouts, 'web'), 'rev-parse', 'HEAD')).toBe(expected)
+    }
+  )
+
+  it('keeps a typed base that the chosen remote does not have', async () => {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'orca-companion-')))
+    tempDirs.push(root)
+    const upstreamPath = path.join(root, 'upstream')
+    const webPath = path.join(root, 'web')
+    await initRepo(upstreamPath, {})
+    git(root, 'clone', upstreamPath, webPath)
+    git(webPath, 'remote', 'add', 'upstream', upstreamPath)
+    git(webPath, 'update-ref', 'refs/remotes/origin/feature/x', 'HEAD')
+    const web = { ...member('web', webPath), defaultRemote: 'upstream' }
+
+    expect(
+      await taskFolderAnchorBases(
+        webPath,
+        web,
+        { memberBaseBranches: { [web.memberId]: 'feature/x' } },
+        {}
+      )
+    ).toEqual({ anchorOverrideBase: 'feature/x' })
+  })
+
+  it('uses a bare local base only when the chosen remote is known to lack it', async () => {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'orca-companion-')))
+    tempDirs.push(root)
+    const originPath = path.join(root, 'origin')
+    const webPath = path.join(root, 'web')
+    await initRepo(originPath, {})
+    git(root, 'clone', originPath, webPath)
+    git(webPath, 'branch', 'local-work')
+    const web = {
+      ...member('web', webPath),
+      defaultRemote: 'origin',
+      defaultBaseBranch: 'local-work'
+    }
+
+    expect(await taskFolderAnchorBases(webPath, web, {}, {})).toEqual({
+      anchorDefaultBase: 'local-work'
+    })
+    git(webPath, 'remote', 'set-url', 'origin', path.join(root, 'unreachable'))
+    expect(await taskFolderAnchorBases(webPath, web, {}, {})).toEqual({
+      anchorDefaultBase: 'origin/local-work'
+    })
+  })
+})
+
+describe('cleanupCompanionMembersForWorktree', () => {
+  async function createWorkspaces() {
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'orca-companion-')))
+    tempDirs.push(root)
+    const apiPath = path.join(root, 'api')
+    const webPath = path.join(root, 'web')
+    await Promise.all([initRepo(apiPath, {}), initRepo(webPath, {})])
+    const createWorkspace = async (branchName: string) => {
+      const taskRoot = path.join(root, 'tasks', branchName)
+      const anchorCheckoutPath = path.join(taskRoot, 'api')
+      git(apiPath, 'worktree', 'add', '-b', branchName, anchorCheckoutPath)
+      const { members } = await materializeCompanionMembersForWorktree({
+        plan: {
+          projectId: 'proj',
+          anchor: member('api', apiPath),
+          companions: [member('web', webPath)]
+        },
+        taskRootPath: taskRoot,
+        anchorCheckoutPath,
+        branchName
+      })
+      const workspace = {
+        taskFolderRoot: taskRoot,
+        worktreeId: `api::${anchorCheckoutPath}`,
+        members,
+        anchorCheckoutPath
+      }
+      return {
+        checkClean: () => assertCompanionMembersCleanForRemoval(workspace),
+        companion: members[1],
+        checkout: path.join(taskRoot, 'web'),
+        remove: (options: { force?: boolean; isRetry?: boolean } = {}) =>
+          cleanupCompanionMembersForWorktree({
+            ...workspace,
+            deleteBranch: true,
+            ...options
+          })
+      }
+    }
+    return { webPath, createWorkspace }
+  }
+
+  async function commit(cwd: string, content: string): Promise<string> {
+    await fs.writeFile(path.join(cwd, 'work.txt'), content, 'utf8')
+    git(cwd, 'add', 'work.txt')
+    git(cwd, 'commit', '-m', content)
+    return git(cwd, 'rev-parse', 'HEAD')
+  }
+
+  const savedBranches = (repoPath: string): string[] =>
+    git(
+      repoPath,
+      'for-each-ref',
+      '--format=%(refname) %(objectname)',
+      'refs/heads/detached-*'
+    ).split('\n')
+
+  const expectRemoved = (checkout: string): Promise<void> =>
+    expect(fs.lstat(checkout)).rejects.toMatchObject({ code: 'ENOENT' })
+
+  it('saves commits only a detached companion HEAD holds, and adds no branch without any', async () => {
+    const { webPath, createWorkspace } = await createWorkspaces()
+    const deleteWorkspaceAfter = async (
+      branchName: string,
+      work: (checkout: string) => Promise<string>
+    ): Promise<string> => {
+      const { checkout, remove } = await createWorkspace(branchName)
+      const head = await work(checkout)
+      await remove()
+      await expectRemoved(checkout)
+      return head
+    }
+    await deleteWorkspaceAfter('idle', async (checkout) => git(checkout, 'checkout', '--detach'))
+    const detached = await deleteWorkspaceAfter('detach', async (checkout) => {
+      git(checkout, 'checkout', '--detach')
+      return commit(checkout, 'made on a detached HEAD')
+    })
+    const rebasing = await deleteWorkspaceAfter('rebase', async (checkout) => {
+      await commit(checkout, 'on the branch')
+      await commit(webPath, 'on main')
+      expect(() => git(checkout, 'rebase', 'main')).toThrow()
+      return commit(checkout, 'made while the rebase is paused')
+    })
+
+    expect(savedBranches(webPath).toSorted()).toEqual(
+      [detached, rebasing]
+        .map((head) => `refs/heads/detached-web-${head.slice(0, 7)} ${head}`)
+        .toSorted()
+    )
+  })
+
+  it('drops a missing checkout unforced only when its source repository was deleted too', async () => {
+    const { webPath, createWorkspace } = await createWorkspaces()
+    const { checkout, companion, checkClean, remove } = await createWorkspace('erased')
+    await fs.rm(checkout, { recursive: true })
+    const expectRefused = async () => {
+      await expect(checkClean()).rejects.toThrow('Could not verify git status')
+      await expect(remove()).rejects.toThrow('Missing companion checkout')
+    }
+
+    await expectRefused()
+    companion.sourcePath = path.join(path.dirname(webPath), 'unmounted-drive', 'web')
+    await expectRefused()
+    companion.sourcePath = webPath
+    await fs.rm(webPath, { recursive: true })
+    await checkClean()
+    await remove()
   })
 })

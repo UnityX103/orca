@@ -1,11 +1,9 @@
 import { useMemo, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import type { ExecutionHostId } from '../../../../src/shared/execution-host/execution-host'
 import { useHostQuery } from '../../query/host-query'
-import { hostQueryKey } from '../../query/host-query-key'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { useWorkspaceClient } from '../../worktree/execution-hosts/use-workspace-client'
-import { fileDirectoryQuery, type DirectoryRead } from '../explorer/mobile-file-explorer-operations'
+import { fileDirectoryQuery } from '../explorer/mobile-file-explorer-operations'
 import type { MobileFilePreviewRouteState } from '../preview/mobile-file-preview-route'
 import { previewSourceFromRoute, sourceKeyForPreview } from '../preview/mobile-file-preview-source'
 import type { MobileMediaSwipe } from './presentation/mobile-media-swipe'
@@ -42,7 +40,6 @@ export function useWorktreeMediaSiblings(args: {
   enabled?: boolean
 }): MobileMediaSiblingNavigation<MobileWorktreeMediaSibling> {
   const { hostId, executionHost, worktreeId, client, relativePath, enabled = true } = args
-  const queryClient = useQueryClient()
   const active =
     enabled &&
     Boolean(hostId) &&
@@ -61,14 +58,7 @@ export function useWorktreeMediaSiblings(args: {
     { relativePath: parentDir },
     { enabled: active }
   )
-  // Older hosts cache the whole file tree under the root query key (`relativePath: ''`).
-  const legacyRoot =
-    active && !dirQuery.data && parentDir !== '' && hostId
-      ? queryClient.getQueryData<DirectoryRead>(
-          hostQueryKey(hostId, fileDirectoryQuery.family, target, { relativePath: '' })
-        )
-      : undefined
-  const read = dirQuery.data ?? (legacyRoot?.kind === 'legacy' ? legacyRoot : undefined)
+  const read = dirQuery.data
   return useMemo(() => {
     if (!active || !relativePath) {
       return EMPTY_SIBLINGS

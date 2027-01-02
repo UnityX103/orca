@@ -1,12 +1,12 @@
-import { errorMessage } from '../../../../../shared/errors/error-message'
+import { errorMessage } from '#shared/errors/error-message'
 import {
   TerminalStreamOpcode,
   decodeTerminalStreamJson
-} from '../../../../../shared/terminal/stream/terminal-stream-protocol'
+} from '#shared/terminal/stream/terminal-stream-protocol'
 import {
   TERMINAL_MULTIPLEX_MAX_ACTIVE_STREAMS_PER_CONNECTION,
   TERMINAL_MULTIPLEX_STREAM_LIMIT_ERROR
-} from '../../../../../shared/terminal/stream/terminal-multiplex-flow-control'
+} from '#shared/terminal/stream/terminal-multiplex-flow-control'
 import { TerminalMultiplexSubscribeFrame } from './stream-schemas'
 import type { TerminalMultiplexConnection } from './terminal-multiplex-connection'
 import { canonicalMobileViewportClient } from './terminal-input-delivery'
@@ -150,7 +150,8 @@ export function installMultiplexSubscribeFrame(state: TerminalMultiplexConnectio
     if (!claimMultiplexStreamSlotSync(state, request.streamId, generation, waitSignal)) {
       return
     }
-    const incarnationId = state.runtime.getPtyExecutionHostMetadata(ptyId).incarnationId
+    const incarnationId =
+      state.runtime.parts.launches.getPtyExecutionHostMetadata(ptyId).incarnationId
     let stream: TerminalMultiplexStream | null = null
     let installedStream: TerminalMultiplexStream | null = null
     try {

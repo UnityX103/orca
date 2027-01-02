@@ -3,8 +3,8 @@ import {
   abortSignalReason,
   throwIfSignalAborted,
   waitForPromiseWithSignal
-} from '../../../../shared/concurrency/abort-signal-reason'
-import type { GitWorktreeInfo } from '../../../../shared/worktree/types'
+} from '#shared/concurrency/abort-signal-reason'
+import type { GitWorktreeInfo } from '#shared/worktree/types'
 import {
   annotateSparseCheckoutStatus,
   filterVisibleWorktrees,

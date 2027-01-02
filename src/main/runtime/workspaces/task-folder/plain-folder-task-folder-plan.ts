@@ -11,14 +11,14 @@ import {
 } from '../../../workspaces/removal/retirement/worktree-name-retirement'
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import type { TaskFolderMemberCheckout } from '../../../../shared/project/task-folder/task-folder-types'
+import type { TaskFolderMemberCheckout } from '#shared/project/task-folder/task-folder-types'
 import {
   getRepoExecutionHostId,
   LOCAL_EXECUTION_HOST_ID
-} from '../../../../shared/execution-host/execution-host'
-import type { Repo } from '../../../../shared/repository/repo-types'
-import { parseWslUncPath } from '../../../../shared/file-access/wsl-paths'
-import { WorktreeCreateCollisionError } from '../../../../shared/new-workspace/worktree-create-collision'
+} from '#shared/execution-host/execution-host'
+import type { Repo } from '#shared/repository/repo-types'
+import { parseWslUncPath } from '#shared/file-access/wsl-paths'
+import { WorktreeCreateCollisionError } from '#shared/new-workspace/worktree-create-collision'
 import {
   getBranchConflictKind,
   resolveBranchConflictOrFlatten
@@ -31,7 +31,7 @@ import {
   WORKTREE_CREATE_MAX_SUFFIX_ATTEMPTS
 } from '../../../workspaces/creation/worktree-create-candidates'
 import {
-  computeWorkspaceRoot,
+  computeWorkspaceRootAsync,
   getWorktreePathSettings
 } from '../../../workspaces/paths/worktree-logic'
 import {
@@ -41,7 +41,7 @@ import {
   getWorktreeNameGitPlatform,
   sanitizeEnglishWorktreeBranchSegments
 } from '../../../workspaces/paths/worktree-name-sanitization'
-import { foldLatinAccents } from '../../../../shared/text/latin-accent-folding'
+import { foldLatinAccents } from '#shared/text/latin-accent-folding'
 import {
   resolveProjectPrimaryMembersForWorktree,
   type ProjectMultiMemberWorktreePlan,
@@ -81,16 +81,14 @@ async function createMemberBranchResolver(
   { memberId, sourcePath }: ResolvedWorktreeMember,
   settings: PlainFolderTaskSettings,
   gitUsername: string | null,
-  bases: MemberBases
+  bases: MemberBases,
+  hasPrefix: boolean
 ) {
   const wslDistro = parseWslUncPath(sourcePath)?.distro
   const gitOptions = wslDistro ? { wslDistro } : {}
-  const memberSettings = await withStoredBranchPrefixCase(
-    sourcePath,
-    gitOptions,
-    settings,
-    gitUsername
-  )
+  const memberSettings = hasPrefix
+    ? await withStoredBranchPrefixCase(sourcePath, gitOptions, settings, gitUsername)
+    : settings
   const baseBranch = bases.memberBaseBranches?.[memberId] || bases.baseBranch
   return async (nameWithPrefix: (settings: PlainFolderTaskSettings) => string) => ({
     memberId,
@@ -117,16 +115,18 @@ export async function resolvePlainFolderTaskRootPath(
     companions?: readonly ResolvedWorktreeMember[]
     fallbackId: string
     retiredNameRegistry?: RetiredNameRegistry | null
+    workspaceRoot?: string
   } & MemberBases
 ): Promise<{
   taskRootPath: string
   generatedCreatureName?: string
   branchName: string
-  /** Set only when a prefix applies; other members use `branchName`. */
+  /** Per-repo spelling for generated branches. Explicit names use `branchName`. */
   memberBranchNames: Map<string, string>
 }> {
   const pathSettings = getWorktreePathSettings(args.repo, args.settings)
-  const workspaceRoot = computeWorkspaceRoot(args.repo.path, pathSettings)
+  const workspaceRoot =
+    args.workspaceRoot ?? (await computeWorkspaceRootAsync(args.repo.path, pathSettings))
   const shortId = args.fallbackId.replaceAll(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'task'
   const fallbackName = `workspace-${shortId}`
   const asciiBranchName = sanitizeEnglishWorktreeBranchSegments(
@@ -155,13 +155,13 @@ export async function resolvePlainFolderTaskRootPath(
       ? name
       : computeValidatedBranchName(name, settings, gitUsername, gitPlatform)
   }
-  const prefixedMembers =
-    nameWithPrefix(args.settings, 1) === baseBranchName
-      ? []
-      : (args.companions ?? []).filter((companion) => companion.kind === 'git')
+  const hasPrefix = nameWithPrefix(args.settings, 1) !== baseBranchName
+  const gitMembers = args.branchNameOverride
+    ? []
+    : (args.companions ?? []).filter((companion) => companion.kind === 'git')
   const memberBranchResolvers = await Promise.all(
-    prefixedMembers.map((member) =>
-      createMemberBranchResolver(member, args.settings, gitUsername, args)
+    gitMembers.map((member) =>
+      createMemberBranchResolver(member, args.settings, gitUsername, args, hasPrefix)
     )
   )
   // Why: deriving the folder from the branch means two names that share a branch also share a folder,
@@ -246,9 +246,11 @@ export async function maybeMaterializePlainFolderTaskFolder(args: {
   if (!plan) {
     return null
   }
-  assertTaskFolderGitMembersShareRootFilesystem(plan, () =>
-    computeWorkspaceRoot(args.repo.path, getWorktreePathSettings(args.repo, args.settings))
+  const workspaceRoot = await computeWorkspaceRootAsync(
+    args.repo.path,
+    getWorktreePathSettings(args.repo, args.settings)
   )
+  assertTaskFolderGitMembersShareRootFilesystem(plan, () => workspaceRoot)
   await assertTaskFolderInitialCommits(plan, args)
   const gitUsername =
     !args.branchNameOverride && args.settings.branchPrefix === 'git-username'
@@ -298,7 +300,8 @@ export async function maybeMaterializePlainFolderTaskFolder(args: {
       baseBranch: args.baseBranch,
       memberBaseBranches: args.memberBaseBranches,
       fallbackId: args.fallbackId,
-      retiredNameRegistry
+      retiredNameRegistry,
+      workspaceRoot
     })
   try {
     return await materializePlainFolderTaskFolder({

@@ -6,6 +6,7 @@ import {
   type NativeChatMediaNote,
   type NativeChatNoteMark
 } from './native-chat-media-notes'
+import { nativeChatNotesWithUnadded } from './native-chat-notes-copy'
 import {
   exceedsFrameLimit,
   notesHistoryTarget,
@@ -13,12 +14,19 @@ import {
   type NotesSnapshot
 } from './native-chat-notes-history-media'
 
-export type NativeChatNotesConfirm = { reason: 'close' | 'done' | 'replace' | 'cancel' | 'clear' }
-
 export type NativeChatNotesStatus =
   | { kind: 'removed' }
   | { kind: 'frame-limit' }
-  | { kind: 'error'; message: string; discard?: () => void; copy?: () => void }
+  /** `discard`: Close's way out when the notes can't go to the message box (closes without them);
+   *  `copy` takes their text to the clipboard first, so Discard need not lose them. `asking`:
+   *  Discard was pressed, and asks once. */
+  | {
+      kind: 'error'
+      message: string
+      discard?: () => void
+      copy?: () => void
+      asking?: boolean
+    }
 
 const HISTORY_MAX = 50
 const EMPTY_DRAFT = { text: '', edited: false }
@@ -26,7 +34,8 @@ const EMPTY_DRAFT = { text: '', edited: false }
 let noteSequence = 0
 const nextNoteId = (): string => `note-${Date.now().toString(36)}-${(noteSequence += 1)}`
 
-/** One preview owns the notes, draft and undo history across all its images or video frames. */
+/** One preview owns the notes, draft and undo history across all its images or video frames.
+ *  Leaving the open note any way but its Discard keeps its words. */
 export function useNativeChatNotesEditor(initial: {
   notes?: readonly NativeChatMediaNote[]
   imageSet?: NativeChatImageSet
@@ -39,7 +48,6 @@ export function useNativeChatNotesEditor(initial: {
   const [pending, setPending] = useState<NativeChatMediaNote | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [{ text: draftText, edited }, setDraft] = useState(EMPTY_DRAFT)
-  const [confirm, setConfirm] = useState<NativeChatNotesConfirm | null>(null)
   const [status, setStatus] = useState<NativeChatNotesStatus | null>(null)
   const [past, setPast] = useState<NotesSnapshot[]>([])
   const [future, setFuture] = useState<NotesSnapshot[]>([])
@@ -59,106 +67,132 @@ export function useNativeChatNotesEditor(initial: {
     () => ({ notes, imageSrc: notes.length ? imageSrc : undefined }),
     [notes, imageSrc]
   )
-  const record = useCallback(() => {
-    setPast((current) => [...current.slice(1 - HISTORY_MAX), snapshot])
-    setFuture([])
-  }, [snapshot])
+  const record = useCallback(
+    (before?: readonly NativeChatMediaNote[]) => {
+      const entry =
+        before && before !== snapshot.notes
+          ? { notes: [...before], imageSrc: before.length ? imageSrc : undefined }
+          : snapshot
+      setPast((current) => [...current.slice(1 - HISTORY_MAX), entry])
+      setFuture([])
+    },
+    [imageSrc, snapshot]
+  )
 
   const editing = editingId ? (notes.find((note) => note.id === editingId) ?? null) : null
   const text = draftText.trim()
-  const hasUnadded = edited && text !== ''
+  // Compared, not only edited: Undo can bring back the very words in the field.
+  const hasUnadded = edited && text !== '' && text !== editing?.text.trim()
 
   const closeEditor = useCallback(() => {
     setPending(null)
     setEditingId(null)
     setDraft(EMPTY_DRAFT)
-    setConfirm(null)
   }, [])
 
+  const withDraft = useCallback(
+    (): readonly NativeChatMediaNote[] =>
+      nativeChatNotesWithUnadded({ notes, pending, editing, draftText, hasUnadded }),
+    [draftText, editing, hasUnadded, notes, pending]
+  )
+
+  /** Closes the open note, keeping its words as a note (an empty new one goes); returns the notes. */
+  const keepDraft = useCallback((): readonly NativeChatMediaNote[] => {
+    if (lockedRef.current) {
+      return notes
+    }
+    const kept = withDraft()
+    if (kept !== notes) {
+      record()
+      setNotes([...kept])
+    }
+    closeEditor()
+    return kept
+  }, [closeEditor, notes, record, withDraft])
+
+  /** Drops the new note; Undo brings its words back. */
+  const discardPending = useCallback(() => {
+    if (lockedRef.current) {
+      return
+    }
+    if (hasUnadded) {
+      record(withDraft())
+      setStatus({ kind: 'removed' })
+    }
+    closeEditor()
+  }, [closeEditor, hasUnadded, record, withDraft])
+
+  /** Starts a note on a new mark, keeping the open one. */
   const place = useCallback(
     (mark: NativeChatNoteMark, time?: number, image?: NativeChatNoteImage): boolean => {
       if (lockedRef.current) {
         return false
       }
-      if (hasUnadded) {
-        setConfirm({ reason: 'replace' })
-        return false
-      }
+      const kept = keepDraft()
       const pin = {
         id: nextNoteId(),
-        number: offset + notes.length + 1,
+        number: offset + kept.length + 1,
         text: '',
         mark,
         ...(image ? { image } : {}),
         ...(time === undefined ? {} : { time })
       }
-      if (exceedsFrameLimit(notes, pin)) {
+      if (exceedsFrameLimit(kept, pin)) {
         setStatus({ kind: 'frame-limit' })
         return false
       }
       setStatus(null)
-      setEditingId(null)
-      setDraft(EMPTY_DRAFT)
       setPending(pin)
       return true
     },
-    [hasUnadded, notes, offset]
+    [keepDraft, offset]
   )
-
-  const commit = useCallback((): boolean => {
-    if (!text || lockedRef.current) {
-      return false
-    }
-    if (pending) {
-      record()
-      setNotes((current) => [...current, { ...pending, text }])
-    } else if (editing && editing.text.trim() !== text) {
-      record()
-      setNotes((current) => current.map((n) => (n.id === editing.id ? { ...n, text } : n)))
-    }
-    closeEditor()
-    return true
-  }, [closeEditor, editing, pending, record, text])
 
   const selectImage = useCallback(
     (index: number): boolean => {
-      if (!imageSet || lockedRef.current || confirm || index < 0 || index >= imageSet.keys.length) {
+      if (!imageSet || lockedRef.current || index < 0 || index >= imageSet.keys.length) {
         return false
       }
-      if (hasUnadded) {
-        if (!commit()) {
-          return false
-        }
-      } else {
-        closeEditor()
-      }
+      keepDraft()
       imageSet.select(index)
       return true
     },
-    [imageSet, confirm, hasUnadded, commit, closeEditor]
+    [imageSet, keepDraft]
   )
 
   const open = useCallback(
     (id: string): boolean => {
-      const note = notes.find((entry) => entry.id === id)
-      if (!note || lockedRef.current) {
+      if (lockedRef.current) {
+        return false
+      }
+      if (id === pending?.id || id === editingId) {
+        return true
+      }
+      const note = keepDraft().find((entry) => entry.id === id)
+      if (!note) {
         return false
       }
       if (note.image && imageSet && note.image.key !== imageSet.keys[imageSet.index]) {
-        if (!selectImage(imageSet.keys.indexOf(note.image.key))) {
-          return false
+        const targetIndex = imageSet.keys.indexOf(note.image.key)
+        if (targetIndex !== -1) {
+          imageSet.select(targetIndex)
         }
-      } else if (hasUnadded) {
-        setConfirm({ reason: 'replace' })
-        return false
       }
-      setPending(null)
       setEditingId(id)
       setDraft({ text: note.text, edited: false })
       return true
     },
-    [hasUnadded, notes, imageSet, selectImage]
+    [editingId, imageSet, keepDraft, pending?.id]
   )
+
+  /** Adds the open note or saves the change; false when there are no words to keep. */
+  const commit = useCallback((): boolean => {
+    if (!text || lockedRef.current) {
+      return false
+    }
+    keepDraft()
+    return true
+  }, [keepDraft, text])
 
   const remove = useCallback(
     (id: string) => {
@@ -166,7 +200,8 @@ export function useNativeChatNotesEditor(initial: {
       if (at === -1 || lockedRef.current) {
         return
       }
-      record()
+      // Undo brings back the words as they were typed, not only as last saved.
+      record(editingId === id ? withDraft() : undefined)
       setNotes(
         renumberNativeChatNotes(
           notes.filter((note) => note.id !== id),
@@ -179,22 +214,8 @@ export function useNativeChatNotesEditor(initial: {
       }
       setStatus({ kind: 'removed' })
     },
-    [closeEditor, editingId, notes, offset, record]
+    [closeEditor, editingId, notes, offset, record, withDraft]
   )
-
-  const clear = useCallback(() => {
-    if (notes.length === 0 || lockedRef.current) {
-      return
-    }
-    if (hasUnadded) {
-      setConfirm({ reason: 'clear' })
-      return
-    }
-    record()
-    setNotes([])
-    closeEditor()
-    setStatus({ kind: 'removed' })
-  }, [closeEditor, hasUnadded, notes, record])
 
   const targetState = { locked, pending, initialImageSrc: initial.imageSrc, edited, editingId }
   const previous = notesHistoryTarget(past.at(-1), targetState)
@@ -275,39 +296,70 @@ export function useNativeChatNotesEditor(initial: {
   )
 
   const { imageSources, historyTimes } = useNotesHistoryMedia(past, snapshot, future)
-  return {
-    notes,
-    imageSet,
-    selectImage,
-    historyTimes,
-    imageSources,
-    imageSrc,
-    pending,
-    editing,
-    draftText,
-    setDraftText: typeDraftText,
-    hasUnadded,
-    confirm,
-    setConfirm,
-    status,
-    setStatus,
-    canUndo: past.length > 0,
-    canApplyRemovalUndo: removedCount > 0,
-    removedCount,
-    canRedo: future.length > 0,
-    locked,
-    setLocked,
-    place,
-    open,
-    commit,
-    closeEditor,
-    remove,
-    clear,
-    undo,
-    redo,
-    restore,
-    move
-  }
+  return useMemo(
+    () => ({
+      notes,
+      imageSet,
+      selectImage,
+      historyTimes,
+      imageSources,
+      imageSrc,
+      pending,
+      editing,
+      draftText,
+      setDraftText: typeDraftText,
+      hasUnadded,
+      status,
+      setStatus,
+      canUndo: past.length > 0,
+      canApplyRemovalUndo: removedCount > 0,
+      removedCount,
+      canRedo: future.length > 0,
+      locked,
+      setLocked,
+      place,
+      open,
+      commit,
+      keepDraft,
+      discardPending,
+      closeEditor,
+      remove,
+      undo,
+      redo,
+      restore,
+      move
+    }),
+    [
+      notes,
+      imageSet,
+      selectImage,
+      historyTimes,
+      imageSources,
+      imageSrc,
+      pending,
+      editing,
+      draftText,
+      hasUnadded,
+      status,
+      past,
+      removedCount,
+      future,
+      locked,
+      setLocked,
+      typeDraftText,
+      redo,
+      restore,
+      place,
+      open,
+      commit,
+      keepDraft,
+      discardPending,
+      closeEditor,
+      remove,
+      undo,
+      move
+    ]
+  )
 }
 
 export type NativeChatNotesEditor = ReturnType<typeof useNativeChatNotesEditor>

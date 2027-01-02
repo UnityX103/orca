@@ -37,7 +37,7 @@ export async function resolveCnbPullStartPoint(
     return reviewStartPointFailure('folderUnsupported')
   }
   requireRepoLocalGitRoute(repo)
-  const store = runtime.requireStore()
+  const store = runtime.parts.host.requireStore()
   const localGitExecOptions = getLocalProjectGitExecOptions(store, repo)
   const localWorktreeGitOptions = getLocalProjectWorktreeGitOptions(store, repo)
   return resolvePrStartPointUnlessWslStopped(

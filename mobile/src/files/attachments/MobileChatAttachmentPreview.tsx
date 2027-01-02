@@ -7,8 +7,8 @@ import {
   useStableMobileChatAttachmentReader
 } from './mobile-chat-attachment-read'
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { Pressable, Text, View } from 'react-native'
-import { ChevronLeft, Download } from 'lucide-react-native'
+import { Text, View } from 'react-native'
+import { ChevronLeft, Copy, Download, RotateCw } from 'lucide-react-native'
 import { NavBar } from '../../components/nav-bar/NavBar'
 import { NavBarButton } from '../../components/nav-bar/NavBarButton'
 import { TransientToast, useTransientToast } from '../../components/feedback/TransientToast'
@@ -19,9 +19,9 @@ import { useMobileFileSaveToDevice } from '../preview/use-mobile-file-save-to-de
 import type { FileShareTarget } from '../../platform/file-sharing/file-sharer-contract'
 import { useWorkspaceRouteHandoff } from '../../navigation/workspace-route-handoff'
 import { useWorkspaceClient } from '../../worktree/execution-hosts/use-workspace-client'
-import { createAttachmentTextPreviewHook } from '../../../../src/shared/attachment-text/use-attachment-text-preview'
-import { chatTextAttachmentName } from '../../../../src/shared/native-chat/attachments/native-chat-text-attachment-references'
-import { MOBILE_BRIDGE_MAX_FRAME_BYTES } from '../../../../src/shared/mobile-bridge/mobile-bridge-frame-bytes'
+import { createAttachmentTextPreviewHook } from '#shared/attachment-text/use-attachment-text-preview'
+import { chatTextAttachmentName } from '#shared/native-chat/attachments/native-chat-text-attachment-references'
+import { MOBILE_BRIDGE_MAX_FRAME_BYTES } from '#shared/mobile-bridge/mobile-bridge-frame-bytes'
 import { useClipboardWriter } from '../../platform/clipboard/clipboard'
 import { intlLocaleFor } from '../../i18n/ui-intl-locale'
 import { chatAttachmentPreviewStylesSheet } from '../preview/mobile-file-preview-styles'
@@ -95,17 +95,6 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
     }
   }
 
-  const action = (label: string, disabled: boolean, onActivate: () => void) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onActivate}
-      style={[styles.backButton, disabled && styles.saveButtonDisabled]}
-    >
-      <Text style={styles.meta}>{label}</Text>
-    </Pressable>
-  )
   return (
     <SafeAreaView edges={['bottom']} style={styles.container}>
       {/* The file preview's bar: back, then the attachment's name with its size under it. */}
@@ -130,27 +119,32 @@ export function MobileChatAttachmentPreview({ params }: { params: MobileFilePrev
                 })
           }
           trailing={
-            saveToDevice ? (
+            <>
               <NavBarButton
-                icon={Download}
-                disabled={saveToDevice.busy}
-                accessibilityLabel={t('files.filePreviewSave.saveToDevice', 'Save to device')}
-                onPress={saveToDevice.onPress}
+                icon={RotateCw}
+                accessibilityLabel={t('common.retry', 'Retry')}
+                disabled={busy}
+                onPress={retry}
               />
-            ) : null
+              <NavBarButton
+                icon={Copy}
+                accessibilityLabel={t('common.copy', 'Copy')}
+                disabled={busy || !smallCopy}
+                onPress={() => void copy()}
+              />
+              {saveToDevice ? (
+                <NavBarButton
+                  icon={Download}
+                  disabled={saveToDevice.busy}
+                  accessibilityLabel={t('files.filePreviewSave.saveToDevice', 'Save to device')}
+                  onPress={saveToDevice.onPress}
+                />
+              ) : null}
+            </>
           }
         />
       </SafeAreaView>
       {saveToDevice ? <MobileFilePreviewShareStatus mode="save" {...saveToDevice} /> : null}
-      <View style={styles.topBar}>
-        {action(t('common.copy', 'Copy'), busy || !smallCopy, () => void copy())}
-        {action(
-          t('files.filePreviewSave.saveToDevice', 'Save to device'),
-          !saveToDevice || saveToDevice.busy,
-          () => saveToDevice?.onPress()
-        )}
-        {action(t('common.retry', 'Retry'), busy, retry)}
-      </View>
       {!saveToDevice ? (
         <Text style={styles.meta}>
           {smallCopy

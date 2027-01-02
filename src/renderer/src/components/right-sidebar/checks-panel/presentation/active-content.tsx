@@ -1,14 +1,12 @@
 import React from 'react'
+import { Collapse } from '@/components/ui/collapse'
 import { DetachedHeadBadge } from '@/components/source-control/DetachedHeadBadge'
 import HostedReviewActions from '../../hosted-review/provider-actions/HostedReviewActions'
 import { GitHubPRStackMap } from '../../hosted-review/provider-actions/GitHubPRStackMap'
 import { ChecksPanelUpdatedAtMetadata } from './checks-panel-updated-at-metadata'
 import { resolveChecksPanelHostedReviewModifierDestination } from '../review-actions/checks-panel-hosted-review-click-routing'
 import { clearPendingPRCommentAiAck } from '../comments/pr-comments-ai-launch-ack'
-import {
-  getBrokenChecks,
-  isBrokenCheck
-} from '../../../../../../shared/source-control/checks/pr-checks-fix-prompt'
+import { getBrokenChecks, isBrokenCheck } from '#shared/source-control/checks/pr-checks-fix-prompt'
 import { PRTriageStrip } from './triage-strip'
 import { ConflictingFilesSection, MergeConflictNotice } from './conflict-summary'
 import { ChecksList } from './checks-list'
@@ -169,16 +167,23 @@ export function ChecksPanelActiveContent({
       clearPendingPRCommentAiAck()
     }
   }
+  const hasConflictingFiles =
+    activeConflictReview?.mergeable === 'CONFLICTING' &&
+    (activeConflictReview.conflictSummary?.files.length ?? 0) > 0
+  const showMergeConflictNotice =
+    activeConflictReview?.mergeable === 'CONFLICTING' && !hasConflictingFiles
   return (
     <div ref={setChecksPanelContentRef} className="flex-1 overflow-auto scrollbar-sleek">
-      {refreshError ? (
-        <div
-          role="alert"
-          className="border-b border-border/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-        >
-          {refreshError}
-        </div>
-      ) : null}
+      <Collapse open={Boolean(refreshError)}>
+        {refreshError ? (
+          <div
+            role="alert"
+            className="border-b border-border/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            {refreshError}
+          </div>
+        ) : null}
+      </Collapse>
       <div className="px-3 py-3 border-b border-border space-y-2.5">
         <ChecksPanelReviewHeader
           review={activeReview}
@@ -203,6 +208,7 @@ export function ChecksPanelActiveContent({
         ) : null}
 
         <ChecksPanelReviewTitle
+          key={activeReview.url}
           title={activeReview.title}
           editable={isDetailedReviewProvider}
           editing={editingTitle}
@@ -237,34 +243,34 @@ export function ChecksPanelActiveContent({
 
       {linkedIssues}
 
-      {(isDetailedReviewProvider || isCnb) &&
-        shouldShowReviewTriageStrip &&
-        sourceControlAiActionsVisible && (
-          <PRTriageStrip
-            review={activeConflictReview ?? activeReview}
-            reviewKind={reviewShortLabel}
-            checks={isCnb ? [] : checks}
-            pipelineCheck={isCnb ? null : gitLabPipelineCheck}
-            isResolvingConflictsWithAI={isResolvingConflictsWithAI}
-            onResolveConflictsWithAI={() => void handleResolveConflictsWithAI()}
-            resolveConflictsDisabled={Boolean(aiActionDisabledReason)}
-            resolveConflictsDisabledReason={aiActionDisabledReason}
-            isFixingChecksWithAI={isFixingChecksWithAI}
-            onFixChecksWithAI={() => void handleFixChecksWithAI()}
-            fixChecksDisabled={Boolean(fixChecksDisabledReason)}
-            fixChecksDisabledReason={fixChecksDisabledReason}
-          />
-        )}
-      {activeConflictReview && (
-        <>
-          {/* The triage strip owns Resolve; these sections only provide conflict information. */}
-          <ConflictingFilesSection pr={activeConflictReview} />
-          <MergeConflictNotice
-            pr={activeConflictReview}
-            isRefreshingConflictDetails={isRefreshing || conflictDetailsRefreshing}
-          />
-        </>
-      )}
+      <Collapse
+        open={
+          (isDetailedReviewProvider || isCnb) &&
+          shouldShowReviewTriageStrip &&
+          sourceControlAiActionsVisible
+        }
+      >
+        <PRTriageStrip
+          review={activeConflictReview ?? activeReview}
+          reviewKind={reviewShortLabel}
+          checks={isCnb ? [] : checks}
+          pipelineCheck={isCnb ? null : gitLabPipelineCheck}
+          isResolvingConflictsWithAI={isResolvingConflictsWithAI}
+          onResolveConflictsWithAI={() => void handleResolveConflictsWithAI()}
+          resolveConflictsDisabled={Boolean(aiActionDisabledReason)}
+          resolveConflictsDisabledReason={aiActionDisabledReason}
+          isFixingChecksWithAI={isFixingChecksWithAI}
+          onFixChecksWithAI={() => void handleFixChecksWithAI()}
+          fixChecksDisabled={Boolean(fixChecksDisabledReason)}
+          fixChecksDisabledReason={fixChecksDisabledReason}
+        />
+      </Collapse>
+      <ChecksPanelConflictBanners
+        activeConflictReview={activeConflictReview}
+        hasConflictingFiles={hasConflictingFiles}
+        showMergeConflictNotice={showMergeConflictNotice}
+        isRefreshingConflictDetails={isRefreshing || conflictDetailsRefreshing}
+      />
       {isCnb ? (
         <CnbReviewDetailsContent
           key={activeReview.url}
@@ -342,5 +348,34 @@ export function ChecksPanelActiveContent({
         onSaveAgentDefault={saveLaunchActionDefault}
       />
     </div>
+  )
+}
+
+function ChecksPanelConflictBanners({
+  activeConflictReview,
+  hasConflictingFiles,
+  showMergeConflictNotice,
+  isRefreshingConflictDetails
+}: {
+  activeConflictReview: React.ComponentProps<typeof ConflictingFilesSection>['pr'] | null
+  hasConflictingFiles: boolean
+  showMergeConflictNotice: boolean
+  isRefreshingConflictDetails: boolean
+}): React.JSX.Element {
+  return (
+    <>
+      {/* The triage strip owns Resolve; these sections only provide conflict information. */}
+      <Collapse open={hasConflictingFiles}>
+        {activeConflictReview ? <ConflictingFilesSection pr={activeConflictReview} /> : null}
+      </Collapse>
+      <Collapse open={showMergeConflictNotice}>
+        {activeConflictReview ? (
+          <MergeConflictNotice
+            pr={activeConflictReview}
+            isRefreshingConflictDetails={isRefreshingConflictDetails}
+          />
+        ) : null}
+      </Collapse>
+    </>
   )
 }

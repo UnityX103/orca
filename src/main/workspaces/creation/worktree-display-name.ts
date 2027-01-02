@@ -1,6 +1,6 @@
-import type { CreateWorktreeArgs } from '../../../shared/worktree/create-types'
-import type { WorktreeMeta } from '../../../shared/worktree/meta-types'
-import { sliceAtCodeUnitLimit } from '../../../shared/text/surrogate-safe-text-slice'
+import type { CreateWorktreeArgs } from '#shared/worktree/create-types'
+import type { WorktreeMeta } from '#shared/worktree/meta-types'
+import { sliceAtCodeUnitLimit } from '#shared/text/surrogate-safe-text-slice'
 
 type DisplayNameKind = CreateWorktreeArgs['displayNameKind']
 
@@ -19,7 +19,7 @@ export function sanitizeWorktreeDisplayName(input: string): string | undefined {
   return sanitized || undefined
 }
 
-export function resolveWorktreeCreateDisplayName(
+function resolveWorktreeCreateDisplayName(
   input: string | undefined,
   kind: DisplayNameKind
 ): string | undefined {
@@ -83,7 +83,7 @@ export function resolveWorktreeCreateDisplayNameMeta(
     : {}
 }
 
-export function shouldSetDisplayName(
+function shouldSetDisplayName(
   requestedName: string,
   branchName: string,
   sanitizedName: string

@@ -1,6 +1,6 @@
 import { execFile, type ChildProcess } from 'node:child_process'
 import { recordSubprocessSpawn } from '../../../diagnostics/main-thread-churn-probe'
-import { endSubprocessStdin } from '../../../../shared/process-streams/subprocess-stdin-write'
+import { endSubprocessStdin } from '#shared/process-streams/subprocess-stdin-write'
 import { createPosixGroupTermination } from '@orca/process-host/posix-group-termination'
 import { nativeExecutableResolver } from '@orca/process-host/native-executable-resolution'
 import { spawnNativeProcess } from '@orca/process-host/native-process-spawn'
@@ -155,6 +155,7 @@ export function execFileCapture(
             ? {
                 detached: true,
                 ownedPosixGroup: true,
+                terminationGraceMs: options.terminationGraceMs,
                 onOverflow: stop,
                 onError: stop,
                 ...(process.platform !== 'darwin'
@@ -269,7 +270,12 @@ export function execFileCapture(
             }
           })
         } else {
-          groupTermination = createPosixGroupTermination(child, reportChildTerminated)
+          groupTermination = createPosixGroupTermination(
+            child,
+            reportChildTerminated,
+            false,
+            options.terminationGraceMs
+          )
           child.once('close', groupTermination.close)
         }
       } else {

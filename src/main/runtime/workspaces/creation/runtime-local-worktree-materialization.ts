@@ -1,11 +1,12 @@
 import type { RecycledCheckoutClaim } from '../../../workspaces/recycle/worktree-recycle-claim'
 import { createdRecycleCheckoutProof } from '../../../workspaces/recycle/worktree-recycle-host'
+import { composeWorktreeId } from '#shared/worktree/id'
 import type { LocalGitExecOptions } from '../../../git/refs/resolution/repo-default-base-ref'
-import { getRepoExecutionHostId } from '../../../../shared/execution-host/execution-host'
-import type { GitWorktreeInfo, GitPushTarget, Worktree } from '../../../../shared/worktree/types'
-import type { Repo } from '../../../../shared/repository/repo-types'
-import type { CreateWorktreeArgs } from '../../../../shared/worktree/create-types'
-import type { TuiAgent } from '../../../../shared/agent-launch/catalog/tui-agent'
+import { getRepoExecutionHostId } from '#shared/execution-host/execution-host'
+import type { GitWorktreeInfo, GitPushTarget, Worktree } from '#shared/worktree/types'
+import type { Repo } from '#shared/repository/repo-types'
+import type { CreateWorktreeArgs } from '#shared/worktree/create-types'
+import type { TuiAgent } from '#shared/agent-launch/catalog/tui-agent'
 import type { getWorktreeCreationLayout } from '../../../workspaces/paths/worktree-logic'
 import { mergeWorktree } from '../../../workspaces/catalog/worktree-metadata-merge'
 import type { RuntimeManagedWorktreeCreateArgs } from './runtime-managed-worktree-create-types'
@@ -21,6 +22,8 @@ import {
 } from '../../../workspaces/creation/worktree-create-task-folder'
 import type { WorktreeCreateTimingRecorder } from '../../../workspaces/creation/worktree-create-timing'
 import { hostWorktreeTargetForRepo } from '../../../persistence/host-qualified-worktree-meta'
+import { resolveRuntimeSetupDecision } from './runtime-local-worktree-setup'
+import { companionSetupNotRunWarning } from '../task-folder/companion-setup-script'
 import type { ProjectMultiMemberWorktreePlan } from '../task-folder/project-worktree-companion-members'
 
 export async function materializeRuntimeLocalWorktree<T>(args: {
@@ -53,6 +56,7 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   metadataResult: T
   staleBaseWarning?: string
   includeCopyWarning?: string
+  companionSetupWarning?: string
 }> {
   const {
     request,
@@ -74,7 +78,7 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
     localWorktreeGitOptions,
     timing
   } = args
-  const worktreeId = `${repo.id}::${created.path}`
+  const worktreeId = composeWorktreeId(repo.id, created.path)
   const anchorCheckout = {
     repoPath: repo.path,
     checkoutPath: created.path,
@@ -172,12 +176,27 @@ export async function materializeRuntimeLocalWorktree<T>(args: {
   if (includeCopyMetrics) {
     args.recycle?.recordReuseLog(includeCopyMetrics)
   }
+  // A worker's setup choice is made for it, so its receipt says nothing about linked repositories.
+  const forWorker =
+    request.orchestrationProvenance ||
+    request.lineage?.crossStoreParentInferredFrom === 'orchestration-context'
+  const companionSetupWarning =
+    materializedTaskFolder && !forWorker
+      ? await companionSetupNotRunWarning({
+          anchorRepo: repo,
+          anchorCheckoutPath: created.path,
+          members: materializedTaskFolder.members,
+          setupDecision: resolveRuntimeSetupDecision(request),
+          store
+        })
+      : undefined
   return {
     worktree,
     metadataResult,
     ...(materializedTaskFolder?.staleBaseWarning
       ? { staleBaseWarning: materializedTaskFolder.staleBaseWarning }
       : {}),
+    ...(companionSetupWarning ? { companionSetupWarning } : {}),
     ...(includeCopyWarning ? { includeCopyWarning } : {})
   }
 }
