@@ -1,18 +1,39 @@
+import { randomBytes } from 'node:crypto'
+import { lstat, realpath } from 'node:fs/promises'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import type { WorktreeMeta } from '../../../../shared/worktree/meta-types'
-import type {
-  WorktreePoolSelection,
-  WorktreePoolStatus,
-  WorktreeRecycleResult
+import {
+  worktreeRecycleSettings,
+  type WorktreePoolSelection,
+  type WorktreePoolStatus,
+  type WorktreeRecycleResult
 } from '../../../../shared/worktree/recycle/worktree-recycle-types'
+import type {
+  BindExternalPoolRequest,
+  BindExternalPoolResult
+} from '../../../../shared/worktree/recycle/worktree-prepare-eject-types'
+import { gitExecFileAsync } from '../../../git/command-runner/git-exec-file'
 import { areWorktreePathsEqual } from '../../../git/worktrees/catalog/worktree-path-comparison'
 import { hasDualTierRecycleConfig } from '../../../workspaces/creation/worktree-pool-placement'
+import { getWorktreeMirrorDistro } from '../../../workspaces/execution-host/project-runtime-git-options'
+import {
+  computeWorkspaceRootAsync,
+  getWorktreePathSettings
+} from '../../../workspaces/paths/worktree-logic'
+import { getRemovableVolumeAdmissionGate } from '../../../workspaces/recycle/removable-pool-admission'
 import {
   evictExternalRecycledWorktrees,
   parkExternalWorkspaceForRecycle
 } from '../../../workspaces/recycle/removable-pool-eviction'
-import { readRemovablePoolRootMarker } from '../../../workspaces/recycle/removable-pool-marker'
-import { getRemovablePoolRuntimeState } from '../../../workspaces/recycle/removable-pool-runtime-state'
+import {
+  bindRemovablePoolRoot,
+  generateRemovablePoolOwnerToken,
+  readRemovablePoolRootMarker
+} from '../../../workspaces/recycle/removable-pool-marker'
+import {
+  getRemovablePoolRuntimeState,
+  setRemovablePoolRuntimeState
+} from '../../../workspaces/recycle/removable-pool-runtime-state'
 import { getExternalRecycleEntry } from '../../../workspaces/recycle/worktree-recycle-external-journal'
 import {
   evictRecycledWorktrees as evictLocalPoolDirectories,
@@ -21,6 +42,8 @@ import {
 import { assertHostRecyclePathUnused } from '../../../workspaces/recycle/worktree-recycle-occupancy'
 import { recyclePoolStatus } from '../../../workspaces/recycle/worktree-recycle-pool'
 import { resolveRecycleRule } from '../../../workspaces/recycle/worktree-recycle-rule'
+import type { RuntimeStore } from '../../construction/runtime-store-contract'
+import { findNativeRecycleRepo, setWorktreeRecycleSettings } from './runtime-recycle-configuration'
 
 export async function tryParkExternalManagedWorkspace(args: {
   directory: string
@@ -141,4 +164,95 @@ export async function tryEvictExternalManagedPool(args: {
     assertUnused: assertHostRecyclePathUnused
   })
   return { pool: result.pool, failures: result.failures }
+}
+
+/**
+ * Host-side binding of an empty directory on an online macOS APFS external volume to a repo.
+ */
+export async function bindExternalPoolForRepo(
+  store: RuntimeStore,
+  request: BindExternalPoolRequest
+): Promise<BindExternalPoolResult> {
+  const repo = findNativeRecycleRepo(store, request.repoId)
+  if (!repo) {
+    throw new Error('The project must be registered on this execution host.')
+  }
+  const commonDirRaw = (
+    await gitExecFileAsync(['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      cwd: repo.path,
+      timeout: 10_000
+    })
+  ).stdout.trim()
+  const commonDirPath = await realpath(commonDirRaw)
+  const commonStat = await lstat(commonDirPath, { bigint: true })
+  const commonDirIdentity = `${commonStat.ino.toString()}:${commonStat.birthtimeNs.toString()}`
+  const localFallbackRoot = await computeWorkspaceRootAsync(
+    repo.path,
+    getWorktreePathSettings(repo, store.getSettings(), getWorktreeMirrorDistro(store, repo))
+  )
+  const existingBoundRoots = store
+    .getRepos()
+    .map((candidate) => candidate.worktreeRecycle?.externalPool?.rootPath)
+    .filter((value): value is string => Boolean(value))
+  const poolId = request.poolId?.trim() || `apfs-${randomBytes(4).toString('hex')}`
+  const ownerToken = generateRemovablePoolOwnerToken()
+
+  const bound = await bindRemovablePoolRoot({
+    poolId,
+    repoId: repo.id,
+    repoPath: repo.path,
+    commonDirPath,
+    commonDirIdentity,
+    localFallbackRoot,
+    mountPath: request.mountPath,
+    rootPath: request.rootPath,
+    ownerToken,
+    idleLimit: request.idleLimit,
+    cleanupOrder: request.cleanupOrder,
+    existingBoundRoots
+  })
+
+  const currentSettings = worktreeRecycleSettings(repo.worktreeRecycle)
+  await setWorktreeRecycleSettings(
+    store,
+    repo.id,
+    {
+      ...currentSettings,
+      enabled: true,
+      idleLimit: currentSettings.idleLimit > 0 ? currentSettings.idleLimit : 2,
+      externalPool: bound.settings
+    },
+    {
+      externalPoolHostContext: {
+        platform: process.platform,
+        commonDirPath,
+        localFallbackRoot
+      }
+    }
+  )
+
+  const gate = getRemovableVolumeAdmissionGate(bound.settings.volumeUuid)
+  const epoch = gate.openAdmission()
+  setRemovablePoolRuntimeState({
+    repoId: repo.id,
+    repoPath: repo.path,
+    poolId: bound.settings.poolId,
+    volumeUuid: bound.settings.volumeUuid,
+    mountPath: bound.settings.mountPath,
+    rootPath: bound.settings.rootPath,
+    state: 'online',
+    mountEpoch: epoch,
+    ownerToken
+  })
+
+  return {
+    repoId: repo.id,
+    poolId: bound.settings.poolId,
+    volumeUuid: bound.settings.volumeUuid,
+    mountPath: bound.settings.mountPath,
+    rootPath: bound.settings.rootPath,
+    idleLimit: bound.settings.idleLimit,
+    cleanupOrder: bound.settings.cleanupOrder,
+    state: 'online'
+  }
 }

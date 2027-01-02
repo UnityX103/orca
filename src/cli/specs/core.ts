@@ -90,6 +90,34 @@ export const CORE_COMMAND_SPECS: CommandSpec[] = [
     examples: ['orca worktree activate --worktree branch:fix-login --environment sandbox']
   },
   {
+    path: ['worktree', 'external', 'prepare-eject'],
+    summary: 'Preview, apply, or cancel safe ejection of a bound external APFS pool volume',
+    rootHelp: {
+      section: 'Worktrees',
+      summary: 'Preview or apply safe ejection of a removable APFS worktree volume'
+    },
+    usage:
+      'orca worktree external prepare-eject --repo id:<repoId> [--apply <planId> --token <token> [--action <worktreeId>=keep-offline|mark-done-recycle|commit-and-push] [--message <msg>] [--confirm-unsaved]] [--cancel <planId>] [--json]',
+    allowedFlags: [
+      ...GLOBAL_FLAGS,
+      'repo',
+      'apply',
+      'token',
+      'cancel',
+      'action',
+      'message',
+      'confirm-unsaved'
+    ],
+    notes: [
+      'Defaults to a read-only preview across all pools and active workspaces on the target external APFS volume without starting watchers or fsmonitor.',
+      'All workspaces default to keep-offline. Applying requires a single-use token from preview and performs a non-force macOS diskutil unmount.'
+    ],
+    examples: [
+      'orca worktree external prepare-eject --repo id:repo-1 --json',
+      'orca worktree external prepare-eject --repo id:repo-1 --apply <planId> --token <token> --json'
+    ]
+  },
+  {
     path: ['worktree', 'current'],
     summary: 'Show the Orca-managed worktree for the current directory',
     rootHelp: { section: 'Worktrees' },

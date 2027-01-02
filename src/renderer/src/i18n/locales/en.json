@@ -4046,7 +4046,43 @@
         "invalidLimit": "Enter a non-negative whole number.",
         "saved": "Project settings saved.",
         "checking": "Checking status…",
-        "unsupported": "Unsupported for this checkout"
+        "unsupported": "Unsupported for this checkout",
+        "prepareEject": {
+          "title": "Leave desk / Prepare eject",
+          "description": "Review every workspace on this external APFS volume before unmounting. Workspaces default to staying offline safely without deleting work.",
+          "loading": "Inspecting volume pools and workspaces…",
+          "volumeLabel": "Target volume",
+          "poolsSummary": "Pools on volume: {{pools}} · Workspaces: {{workspaces}}",
+          "noWorkspaces": "No active external workspaces are open on this volume.",
+          "actionKeepOffline": "Keep & go offline",
+          "actionMarkDoneRecycle": "Mark done & recycle",
+          "actionCommitPush": "Commit & push",
+          "stagedCount": "Staged: {{count}}",
+          "unstagedCount": "Unstaged: {{count}}",
+          "untrackedCount": "Untracked: {{count}}",
+          "commitMessagePlaceholder": "Commit message for staged changes",
+          "confirmUnsaved": "I reviewed unsaved editor buffers and want to continue",
+          "safeToUnplug": "Volume unmounted. Safe to unplug this external disk.",
+          "volumeOnlyUnmounted": "Current volume unmounted, but other volumes on the same disk remain mounted.",
+          "unmountBlocked": "Could not unmount the volume. Active subscriptions were restored.",
+          "applying": "Preparing eject…",
+          "apply": "Prepare & unmount",
+          "trigger": "Leave desk / Prepare eject"
+        },
+        "external": {
+          "invalidPositiveLimit": "Enter a positive whole number for the external idle limit.",
+          "title": "External APFS recycle pool (macOS)",
+          "cacheNotice": "Defaults: external idle limit 5, local fallback idle limit 2. Evicting an excess slot permanently deletes that slot directory including caches such as Library.",
+          "enabled": "Prefer bound external APFS pool when online",
+          "poolId": "Bound pool",
+          "idleLimit": "External maximum idle checkouts",
+          "cleanupOrder": "External eviction order",
+          "slotsHeading": "External idle & pending slots ({{count}} / limit {{limit}})",
+          "evictSelected": "Evict selected external slots",
+          "mountPathPlaceholder": "External APFS mount path (e.g. /Volumes/WorkSSD)",
+          "rootPathPlaceholder": "Empty dedicated pool directory on that volume",
+          "bindButton": "Bind external APFS pool"
+        }
       }
     }
   },
@@ -27885,6 +27921,10 @@
         "filesStayLine": "Its files stay on {{host}}.",
         "removing": "Removing…",
         "wslOfflineLine": "{{name}} has files in {{distro}}, which Orca no longer opens from Windows. Orca stops its terminals and forgets it, leaving every file where it is."
+      },
+      "worktreeCard": {
+        "storageBlocked": "Volume blocked",
+        "storageOffline": "Offline drive"
       }
     },
     "notes": {

@@ -35,6 +35,8 @@ import { WslHostWindowsDriveRefusalError } from '../../../../shared/remote-runti
 import { WslProjectNeedsHostError } from '#shared/remote-runtime/wsl-hosts/wsl-project-needs-host-refusal'
 import { StructuredSessionTeardownRefusedError } from '../../../../shared/worktree/removal/structured-session-teardown-refusal'
 import { WorktreeRecycleHostOccupancyError } from '../../../../shared/worktree/recycle/worktree-recycle-occupancy'
+import { PrepareEjectError } from '../../../../shared/worktree/recycle/worktree-prepare-eject-types'
+import { OfflineExternalWorkspaceError } from '../../../workspaces/recycle/removable-pool-runtime-state'
 import { wslDistroHoldRpcFailure } from '../../../../shared/remote-runtime/wsl-hosts/wsl-distro-stopped-hold'
 import { LINEAR_ERROR_CODES } from '../../../../shared/linear/agent-access'
 import { ARTIFACT_SHARING_DISABLED_CODE } from '../../../../shared/artifacts/artifact-sharing-gate'
@@ -225,6 +227,15 @@ export function mapRuntimeError(id: string, meta: RpcEnvelopeMeta, error: unknow
     error instanceof RecipeWorkspaceRemovalError
   ) {
     return errorResponse(id, meta, error.code, message, 'data' in error ? error.data : undefined)
+  }
+  if (error instanceof PrepareEjectError) {
+    return errorResponse(id, meta, error.code, message, error.data)
+  }
+  if (error instanceof OfflineExternalWorkspaceError) {
+    return errorResponse(id, meta, 'external_volume_offline', message, {
+      storageState: error.storageState,
+      poolId: error.poolId
+    })
   }
   if (
     error instanceof BranchSwitchCollisionError ||

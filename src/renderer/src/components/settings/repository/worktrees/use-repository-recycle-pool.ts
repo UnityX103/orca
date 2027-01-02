@@ -9,7 +9,7 @@ import type { projectWorktreeRecycleActions } from './project-worktree-recycle-a
 export function useRepositoryRecyclePool(
   repoId: string,
   actions: Pick<ReturnType<typeof projectWorktreeRecycleActions>, 'readPool'>,
-  { enabled, idleLimit, cleanupOrder }: WorktreeRecycleSettings,
+  { enabled, idleLimit, cleanupOrder, externalPool }: WorktreeRecycleSettings,
   listenForLocalChanges: boolean,
   hostRevision?: boolean
 ) {
@@ -18,6 +18,9 @@ export function useRepositoryRecyclePool(
   const [selected, setSelected] = useState<WorktreePoolSelection[]>([])
   const requestSequence = useRef(0)
   const mounted = useRef(false)
+  const externalFence = externalPool
+    ? `${externalPool.poolId}:${externalPool.enabled}:${externalPool.idleLimit}:${externalPool.cleanupOrder ?? ''}`
+    : ''
   const readPool = useCallback(async (): Promise<void> => {
     if (!mounted.current) {
       return
@@ -40,6 +43,7 @@ export function useRepositoryRecyclePool(
 
   useEffect(() => {
     mounted.current = true
+    setSelected([])
     const reload = () => {
       void readPool().catch(() => {})
     }
@@ -57,7 +61,16 @@ export function useRepositoryRecyclePool(
       unsubscribe?.()
     }
     // A catalog refresh from the owning host can change the pool limit or eviction order.
-  }, [repoId, readPool, listenForLocalChanges, enabled, idleLimit, cleanupOrder, hostRevision])
+  }, [
+    repoId,
+    readPool,
+    listenForLocalChanges,
+    enabled,
+    idleLimit,
+    cleanupOrder,
+    externalFence,
+    hostRevision
+  ])
 
   return { pool, selected, setSelected, readPool, readFailed }
 }

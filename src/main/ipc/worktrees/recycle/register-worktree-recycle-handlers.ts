@@ -11,7 +11,14 @@ import {
   WorktreeRecycleHostOccupancyError,
   type WorktreeRecycleHostOccupancyReply
 } from '../../../../shared/worktree/recycle/worktree-recycle-occupancy'
-import { WorktreeRecycle } from '../../../../shared/rpc-contract/workspaces/worktree-recycle-params'
+import {
+  WorktreePrepareEject,
+  WorktreeRecycle
+} from '../../../../shared/rpc-contract/workspaces/worktree-recycle-params'
+import type {
+  BindExternalPoolRequest,
+  PrepareEjectRequest
+} from '../../../../shared/worktree/recycle/worktree-prepare-eject-types'
 import { notifyWorktreesChanged } from '../../../workspaces/catalog/worktree-change-notifications'
 import { splitWorktreeId } from '../../../../shared/worktree/id'
 
@@ -76,4 +83,14 @@ export function registerWorktreeRecycleHandlers(
   ipc.handle('worktrees:evictRecyclePool', (_event, args: WorktreePoolCleanup) =>
     runtime.evictWorktreeRecyclePool(args)
   )
+  ipc.handle('worktrees:bindExternalPool', (_event, args: BindExternalPoolRequest) =>
+    runtime.bindExternalRecyclePool(args)
+  )
+  ipc.handle('worktrees:prepareEject', (_event, args: PrepareEjectRequest) => {
+    const parsed = WorktreePrepareEject.safeParse(args)
+    if (!parsed.success) {
+      throw new Error(parsed.error.issues[0]?.message || 'Invalid prepare-eject request.')
+    }
+    return runtime.prepareEjectExternalPool(parsed.data, 'local-owner')
+  })
 }

@@ -4,8 +4,10 @@ import {
   WorktreeRecyclePoolStatus,
   WorktreeRecycleEviction,
   WorktreeRecycleApproval,
-  WorktreeRecycleRecovery
+  WorktreeRecycleRecovery,
+  WorktreePrepareEject
 } from '../../../../../shared/rpc-contract/workspaces/worktree-recycle-params'
+import { sanitizeWorkspacePreviewForRpc } from '../../../workspaces/recycle/runtime-prepare-eject-helpers'
 import { defineMethod, type RpcContext } from '../../core'
 import { isPersonCaller } from '../orchestration/access/worker-approval-access'
 import { resolvePairedCallerHostId } from '../pairing/paired-caller-host-id'
@@ -60,6 +62,35 @@ function requireRecycleOwner(context: RpcContext): void {
     throw Object.assign(new Error('Manage workspace recycling on the execution host.'), {
       code: 'forbidden'
     })
+  }
+}
+
+function requireLocalOwnerForPrepareEject(
+  context: RpcContext,
+  mode: 'preview' | 'apply' | 'cancel'
+): void {
+  const isBlockedCaller =
+    Boolean(context.plugin) ||
+    context.orchestrationCaller !== undefined ||
+    context.clientKind === 'mobile' ||
+    context.caller?.kind === 'paired-device' ||
+    (context.callerScope !== undefined && context.callerScope.kind !== 'owner')
+  if (isBlockedCaller) {
+    throw Object.assign(
+      new Error('Prepare-eject is restricted to the local execution host owner.'),
+      { code: 'forbidden' }
+    )
+  }
+  if (
+    mode === 'apply' &&
+    context.caller &&
+    context.caller.kind !== 'desktop' &&
+    context.caller.kind !== 'local-cli'
+  ) {
+    throw Object.assign(
+      new Error('Applying prepare-eject requires a local desktop or CLI owner session.'),
+      { code: 'forbidden' }
+    )
   }
 }
 
@@ -150,6 +181,24 @@ export const WORKTREE_RECYCLE_METHODS = [
     handler: (params, context) => {
       requireRecycleOwner(context)
       return context.runtime.reconcileWorktreeRecyclePool(params.repoId, params.selection)
+    }
+  }),
+  defineMethod({
+    name: 'worktree.prepareEject',
+    callers: { phone: 'refused', teammate: 'refused' },
+    permission: 'workspace',
+    share: 'not-shared',
+    params: WorktreePrepareEject,
+    handler: async (params, context) => {
+      requireLocalOwnerForPrepareEject(context, params.mode)
+      const result = await context.runtime.prepareEjectExternalPool(params, 'local-owner')
+      if (result.mode === 'preview') {
+        return {
+          ...result,
+          workspaces: result.workspaces.map(sanitizeWorkspacePreviewForRpc)
+        }
+      }
+      return result
     }
   })
 ]

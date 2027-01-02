@@ -1,6 +1,8 @@
 import React from 'react'
 import { BOT_ROW_END_CLASS_NAME } from '@/components/bots/sidebar/rows/BotRowText'
 import { LoaderCircle } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { useTranslate } from '@/i18n/use-translate'
 
 import { cn } from '@/lib/class-names'
 import { WINDOW_MARKER_ROW_SURFACE_CLASS_NAME } from '@/components/window-ownership/WindowMarkerBadge'
@@ -96,6 +98,7 @@ function UnifiedCard({ card }: CardSurfaceProps): React.JSX.Element {
 }
 
 function CardSurface({ card }: CardSurfaceProps): React.JSX.Element {
+  const t = useTranslate()
   const {
     worktree,
     selectedWorktrees,
@@ -202,6 +205,7 @@ function CardSurface({ card }: CardSurfaceProps): React.JSX.Element {
         isRuntimeDisconnected && !isDeleting && !isWindowMarker && 'opacity-60'
       )}
       data-worktree-card-surface="true"
+      data-worktree-storage-state={worktree.storageState ?? undefined}
       data-worktree-card-marker={isWindowMarker ? 'true' : undefined}
       data-worktree-owner-window={windowMarkerOwnerKey ?? undefined}
       data-worktree-card-v2={newCardStyleV2 ? '' : undefined}
@@ -236,6 +240,19 @@ function CardSurface({ card }: CardSurfaceProps): React.JSX.Element {
           </div>
         </div>
       )}
+      {worktree.storageState && worktree.storageState !== 'online' ? (
+        <div className="px-2 pb-0.5">
+          <Badge
+            variant="outline"
+            title={worktree.storageReason}
+            className="h-4 px-1.5 text-[10px] text-muted-foreground"
+          >
+            {worktree.storageState === 'blocked'
+              ? t('components.sidebar.worktreeCard.storageBlocked', 'Volume blocked')
+              : t('components.sidebar.worktreeCard.storageOffline', 'Offline drive')}
+          </Badge>
+        </div>
+      ) : null}
       <div
         className="worktree-card-content"
         onTransitionRun={trackGridTransition}

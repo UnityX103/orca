@@ -81,6 +81,8 @@ type RecycleActions = {
   reconcile: (selection: WorktreePoolSelection) => ReturnType<WorktreeApi['reconcileRecyclePool']>
   recycle: WorktreeApi['recycle']
   evict: WorktreeApi['evictRecyclePool']
+  bindExternalPool: WorktreeApi['bindExternalPool']
+  prepareEject: WorktreeApi['prepareEject']
 }
 
 export function purgeRecycledWorkspaceState(
@@ -301,7 +303,9 @@ export function projectWorktreeRecycleActions(
       approveRule: (hash) => local.approveRecycleRule(repoId, hash),
       reconcile: (selection) => local.reconcileRecyclePool(repoId, selection),
       recycle: (request) => local.recycle(request),
-      evict: (request) => local.evictRecyclePool(request)
+      evict: (request) => local.evictRecyclePool(request),
+      bindExternalPool: (request) => local.bindExternalPool(request),
+      prepareEject: (request) => local.prepareEject(request)
     }
   }
   const target = { kind: 'environment' as const, environmentId }
@@ -349,6 +353,10 @@ export function projectWorktreeRecycleActions(
         'worktree.evictRecyclePool',
         request,
         { timeoutMs: 240_000 }
-      )
+      ),
+    bindExternalPool: () =>
+      Promise.reject(new Error('External APFS pool binding is only supported on the local host.')),
+    prepareEject: () =>
+      Promise.reject(new Error('Prepare-eject is only supported on the local execution host.'))
   }
 }

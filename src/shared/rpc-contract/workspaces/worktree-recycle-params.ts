@@ -41,7 +41,11 @@ export const WorktreeRecyclePool = lazyZodSchema(() =>
 )
 
 const recyclePoolSelection = () =>
-  z.object({ id: z.uuid(), generation: z.number().int().positive() })
+  z.object({
+    poolKey: z.string().min(1).max(128).optional(),
+    id: z.uuid(),
+    generation: z.number().int().positive()
+  })
 
 export const WorktreeRecyclePoolStatus = lazyZodSchema(() =>
   WorktreeRecyclePool.extend({
@@ -62,4 +66,45 @@ export const WorktreeRecycleRecovery = lazyZodSchema(() =>
 
 export const WorktreeRecycleApproval = lazyZodSchema(() =>
   WorktreeRecyclePool.extend({ hash: z.string().regex(/^[0-9a-f]{64}$/) })
+)
+
+const prepareEjectSelection = () =>
+  z.object({
+    worktreeId: z.string().min(1).max(8192),
+    action: z.enum(['keep-offline', 'mark-done-recycle', 'commit-and-push']),
+    commitMessage: z.string().min(1).max(8192).optional(),
+    approvedRuleHash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    expectedRuleHash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    retryPushOnly: z.boolean().optional(),
+    confirmUnsavedBuffers: z.boolean().optional()
+  })
+
+export const WorktreePrepareEject = lazyZodSchema(() =>
+  z.discriminatedUnion('mode', [
+    z.object({
+      mode: z.literal('preview'),
+      repoId: z.string().min(1).max(256),
+      callerCwd: z.string().min(1).max(8192).optional()
+    }),
+    z.object({
+      mode: z.literal('apply'),
+      repoId: z.string().min(1).max(256),
+      planId: z.string().min(1).max(128),
+      token: z.string().min(16).max(256),
+      callerCwd: z.string().min(1).max(8192).optional(),
+      selections: z.array(prepareEjectSelection()).max(500),
+      confirmedUnsavedBuffers: z.boolean().optional()
+    }),
+    z.object({
+      mode: z.literal('cancel'),
+      repoId: z.string().min(1).max(256),
+      planId: z.string().min(1).max(128)
+    })
+  ])
 )

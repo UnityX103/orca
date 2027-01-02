@@ -10,6 +10,7 @@ import {
   WorktreeRecycleHostOccupancyError,
   type WorktreeRecycleHostOccupancy
 } from '../../../../../shared/worktree/recycle/worktree-recycle-occupancy'
+import { PrepareEjectError } from '../../../../../shared/worktree/recycle/worktree-prepare-eject-types'
 import { Store } from '../../../../persistence/loading-store/store'
 import {
   closeTestStores,
@@ -321,5 +322,123 @@ describe('worktree.recycle RPC caller authorization', () => {
         'A host process still has an open file or working directory in /worktrees/demo: dotnet (PID 51656).'
     })
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('restricts worktree.prepareEject strictly to local owner, preserves structured error codes, and sanitizes process names', async () => {
+    const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
+    store.addRepo({
+      id: 'repo-1',
+      path: '/repo',
+      displayName: 'repo',
+      badgeColor: '#000000',
+      addedAt: 1,
+      executionHostId: LOCAL_EXECUTION_HOST_ID
+    })
+    const runtime = new OrcaRuntimeService(store)
+    const prepareEjectSpy = vi.spyOn(runtime, 'prepareEjectExternalPool').mockResolvedValue({
+      mode: 'preview',
+      planId: 'plan-1',
+      token: 't'.repeat(48),
+      expiresAt: Date.now() + 60_000,
+      mountEpoch: 1,
+      volume: {
+        volumeUuid: 'VOL-UUID-1',
+        mountPath: '/Volumes/WorkSSD',
+        hasOtherMountedVolumesOnSameDisk: false,
+        otherMountedVolumePaths: [],
+        state: 'online',
+        mountEpoch: 1
+      },
+      pools: [],
+      workspaces: [
+        {
+          worktreeId: 'repo-1::/Volumes/WorkSSD/pool/reuse-workspace-1',
+          repoId: 'repo-1',
+          repoDisplayName: 'repo',
+          displayName: 'demo',
+          poolId: 'p1',
+          slotId: 'reuse-workspace-1',
+          path: '/Volumes/WorkSSD/pool/reuse-workspace-1',
+          branch: 'refs/heads/main',
+          head: 'a'.repeat(40),
+          stagedFiles: [],
+          unstagedFiles: [],
+          untrackedFiles: [],
+          ignoredCachePaths: [],
+          conflicted: false,
+          unsavedWindows: [],
+          occupyingProcesses: [{ pid: 99, name: 'x'.repeat(120) }],
+          occupancyUnknown: false,
+          orchestrationHold: false,
+          gitStatusUnknown: false,
+          defaultAction: 'keep-offline',
+          canMarkDoneRecycle: false,
+          canCommitAndPush: false,
+          blockedReasons: [],
+          snapshotDigest: 'd'.repeat(64)
+        }
+      ],
+      warnings: [],
+      callerCwdOnTargetVolume: false
+    })
+    const dispatcher = new RpcDispatcher({ runtime, methods: WORKTREE_RECYCLE_METHODS })
+    const call = (options?: RpcDispatchStreamingOptions) =>
+      dispatcher.dispatch(
+        {
+          id: 'req-eject',
+          authToken: 'test',
+          method: 'worktree.prepareEject',
+          params: { mode: 'preview', repoId: 'repo-1' }
+        },
+        options
+      )
+
+    const blocked: Record<string, RpcDispatchStreamingOptions> = {
+      'paired desktop person': {
+        callerScope: paired,
+        pairedDeviceId: 'desktop-1',
+        clientCapabilities: person
+      },
+      mobile: {
+        callerScope: { kind: 'mobile' },
+        pairedDeviceId: 'phone-1',
+        clientKind: 'mobile'
+      },
+      teammate: {
+        callerScope: { kind: 'bot-share', botId: 'bot-1', accountId: 'acct-1' },
+        pairedDeviceId: 'teammate-1',
+        clientCapabilities: person
+      },
+      plugin: {
+        caller: DESKTOP_RPC_CALLER,
+        callerScope: { kind: 'owner' },
+        plugin: { key: 'p', name: 'P' }
+      }
+    }
+    for (const [label, options] of Object.entries(blocked)) {
+      await expect(call(options), label).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'forbidden' }
+      })
+    }
+    expect(prepareEjectSpy).not.toHaveBeenCalled()
+
+    const localOk = await call({ caller: DESKTOP_RPC_CALLER, callerScope: { kind: 'owner' } })
+    expect(localOk).toMatchObject({ ok: true })
+    if (localOk.ok) {
+      const preview = localOk.result as { workspaces: { occupyingProcesses: { name: string }[] }[] }
+      expect(preview.workspaces[0]?.occupyingProcesses[0]?.name.length).toBe(64)
+    }
+
+    // Structured PrepareEjectError maps directly to its typed RPC error code.
+    prepareEjectSpy.mockRejectedValueOnce(
+      new PrepareEjectError('prepare_eject_stale', 'Plan expired')
+    )
+    await expect(
+      call({ caller: LOCAL_CLI_RPC_CALLER, callerScope: { kind: 'owner' } })
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'prepare_eject_stale' }
+    })
   })
 })

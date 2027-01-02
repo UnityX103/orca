@@ -2724,7 +2724,43 @@
         "checking": "正在检查状态…",
         "unsupported": "此检出不受支持",
         "paused": "已暂停回收和复用（空闲上限为 0）",
-        "readOnly": "如需更改项目回收设置，请在执行宿主上打开 Orca。"
+        "readOnly": "如需更改项目回收设置，请在执行宿主上打开 Orca。",
+        "prepareEject": {
+          "title": "离开工位 / 准备拔盘",
+          "description": "卸载前请核对此外置 APFS 卷上的全部工作区。所有工作区默认保留并离线，不会删除任何未提交成果。",
+          "loading": "正在检查卷上的复用池与工作区…",
+          "volumeLabel": "目标卷",
+          "poolsSummary": "卷上复用池：{{pools}} · 工作区：{{workspaces}}",
+          "noWorkspaces": "此卷上当前没有打开的外置活跃工作区。",
+          "actionKeepOffline": "保留并离线",
+          "actionMarkDoneRecycle": "标记完成后回收",
+          "actionCommitPush": "提交并推送",
+          "stagedCount": "已暂存：{{count}}",
+          "unstagedCount": "未暂存：{{count}}",
+          "untrackedCount": "未跟踪：{{count}}",
+          "commitMessagePlaceholder": "输入已暂存改动的提交信息",
+          "confirmUnsaved": "我已确认未保存的编辑器缓冲并继续",
+          "safeToUnplug": "当前卷已卸载，可安全拔出此外置硬盘。",
+          "volumeOnlyUnmounted": "当前卷已卸载，但同一物理硬盘上仍有其他已挂载卷，暂不可直接拔盘。",
+          "unmountBlocked": "未能卸载该卷，已恢复本应用的有效监听与订阅。",
+          "applying": "正在执行准备拔盘…",
+          "apply": "确认并卸载",
+          "trigger": "离开工位 / 准备拔盘"
+        },
+        "external": {
+          "invalidPositiveLimit": "外置空闲上限请输入正整数。",
+          "title": "外置 APFS 复用池（macOS）",
+          "cacheNotice": "默认外置空闲上限为 5，本机回退空闲上限为 2。淘汰超额槽位会永久删除该槽目录（包含 Library 等缓存目录）。",
+          "enabled": "外置卷在线时优先使用已绑定的外置 APFS 复用池",
+          "poolId": "已绑定外置池",
+          "idleLimit": "外置最大空闲工作树数",
+          "cleanupOrder": "外置超限淘汰顺序",
+          "slotsHeading": "外置空闲与挂起槽位（{{count}} / 上限 {{limit}}）",
+          "evictSelected": "淘汰所选外置槽位",
+          "mountPathPlaceholder": "外置 APFS 挂载路径（如 /Volumes/WorkSSD）",
+          "rootPathPlaceholder": "该卷上的空专用池目录路径",
+          "bindButton": "绑定外置 APFS 复用池"
+        }
       }
     }
   },
@@ -26541,6 +26577,10 @@
         "filesStayLine": "文件会保留在 {{host}} 上",
         "removing": "正在移除…",
         "wslOfflineLine": "{{name}} 有文件位于 {{distro}} 内，Orca 不再从 Windows 打开它。Orca 会停止其终端并忘记它，所有文件都保留在原处。"
+      },
+      "worktreeCard": {
+        "storageBlocked": "外置卷异常",
+        "storageOffline": "外置卷离线"
       }
     },
     "bots": {

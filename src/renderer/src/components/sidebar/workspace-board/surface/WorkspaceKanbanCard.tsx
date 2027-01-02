@@ -55,8 +55,20 @@ function WorkspaceKanbanCard({
       data-workspace-board-card-index={laneIndex}
       data-workspace-board-card-mode="detailed"
       data-workspace-board-card-selected={isSelected ? 'true' : 'false'}
+      data-workspace-board-storage-state={worktree.storageState ?? undefined}
       data-workspace-board-pointer-draggable={nativeDragEnabled ? undefined : 'true'}
     >
+      {worktree.storageState && worktree.storageState !== 'online' ? (
+        <Badge
+          variant="outline"
+          title={worktree.storageReason}
+          className="pointer-events-none absolute left-2 top-1.5 z-10 h-4 bg-background/90 px-1.5 text-[10px] text-muted-foreground"
+        >
+          {worktree.storageState === 'blocked'
+            ? t('components.sidebar.worktreeCard.storageBlocked', 'Volume blocked')
+            : t('components.sidebar.worktreeCard.storageOffline', 'Offline drive')}
+        </Badge>
+      ) : null}
       {worktree.isPinned ? (
         <Badge
           variant="outline"

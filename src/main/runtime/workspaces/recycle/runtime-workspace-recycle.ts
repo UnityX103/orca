@@ -6,6 +6,12 @@ import type {
   WorktreeRecycleSettings,
   WorktreePoolSelection
 } from '../../../../shared/worktree/recycle/worktree-recycle-types'
+import type {
+  BindExternalPoolRequest,
+  BindExternalPoolResult,
+  PrepareEjectRequest,
+  PrepareEjectResult
+} from '../../../../shared/worktree/recycle/worktree-prepare-eject-types'
 import type { RuntimeParts } from '../../parts/runtime-part-list'
 import { recycleRequestInstance } from '../../../workspaces/recycle/worktree-recycle-host'
 import { withRecycleScopedWorkspaceAction } from '../../../workspaces/recycle/worktree-recycle-action-fence'
@@ -54,10 +60,12 @@ import {
 } from '../../../workspaces/recycle/worktree-recycle-recovery'
 import { evictRecycledWorktrees as evictPoolDirectories } from '../../../workspaces/recycle/worktree-recycle-eviction'
 import {
+  bindExternalPoolForRepo,
   trimLocalPoolAfterDualTierPark,
   tryEvictExternalManagedPool,
   tryParkExternalManagedWorkspace
 } from './runtime-external-recycle'
+import { applyPrepareEject, cancelPrepareEject, previewPrepareEject } from './runtime-prepare-eject'
 
 export abstract class RuntimeWorkspaceRecycle {
   abstract readonly parts: RuntimeParts
@@ -440,5 +448,51 @@ export abstract class RuntimeWorkspaceRecycle {
     })
     this.parts.workspaceRemoval.publishWorktreeRemovalChange(repoId)
     return this.getWorktreeRecyclePool(repoId)
+  }
+
+  async bindExternalRecyclePool(request: BindExternalPoolRequest): Promise<BindExternalPoolResult> {
+    const result = await bindExternalPoolForRepo(this.parts.host.requireStore(), request)
+    this.parts.events.workspaceChanges.notifyReposChanged()
+    return result
+  }
+
+  async prepareEjectExternalPool(
+    request: PrepareEjectRequest,
+    subject = 'local-owner'
+  ): Promise<PrepareEjectResult> {
+    const store = this.parts.host.requireStore()
+    const deps = {
+      store,
+      releaseVolumeHandles: async (_mountPath: string, worktreePaths: readonly string[]) => {
+        for (const wtPath of worktreePaths) {
+          const gate = await this.parts.commands.acquireFileWatcherRemoval(wtPath).catch(() => null)
+          await gate?.finish(false)
+        }
+      },
+      recycleWorkspace: async (args: {
+        repoId: string
+        worktreeId: string
+        instanceId: string
+        approvedRuleHash?: string
+        expectedRuleHash: string
+      }) => {
+        await this.recycleManagedWorktree({
+          worktreeId: args.worktreeId,
+          hostId: LOCAL_EXECUTION_HOST_ID,
+          expectedInstanceId: args.instanceId,
+          approvedRuleHash: args.approvedRuleHash,
+          expectedRuleHash: args.expectedRuleHash
+        })
+      }
+    }
+    if (request.mode === 'preview') {
+      return previewPrepareEject(deps, request, subject)
+    }
+    if (request.mode === 'cancel') {
+      return cancelPrepareEject({}, request, subject)
+    }
+    const result = await applyPrepareEject(deps, request, subject)
+    this.parts.events.workspaceChanges.notifyReposChanged()
+    return result
   }
 }

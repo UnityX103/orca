@@ -24,6 +24,7 @@ import {
   terminateHostRecycleOccupyingProcesses,
   type RecycleOccupancyApprovalContext
 } from './worktree-recycle-occupancy'
+import { scanWholeVolumeOccupancy } from '../../runtime/workspaces/recycle/runtime-prepare-eject-helpers'
 import type * as ProcessWorker from '../../worker-thread-child-process/worker-thread-child-process'
 
 vi.mock('electron', () => ({
@@ -529,19 +530,10 @@ describe.skipIf(process.platform !== 'darwin')(
           truncated: false
         } as never
       )
-      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test spies on protected runtime teardown methods.
-      const runtimeInternals = runtime as unknown as {
-        acquireFileWatcherRemoval: (
-          path: string
-        ) => Promise<{ finish: (retired: boolean) => Promise<void> }>
-        stopPtysForDestructiveWorktreeRemoval: (worktreeId: string) => Promise<void>
-      }
-      vi.spyOn(runtimeInternals, 'acquireFileWatcherRemoval').mockResolvedValue({
+      vi.spyOn(runtime.parts.commands, 'acquireFileWatcherRemoval').mockResolvedValue({
         finish: async () => {}
       })
-      vi.spyOn(runtimeInternals, 'stopPtysForDestructiveWorktreeRemoval').mockResolvedValue(
-        undefined
-      )
+      vi.spyOn(runtime.parts.stops.removalPtys, 'stop').mockResolvedValue(undefined)
     })
 
     afterEach(async () => {
@@ -577,8 +569,7 @@ describe.skipIf(process.platform !== 'darwin')(
     // Real git worktree + lsof scans + two child process terminations exceed the default 5s unit timeout.
     it('refuses without publishing removal change, kills only approved child, leaves unapproved child alive, then recycles after second approval', async () => {
       const { worktreeId, worktreePath } = await addManagedWorktree('wt-occ', 'inst-occ-1')
-      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: test spies on protected publishWorktreeRemovalChange method.
-      const publishSpy = vi.spyOn(runtime as never, 'publishWorktreeRemovalChange' as never)
+      const publishSpy = vi.spyOn(runtime.parts.workspaceRemoval, 'publishWorktreeRemovalChange')
       const child1 = spawnHoldingChild(worktreePath)
       const child1Ended = once(child1, 'exit')
       let child2: ReturnType<typeof spawnHoldingChild> | undefined
@@ -815,3 +806,10 @@ describe.skipIf(process.platform !== 'darwin')(
     }, 30_000)
   }
 )
+
+describe('whole-volume occupancy safety for removable APFS prepare-eject', () => {
+  it('treats non-darwin or unreadable mount probes as unknown instead of falsely safe', async () => {
+    const nonMac = await scanWholeVolumeOccupancy('/Volumes/NonExistent', 'linux')
+    expect(nonMac).toEqual({ processes: [], unknown: true })
+  })
+})

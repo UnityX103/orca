@@ -20,6 +20,11 @@ export const WORKTREE_HANDLER_GROUPS: readonly HandlerGroup[] = [
     load: async () => (await import('./worktree-activate.js')).WORKTREE_ACTIVATE_HANDLERS
   },
   {
+    name: 'worktree-external',
+    keys: ['worktree external prepare-eject'],
+    load: async () => (await import('./worktree-external.js')).WORKTREE_EXTERNAL_HANDLERS
+  },
+  {
     name: 'workspace-cleanup',
     keys: ['workspace cleanup preview', 'workspace cleanup run', 'workspace cleanup report'],
     load: async () => (await import('./workspace-cleanup.js')).WORKSPACE_CLEANUP_HANDLERS

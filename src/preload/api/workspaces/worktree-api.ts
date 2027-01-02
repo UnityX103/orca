@@ -13,6 +13,12 @@ import type {
   WorktreeRecycleSettings
 } from '../../../shared/worktree/recycle/worktree-recycle-types'
 import type {
+  BindExternalPoolRequest,
+  BindExternalPoolResult,
+  PrepareEjectRequest,
+  PrepareEjectResult
+} from '../../../shared/worktree/recycle/worktree-prepare-eject-types'
+import type {
   FolderWorkspaceCreateInput,
   FolderWorkspaceCreateResult
 } from '#shared/folder-workspaces/folder-workspace-create'
@@ -124,6 +130,8 @@ export type WorktreeApi = {
     args: WorktreeRecycleRequest
   ) => Promise<WorktreeRecycleResult | WorktreeRecycleHostOccupancyReply>
   evictRecyclePool: (args: WorktreePoolCleanup) => Promise<WorktreePoolCleanupResult>
+  bindExternalPool: (args: BindExternalPoolRequest) => Promise<BindExternalPoolResult>
+  prepareEject: (args: PrepareEjectRequest) => Promise<PrepareEjectResult>
   resolvePrBase: (args: {
     repoId: string
     prNumber: number

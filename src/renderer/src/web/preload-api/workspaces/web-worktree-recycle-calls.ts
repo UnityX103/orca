@@ -18,6 +18,8 @@ export const webWorktreeRecycleCalls: Pick<
   | 'reconcileRecyclePool'
   | 'recycle'
   | 'evictRecyclePool'
+  | 'bindExternalPool'
+  | 'prepareEject'
 > = {
   recycleAvailability: (repoId) => callRuntimeResult('worktree.recycleAvailability', { repoId }),
   recycleHostStatus: hostSettingsOnly,
@@ -38,5 +40,7 @@ export const webWorktreeRecycleCalls: Pick<
     invalidateRuntimeWorktreeCaches()
     return result
   },
-  evictRecyclePool: (request) => callRuntimeResult('worktree.evictRecyclePool', request)
+  evictRecyclePool: (request) => callRuntimeResult('worktree.evictRecyclePool', request),
+  bindExternalPool: hostSettingsOnly,
+  prepareEject: hostSettingsOnly
 }

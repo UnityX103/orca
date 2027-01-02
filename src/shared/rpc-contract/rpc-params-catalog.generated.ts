@@ -1365,6 +1365,7 @@ import {
 } from './workspaces/worktree-params'
 import { WorktreeAdoptProvisionedRoot } from './workspaces/worktree-provisioned-root-params'
 import {
+  WorktreePrepareEject,
   WorktreeRecycle,
   WorktreeRecycleApproval,
   WorktreeRecycleEviction,
@@ -2846,6 +2847,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'worktree.listRetiredNames': WorktreeDetectedListParams,
   'worktree.persistSortOrder': WorktreeSortOrder,
   'worktree.prefetchCreateBase': WorktreePrefetchCreateBase,
+  'worktree.prepareEject': WorktreePrepareEject,
   'worktree.previewNestedRemoval': WorktreePreviewNestedRemoval,
   'worktree.ps': WorktreePsParams,
   'worktree.reconcileRecyclePool': WorktreeRecycleRecovery,

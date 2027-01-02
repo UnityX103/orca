@@ -147,6 +147,7 @@ export function RepositoryRecycleEditor({
         idleLimit,
         cleanupOrder,
         ruleScript,
+        ...(persisted.externalPool ? { externalPool: persisted.externalPool } : {}),
         ...(usePaths
           ? {
               paths: {

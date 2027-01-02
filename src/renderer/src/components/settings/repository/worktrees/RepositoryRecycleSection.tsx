@@ -30,6 +30,7 @@ import type { SettingsSearchEntry } from '../../search/settings-search'
 import type { RepositoryRecycleHost } from './repository-recycle-settings'
 import { useRepositoryRecyclePool } from './use-repository-recycle-pool'
 import { RepositoryRecycleEditor, type RecycleDraft } from './RepositoryRecycleEditor'
+import { RepositoryExternalPoolPanel } from './RepositoryExternalPoolPanel'
 import { repositoryRecycleHostGateLabel } from './repository-recycle-settings'
 
 export function RepositoryRecycleSection({
@@ -380,6 +381,22 @@ export function RepositoryRecycleControls({
           {error}
         </p>
       ) : null}
+      <RepositoryExternalPoolPanel
+        repo={repo}
+        externalPools={pool?.externalPools}
+        readOnly={settingsReadOnly || host.kind !== 'local'}
+        disabled={!controlsEnabled || settingsReadOnly || busy || saving}
+        onSaveSettings={async (settings) => {
+          if (host.kind !== 'local' || settingsReadOnly) {
+            return
+          }
+          await saveProjectWorktreeRecycleSettings(repo.id, settings)
+        }}
+        onBindExternalPool={actions.bindExternalPool}
+        onEvictExternal={actions.evict}
+        onPrepareEject={actions.prepareEject}
+        onRefreshPool={readPool}
+      />
       <RepositoryRecycleConfirmDialog
         open={Boolean(target) && actionsEnabled}
         rule={rule}

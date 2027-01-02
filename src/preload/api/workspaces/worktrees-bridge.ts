@@ -44,6 +44,8 @@ export const worktreesApi = {
     ipcRenderer.invoke('worktrees:reconcileRecyclePool', repoId, selection),
   recycle: (args) => ipcRenderer.invoke('worktrees:recycle', args),
   evictRecyclePool: (args) => ipcRenderer.invoke('worktrees:evictRecyclePool', args),
+  bindExternalPool: (args) => ipcRenderer.invoke('worktrees:bindExternalPool', args),
+  prepareEject: (args) => ipcRenderer.invoke('worktrees:prepareEject', args),
 
   adoptProvisionedRoot: (args) => ipcRenderer.invoke('worktrees:adoptProvisionedRoot', args),
 

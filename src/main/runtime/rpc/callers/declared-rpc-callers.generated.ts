@@ -1604,6 +1604,7 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
   'worktree.listRetiredNames': CALLERS_9,
   'worktree.persistSortOrder': CALLERS_0,
   'worktree.prefetchCreateBase': CALLERS_9,
+  'worktree.prepareEject': CALLERS_0,
   'worktree.previewNestedRemoval': CALLERS_11,
   'worktree.ps': CALLERS_5,
   'worktree.reconcileRecyclePool': CALLERS_0,
