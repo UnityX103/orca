@@ -14,6 +14,13 @@ import {
 } from '../removal/worktree-removal-home-guard'
 import { readCheckoutMarkerState } from '../removal/worktree-removal-gitdir-identity'
 
+export {
+  pinRemovableRecycleCheckout,
+  verifyRemovableRecycleCheckout,
+  type RemovablePinnedCheckout,
+  type VerifyRemovableRecycleCheckoutArgs
+} from './removable-pool-checkout-proof'
+
 export type RecycleScope = { repoId: string; repoPath: string; root: string }
 export type RecycleCheckout = {
   path: string

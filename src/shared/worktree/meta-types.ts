@@ -29,6 +29,24 @@ export type ArchivedCheckout = {
   restoreGuard?: 'vacant' | { root: string; gitdir: string }
 }
 
+export type ExternalRecycleStableProof = {
+  checkoutIno: string
+  checkoutBirthNs: string
+  adminIno: string
+  adminBirthNs: string
+  marker: string
+  lockReason: string
+}
+
+export type ExternalRecycleWorktreeBinding = {
+  poolId: string
+  slotId: string
+  stableProof: ExternalRecycleStableProof
+  /** Display-only last known branch/HEAD while the removable volume is absent. */
+  lastKnownBranch?: string
+  lastKnownHead?: string
+}
+
 export type WorktreeMeta = {
   /** Immutable per-workspace-instance ID used to reject stale lineage after path reuse. */
   instanceId?: string
@@ -111,6 +129,7 @@ export type WorktreeMeta = {
   /** Explicit marker stamped when Orca creates the worktree. */
   orcaCreatedAt?: number
   recycleCheckoutProof?: { directoryIdentity: string; marker: string }
+  externalRecycleBinding?: ExternalRecycleWorktreeBinding
   orcaCreationSource?: 'desktop' | 'runtime' | 'cli' | 'ssh'
   /** Workspace layout active when Orca created the worktree. */
   orcaCreationWorkspaceLayout?: OrcaWorkspaceLayout

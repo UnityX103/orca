@@ -1,4 +1,5 @@
 import type { Repo } from '../../../shared/repository/repo-types'
+import type { WorktreeRecycleSettings } from '../../../shared/worktree/recycle/worktree-recycle-types'
 
 type RecycleFields = Pick<Repo, 'worktreeRecycle' | 'worktreeRecycleApprovedRuleHash'>
 
@@ -9,6 +10,15 @@ export function stripRepoRecycleFields<T extends object>(
   return rest
 }
 
+function projectRecycleSettingsForClient(
+  settings: WorktreeRecycleSettings
+): WorktreeRecycleSettings {
+  // Never expose host-local scripts or external volume identifiers/paths on generic Repo projections.
+  const { externalPool: _externalPool, ...safe } = settings
+  void _externalPool
+  return { ...safe, ruleScript: '' }
+}
+
 export function projectRepoRecycleForClient(repo: Repo): Repo {
   const { worktreeRecycle } = repo
   if (!worktreeRecycle && !('worktreeRecycleApprovedRuleHash' in repo)) {
@@ -16,6 +26,8 @@ export function projectRepoRecycleForClient(repo: Repo): Repo {
   }
   return {
     ...stripRepoRecycleFields(repo),
-    ...(worktreeRecycle ? { worktreeRecycle: { ...worktreeRecycle, ruleScript: '' } } : {})
+    ...(worktreeRecycle
+      ? { worktreeRecycle: projectRecycleSettingsForClient(worktreeRecycle) }
+      : {})
   }
 }

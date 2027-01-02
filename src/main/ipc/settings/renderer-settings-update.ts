@@ -7,15 +7,23 @@ import { SETTINGS_WINDOW_MUST_SEND_AS_BOOLEAN } from '../../runtime/client/setti
 
 type LegacyTerminalScrollbackSettingsUpdate = Partial<GlobalSettings> & {
   terminalScrollbackBytes?: unknown
+  externalPool?: unknown
+  worktreeRecycleExternalPool?: unknown
 }
 
 export function sanitizeRendererSettingsUpdate(
   args: Partial<GlobalSettings>
 ): Partial<GlobalSettings> {
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: This legacy field is removed before the typed update is returned.
-  const { terminalScrollbackBytes: _legacyScrollbackBytes, ...sanitizedArgs } =
-    args as LegacyTerminalScrollbackSettingsUpdate
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: These legacy/disallowed fields are removed before the typed update is returned.
+  const {
+    terminalScrollbackBytes: _legacyScrollbackBytes,
+    externalPool: _disallowedExternalPool,
+    worktreeRecycleExternalPool: _disallowedRecycleExternalPool,
+    ...sanitizedArgs
+  } = args as LegacyTerminalScrollbackSettingsUpdate
   void _legacyScrollbackBytes
+  void _disallowedExternalPool
+  void _disallowedRecycleExternalPool
   // Plugin consent and enablement require main's reviewed-fingerprint handlers.
   // Account configuration must stop old writers and commit through the host account operation.
   delete sanitizedArgs.antigravityChatAuth

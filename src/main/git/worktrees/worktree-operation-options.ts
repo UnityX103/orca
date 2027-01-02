@@ -27,6 +27,8 @@ export type GitWorktreeExecOptions = {
   timeout?: number
   backgroundBranchProof?: boolean
   includeCreatePreparations?: boolean
+  /** Lock reasons of non-active removable pool slots that must stay hidden from user listings. */
+  hiddenExternalLockReasons?: ReadonlySet<string>
   admissionTier?: GitAdmissionTier
   spawnOnWorkerThread?: boolean
   /** Lists without waking anything: `git worktree list` looks into every linked folder, which boots a stopped WSL distro. */

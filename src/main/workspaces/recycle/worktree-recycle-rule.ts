@@ -1,10 +1,20 @@
 import { runProcess } from '@orca/process-host'
 import { isOrcaYamlFieldWithinLimit } from '../../../shared/workspace-setup/orca-yaml-file-limit'
 import type { Repo } from '../../../shared/repository/repo-types'
-import type {
-  WorktreeRecycleRuleSource,
-  WorktreeRecycleSettings
+import { isFolderRepo } from '../../../shared/repository/repo-kind'
+import {
+  LOCAL_EXECUTION_HOST_ID,
+  getRepoExecutionHostId
+} from '../../../shared/execution-host/execution-host'
+import {
+  WORKTREE_RECYCLE_EXTERNAL_LOCK_PREFIX,
+  type WorktreeRecycleExternalPoolSettings,
+  type WorktreeRecycleRuleSource,
+  type WorktreeRecycleSettings
 } from '../../../shared/worktree/recycle/worktree-recycle-types'
+import { containsPath, getPathOps } from '../removal/worktree-removal-home-guard'
+import { areWorktreePathsEqual } from '../../git/worktrees/catalog/worktree-path-comparison'
+import { isAbsolute } from 'node:path'
 import { hashOrcaHookTrustContent } from '../../workspace-hooks/created-worktree-setup-trust'
 import { loadHooksAsync } from '../../workspace-hooks/hooks'
 import {
@@ -24,7 +34,146 @@ import {
   type RecycleManifest
 } from './worktree-recycle-path-rules'
 
-export function validateRecycleSettings(settings: WorktreeRecycleSettings): void {
+const EXTERNAL_POOL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
+const EXTERNAL_VOLUME_UUID_RE = /^[A-Fa-f0-9-]{8,64}$/
+const POSITIVE_DECIMAL_RE = /^[1-9]\d*$/
+const NON_NEGATIVE_DECIMAL_RE = /^\d+$/
+
+export type ExternalPoolHostValidationContext = {
+  platform?: NodeJS.Platform
+  repo?: Pick<Repo, 'id' | 'path' | 'kind' | 'connectionId' | 'executionHostId'>
+  wslDistro?: string
+  commonDirPath?: string
+  localFallbackRoot?: string
+  /** Optional volume UUIDs of resident paths, if already probed by caller. */
+  residentVolumeUuids?: readonly string[]
+}
+
+function pathsOverlap(a: string, b: string): boolean {
+  const ops = getPathOps(a, b)
+  return areWorktreePathsEqual(a, b) || containsPath(a, b, ops) || containsPath(b, a, ops)
+}
+
+export function validateExternalPoolSettings(
+  externalPool: WorktreeRecycleExternalPoolSettings,
+  projectSettings: Pick<WorktreeRecycleSettings, 'enabled' | 'idleLimit'>,
+  hostContext?: ExternalPoolHostValidationContext
+): void {
+  if (
+    typeof externalPool.enabled !== 'boolean' ||
+    typeof externalPool.poolId !== 'string' ||
+    !EXTERNAL_POOL_ID_RE.test(externalPool.poolId) ||
+    `${WORKTREE_RECYCLE_EXTERNAL_LOCK_PREFIX}${externalPool.poolId}:`.length >= 110
+  ) {
+    throw new Error('The external pool ID must be a short ASCII identifier.')
+  }
+  if (
+    typeof externalPool.volumeUuid !== 'string' ||
+    !EXTERNAL_VOLUME_UUID_RE.test(externalPool.volumeUuid)
+  ) {
+    throw new Error('The external pool volume UUID is invalid.')
+  }
+  if (
+    typeof externalPool.mountPath !== 'string' ||
+    !isAbsolute(externalPool.mountPath) ||
+    typeof externalPool.rootPath !== 'string' ||
+    !isAbsolute(externalPool.rootPath)
+  ) {
+    throw new Error('The external pool mount path and root path must be absolute paths.')
+  }
+  const mountOps = getPathOps(externalPool.mountPath, externalPool.rootPath)
+  if (
+    !containsPath(externalPool.mountPath, externalPool.rootPath, mountOps) ||
+    areWorktreePathsEqual(externalPool.mountPath, externalPool.rootPath)
+  ) {
+    throw new Error('The external pool root must be a dedicated subdirectory inside the volume.')
+  }
+  if (
+    typeof externalPool.rootFileId !== 'string' ||
+    !POSITIVE_DECIMAL_RE.test(externalPool.rootFileId) ||
+    typeof externalPool.rootBirthNs !== 'string' ||
+    !NON_NEGATIVE_DECIMAL_RE.test(externalPool.rootBirthNs)
+  ) {
+    throw new Error('The external pool root file ID and birth timestamp must be decimal strings.')
+  }
+  if (!Number.isSafeInteger(externalPool.idleLimit) || externalPool.idleLimit < 1) {
+    throw new Error('The external pool idle limit must be a positive integer.')
+  }
+  if (
+    externalPool.cleanupOrder !== undefined &&
+    externalPool.cleanupOrder !== 'oldest' &&
+    externalPool.cleanupOrder !== 'newest'
+  ) {
+    throw new Error('The external pool cleanup order must be oldest or newest.')
+  }
+
+  if (externalPool.enabled) {
+    if (!projectSettings.enabled) {
+      throw new Error(
+        'Enabling the external recycle pool requires project recycling to be enabled.'
+      )
+    }
+    if (!Number.isSafeInteger(projectSettings.idleLimit) || projectSettings.idleLimit < 1) {
+      throw new Error(
+        'Enabling dual-tier recycling requires positive integer idle limits for both local and external pools.'
+      )
+    }
+  }
+
+  if (!hostContext) {
+    return
+  }
+
+  const platform = hostContext.platform ?? process.platform
+  if (externalPool.enabled && platform !== 'darwin') {
+    throw new Error('External APFS recycle pools are supported only on macOS (darwin).')
+  }
+  if (hostContext.wslDistro) {
+    throw new Error('External APFS recycle pools are not supported for WSL repositories.')
+  }
+  if (hostContext.repo) {
+    if (getRepoExecutionHostId(hostContext.repo) !== LOCAL_EXECUTION_HOST_ID) {
+      throw new Error('External APFS recycle pools require a local execution host repository.')
+    }
+    if (isFolderRepo(hostContext.repo)) {
+      throw new Error(
+        'External APFS recycle pools require a single Git repository, not a folder project.'
+      )
+    }
+  }
+
+  const residentPaths = [
+    hostContext.repo?.path,
+    hostContext.commonDirPath,
+    hostContext.localFallbackRoot
+  ].filter(
+    (candidate): candidate is string => typeof candidate === 'string' && candidate.length > 0
+  )
+  for (const residentPath of residentPaths) {
+    if (
+      pathsOverlap(residentPath, externalPool.mountPath) ||
+      pathsOverlap(residentPath, externalPool.rootPath)
+    ) {
+      throw new Error(
+        'The main checkout, common Git directory, and local fallback root must remain on resident storage outside the external volume.'
+      )
+    }
+  }
+  if (
+    hostContext.residentVolumeUuids?.some(
+      (uuid) => uuid.trim().toUpperCase() === externalPool.volumeUuid.toUpperCase()
+    )
+  ) {
+    throw new Error(
+      'The main checkout, common Git directory, and local fallback root cannot reside on the target external volume.'
+    )
+  }
+}
+
+export function validateRecycleSettings(
+  settings: WorktreeRecycleSettings,
+  hostContext?: ExternalPoolHostValidationContext
+): void {
   if (
     !Number.isSafeInteger(settings.idleLimit) ||
     settings.idleLimit < 0 ||
@@ -39,6 +188,9 @@ export function validateRecycleSettings(settings: WorktreeRecycleSettings): void
   }
   if (settings.paths !== undefined) {
     parseDeclaredRecyclePaths(settings.paths)
+  }
+  if (settings.externalPool !== undefined) {
+    validateExternalPoolSettings(settings.externalPool, settings, hostContext)
   }
 }
 

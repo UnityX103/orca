@@ -5,8 +5,15 @@ import {
 import {
   worktreeRecycleSettings,
   type WorktreePoolSelection,
+  type WorktreeRecycleExternalPoolSettings,
   type WorktreeRecycleSettings
 } from '../../../../shared/worktree/recycle/worktree-recycle-types'
+import { areWorktreePathsEqual } from '../../../git/worktrees/catalog/worktree-path-comparison'
+import {
+  hasOwnedExternalPoolEntries,
+  loadExternalRecycleJournal
+} from '../../../workspaces/recycle/worktree-recycle-external-journal'
+import type { ExternalPoolHostValidationContext } from '../../../workspaces/recycle/worktree-recycle-rule'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import { getLocalProjectWorktreeGitOptions } from '../../../workspaces/execution-host/project-runtime-git-options'
 import {
@@ -116,17 +123,79 @@ export async function getWorktreeRecyclePool(
   return { ...pool, available, preview }
 }
 
+function externalPoolIdentityChanged(
+  previous: WorktreeRecycleExternalPoolSettings,
+  next: WorktreeRecycleExternalPoolSettings
+): boolean {
+  return (
+    previous.poolId !== next.poolId ||
+    previous.volumeUuid.toUpperCase() !== next.volumeUuid.toUpperCase() ||
+    !areWorktreePathsEqual(previous.mountPath, next.mountPath) ||
+    !areWorktreePathsEqual(previous.rootPath, next.rootPath) ||
+    previous.rootFileId !== next.rootFileId ||
+    previous.rootBirthNs !== next.rootBirthNs
+  )
+}
+
+export type SetWorktreeRecycleSettingsOptions = {
+  /** Explicit unbind is required to forget an external pool binding; omitting `externalPool` preserves it. */
+  unbindExternalPool?: boolean
+  externalPoolHostContext?: Omit<ExternalPoolHostValidationContext, 'repo' | 'wslDistro'>
+}
+
 export async function setWorktreeRecycleSettings(
   store: RuntimeStore,
   repoId: string,
-  updates: WorktreeRecycleSettings
+  updates: WorktreeRecycleSettings,
+  options?: SetWorktreeRecycleSettingsOptions
 ) {
-  const { available } = recycleProject(store, repoId)
+  const {
+    repo: initialRepo,
+    options: gitOptions,
+    directory,
+    available
+  } = recycleProject(store, repoId)
   if (!available || !store.runDurableMutation) {
     throw new Error('This execution host does not offer workspace recycling.')
   }
-  validateRecycleSettings(updates)
-  const settings = worktreeRecycleSettings(updates)
+  if (directory && (initialRepo.worktreeRecycle?.externalPool || updates.externalPool)) {
+    await loadExternalRecycleJournal(directory)
+  }
+
+  const previousExternal = initialRepo.worktreeRecycle?.externalPool
+  const mergedInput: WorktreeRecycleSettings =
+    options?.unbindExternalPool === true
+      ? (() => {
+          const { externalPool: _removed, ...rest } = updates
+          void _removed
+          return rest
+        })()
+      : updates.externalPool === undefined && previousExternal !== undefined
+        ? { ...updates, externalPool: previousExternal }
+        : updates
+
+  validateRecycleSettings(mergedInput, {
+    ...options?.externalPoolHostContext,
+    repo: initialRepo,
+    wslDistro: gitOptions.wslDistro
+  })
+
+  if (previousExternal) {
+    const unbinding = options?.unbindExternalPool === true
+    const rebinding =
+      mergedInput.externalPool !== undefined &&
+      externalPoolIdentityChanged(previousExternal, mergedInput.externalPool)
+    if (
+      (unbinding || rebinding) &&
+      hasOwnedExternalPoolEntries(directory, repoId, previousExternal.poolId)
+    ) {
+      throw new Error(
+        'Cannot rebind or unbind an external recycle pool while active, idle, or pending records still belong to it.'
+      )
+    }
+  }
+
+  const settings = worktreeRecycleSettings(mergedInput)
   const saved = await store.runDurableMutation(() => {
     const repo = findNativeRecycleRepo(store, repoId)
     if (

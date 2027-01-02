@@ -43,9 +43,16 @@ export function filterVisibleWorktrees(
   worktrees: GitWorktreeInfo[],
   options: GitWorktreeExecOptions
 ): GitWorktreeInfo[] {
+  const hiddenExternalLocks = options.hiddenExternalLockReasons
   return worktrees.filter(
     (worktree) =>
       !isRecycledCheckoutHidden(worktree) &&
+      !(
+        hiddenExternalLocks &&
+        worktree.locked === true &&
+        worktree.lockReason !== undefined &&
+        hiddenExternalLocks.has(worktree.lockReason)
+      ) &&
       (options.includeCreatePreparations || !isWorktreeCreatePreparation(worktree))
   )
 }
