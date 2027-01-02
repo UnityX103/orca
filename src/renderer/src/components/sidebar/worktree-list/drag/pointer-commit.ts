@@ -3,9 +3,12 @@ import { dropWorkspacesOutsideWindow } from './sidebar-window-drop'
 import { getWorktreeReorderDropPoint } from './worktree-lineage-drag-drop'
 import { dropWriteRows, uniqueDraggedKeys } from './dragged-worktree-copies'
 import {
+  getWorkspaceKanbanSidebarDropGroups,
+  resolveWorkspaceKanbanSidebarFullLaneDropIndex
+} from '../../workspace-board/drag/workspace-kanban-sidebar-drop'
+import {
   clearNativeChatDropTargetHighlight,
-  insertTextIntoChatDropTarget,
-  resolveChatDropTargetAtPoint
+  insertTextIntoChatDropTarget
 } from '../../../native-chat/drop/native-chat-external-drop'
 import { getFullDropIndexForWorktreeDragUnit } from './worktree-drag-units'
 import { resolveWorktreeSidebarStatusDropCommitTarget } from './worktree-sidebar-drop-preview'
@@ -17,6 +20,8 @@ import type {
 } from './drop-commit-context'
 import type { WorktreeSidebarStatusDropTarget } from './worktree-sidebar-drop-preview'
 import type { WorktreePointerDrag } from './row-state'
+import { clearBoardPreviewTriggerDwell } from './pointer-flush'
+import { resolveWorktreeDropTarget } from './worktree-drop-target'
 
 type PointerDropCommitArgs = {
   event: PointerEvent
@@ -53,39 +58,74 @@ function commitStatusOrPinDrop(
 
 export function commitWorktreePointerDrop(args: PointerDropCommitArgs): void {
   const { event, drag, ctx } = args
+  clearBoardPreviewTriggerDwell(drag)
   clearNativeChatDropTargetHighlight()
   const windowDrop = dropWorkspacesOutsideWindow(event, drag.pickedCopies)
   if (windowDrop || drag.windowOnly || !ctx.refreshWorktreeDragSession()) {
     ctx.clearWorktreeDrag(windowDrop || undefined)
     return
   }
-  const chatDropTarget = resolveChatDropTargetAtPoint(event.clientX, event.clientY, {
-    allowTabStrip: true
+
+  const dropTarget = resolveWorktreeDropTarget({
+    x: event.clientX,
+    y: event.clientY,
+    drag,
+    sidebarElement: ctx.scrollRef.current,
+    allowBoardFallback: true
   })
-  if (chatDropTarget) {
-    const state = useAppStore.getState()
-    const rowsFor = dropWriteRows(state, drag.pickedCopies)
-    const paths = [
-      ...new Set(
-        uniqueDraggedKeys(drag.pickedCopies)
-          .flatMap((key) => rowsFor.orderByKey(key))
-          .map((row) => row.path)
-          .filter((path): path is string => Boolean(path))
-      )
-    ]
-    if (paths.length > 0) {
-      insertTextIntoChatDropTarget(chatDropTarget, paths.join(' '))
-    }
-    ctx.clearWorktreeDrag()
-    return
-  }
-  if (ctx.scrollRef.current) {
-    const sidebarRect = ctx.scrollRef.current.getBoundingClientRect()
-    if (event.clientX > sidebarRect.right || event.clientX < sidebarRect.left) {
+
+  switch (dropTarget.kind) {
+    case 'outside':
+    case 'window-only':
+    case 'board-trigger':
+    case 'none':
+      ctx.clearWorktreeDrag()
+      return
+    case 'chat': {
+      const state = useAppStore.getState()
+      const rowsFor = dropWriteRows(state, drag.pickedCopies)
+      const paths = [
+        ...new Set(
+          uniqueDraggedKeys(drag.pickedCopies)
+            .flatMap((key) => rowsFor.orderByKey(key))
+            .map((row) => row.path)
+            .filter((path): path is string => Boolean(path))
+        )
+      ]
+      if (paths.length > 0) {
+        insertTextIntoChatDropTarget(dropTarget.target, paths.join(' '))
+      }
       ctx.clearWorktreeDrag()
       return
     }
+    case 'board-pin':
+      args.onWorkspaceBoardDragPreviewCommit()
+      ctx.onPinWorktrees(drag.draggedIds)
+      ctx.clearWorktreeDrag()
+      return
+    case 'board-lane':
+      args.onWorkspaceBoardDragPreviewCommit()
+      args.onDropWorktreesOnWorkspaceBoard({
+        worktreeIds: drag.reorderDraggedIds,
+        draggedCopies: drag.draggedCopies,
+        status: dropTarget.target.status,
+        // Board search separates the rendered drop-index space from full-lane membership.
+        dropIndex: resolveWorkspaceKanbanSidebarFullLaneDropIndex(
+          dropTarget.target.status,
+          dropTarget.target.dropIndex
+        ),
+        groups: getWorkspaceKanbanSidebarDropGroups()
+      })
+      ctx.clearWorktreeDrag()
+      return
+    case 'board-surface':
+      args.onWorkspaceBoardDragPreviewCommit()
+      ctx.clearWorktreeDrag()
+      return
+    case 'sidebar':
+      break
   }
+
   if (!isBackAtDragStart(drag.start, event.clientY, ctx.scrollRef.current)) {
     const preferredStatusTarget = getPointerDragTarget(drag, ctx, event.clientX, event.clientY)
     if (preferredStatusTarget.lineageParentIdentity) {

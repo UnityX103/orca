@@ -61,9 +61,13 @@ export type WorktreePointerDrag = DragPointerSession & {
   previewOffsetX: number
   previewOffsetY: number
   workspaceBoardDragPreviewRequested: boolean
+  enteredBoardPreview?: boolean
+  boardPreviewTriggerHoverStartedAt?: number | null
+  boardPreviewTriggerTimerId?: number | null
   frameId: number | null
   reorderIntent: { dropIndex: number; pointerY: number; startedAt: number } | null
   latestBoardDropTarget: WorkspaceKanbanCardTrackedDropTarget | null
+  latestBoardElement?: HTMLElement | null
   latestStatusDropTarget: WorktreeSidebarTrackedStatusDropTarget | null
   /** Several cards only: the target last hovered, kept while rows leave the list under a still pointer. */
   heldTarget?: { target: WorktreeSidebarLineageDropTarget; scrollTop: number } | null

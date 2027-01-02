@@ -98,11 +98,24 @@ export function useWorktreeDragRuntime(args: {
       cancelWorktreePointerAutoscroll()
       setNativeLineageDropTargetIdentity(null)
       if (!drag) {
+        clearWorkspaceKanbanSidebarDropTargetVisual()
+        clearNativeChatDropTargetHighlight()
+        onWorkspaceBoardDragPreviewCancel()
         return
       }
       if (drag.frameId !== null) {
         window.cancelAnimationFrame(drag.frameId)
       }
+      if (drag.boardPreviewTriggerTimerId != null) {
+        window.clearTimeout(drag.boardPreviewTriggerTimerId)
+        drag.boardPreviewTriggerTimerId = null
+      }
+      drag.active = false
+      drag.boardPreviewTriggerHoverStartedAt = null
+      drag.latestBoardDropTarget = null
+      drag.latestBoardElement = null
+      drag.enteredBoardPreview = false
+      drag.workspaceBoardDragPreviewRequested = false
       drag.preview?.remove()
       worktreePointerDragRef.current = null
       setSidebarPointerDragDocumentStyles(false)
@@ -160,6 +173,22 @@ export function useWorktreeDragRuntime(args: {
     (drag: WorktreePointerDrag): void => {
       const outside = isOutsideDropWindow(drag.currentX, drag.currentY)
       hideBoardPreviewOutside(drag, outside)
+      if (outside) {
+        clearNativeChatDropTargetHighlight()
+        clearWorkspaceKanbanSidebarDropTargetVisual()
+        drag.latestBoardDropTarget = null
+        drag.latestBoardElement = null
+        drag.enteredBoardPreview = false
+        if (drag.boardPreviewTriggerTimerId != null) {
+          window.clearTimeout(drag.boardPreviewTriggerTimerId)
+          drag.boardPreviewTriggerTimerId = null
+        }
+        drag.boardPreviewTriggerHoverStartedAt = null
+        if (drag.workspaceBoardDragPreviewRequested) {
+          drag.workspaceBoardDragPreviewRequested = false
+          onWorkspaceBoardDragPreviewCancel()
+        }
+      }
       if (!isMultiCardDrag(drag)) {
         return
       }
@@ -179,7 +208,12 @@ export function useWorktreeDragRuntime(args: {
         setWorktreeLift(outside ? { identities: drag.reorderDraggedKeys, slot: null } : inside)
       )
     },
-    [setWorktreeLift, statusDropAnchorsRef, worktreeDragSessionRef]
+    [
+      onWorkspaceBoardDragPreviewCancel,
+      setWorktreeLift,
+      statusDropAnchorsRef,
+      worktreeDragSessionRef
+    ]
   )
 
   return useMemo(
@@ -204,6 +238,7 @@ export function useWorktreeDragRuntime(args: {
       cancelWorktreePointerAutoscroll,
       cancelWorktreeNativeAutoscroll,
       clearWorktreeDrag,
+      onWorkspaceBoardDragPreviewCancel,
       settleWindowDrop,
       followWindowEdge
     }),
@@ -215,6 +250,7 @@ export function useWorktreeDragRuntime(args: {
       dragOverStatus,
       followWindowEdge,
       nativeLineageDropTargetIdentity,
+      onWorkspaceBoardDragPreviewCancel,
       pinDragOver,
       setWorktreeLift,
       settleWindowDrop,

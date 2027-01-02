@@ -18,6 +18,119 @@ import { structuredAgentSessionDraftScopeKey } from '../../../store/native-chat/
 
 const DROP_TARGET_ATTR = 'data-native-chat-drop-target'
 
+const IGNORED_DROP_DECORATOR_SELECTOR = [
+  '[data-worktree-sidebar-drag-preview]',
+  '[data-workspace-board-card-drag-preview]',
+  '[data-workspace-board-card-drop-indicator]',
+  '[data-slot="tooltip-content"]'
+].join(', ')
+
+const CLOSED_OVERLAY_SELECTOR = [
+  '[data-workspace-board-sheet][data-state="closed"]',
+  '[data-slot="sheet-content"][data-state="closed"]',
+  '[data-slot="dialog-content"][data-state="closed"]',
+  '[data-slot="alert-dialog-content"][data-state="closed"]',
+  '[data-slot="popover-content"][data-state="closed"]',
+  '[data-slot="dropdown-menu-content"][data-state="closed"]',
+  '[data-slot="context-menu-content"][data-state="closed"]'
+].join(', ')
+
+const CHAT_DROP_BLOCKING_OVERLAY_SELECTOR = [
+  '[data-workspace-board-sheet]',
+  '[data-workspace-board-selection-surface]',
+  '[data-slot="sheet-content"]',
+  '[data-slot="sheet-overlay"]',
+  '[data-slot="dialog-content"]',
+  '[data-slot="dialog-overlay"]',
+  '[data-slot="alert-dialog-content"]',
+  '[data-slot="alert-dialog-overlay"]',
+  '[data-slot="dropdown-menu-content"]',
+  '[data-slot="context-menu-content"]',
+  '[data-slot="popover-content"]',
+  '[data-slot="select-content"]',
+  '[data-radix-popper-content-wrapper]',
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[data-contextual-tour-overlay]',
+  '[data-contextual-tour-panel]',
+  '[data-sidebar-content-shell]'
+].join(', ')
+
+export function isPointerEventsNoneOrHidden(element: Element): boolean {
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const style = window.getComputedStyle(element)
+    if (
+      style.pointerEvents === 'none' ||
+      style.visibility === 'hidden' ||
+      style.display === 'none'
+    ) {
+      return true
+    }
+  }
+  let current: Element | null = element
+  while (current) {
+    if (current instanceof HTMLElement) {
+      if (current.style.pointerEvents === 'auto') {
+        return false
+      }
+      if (
+        current.style.pointerEvents === 'none' ||
+        current.style.visibility === 'hidden' ||
+        current.style.display === 'none'
+      ) {
+        return true
+      }
+    }
+    if (current.classList.contains('pointer-events-auto')) {
+      return false
+    }
+    if (current.classList.contains('pointer-events-none')) {
+      return true
+    }
+    current = current.parentElement
+  }
+  return false
+}
+
+export function isIgnoredDropDecorator(element: Element): boolean {
+  if (element.closest(IGNORED_DROP_DECORATOR_SELECTOR)) {
+    return true
+  }
+  if (element.closest(CLOSED_OVERLAY_SELECTOR)) {
+    return true
+  }
+  if (
+    typeof document !== 'undefined' &&
+    document.documentElement.hasAttribute('data-worktree-drag-left-window') &&
+    element.closest('[data-workspace-board-sheet][data-workspace-board-drag-preview="true"]')
+  ) {
+    return true
+  }
+  return isPointerEventsNoneOrHidden(element)
+}
+
+/** Return the topmost interactive non-root element at (x, y), skipping drag previews and pointer-events:none layers. */
+export function findTopInteractiveElementAtPoint(x: number, y: number): Element | null {
+  if (typeof document === 'undefined' || typeof document.elementsFromPoint !== 'function') {
+    return null
+  }
+  for (const element of document.elementsFromPoint(x, y)) {
+    if (!(element instanceof Element)) {
+      continue
+    }
+    if (isIgnoredDropDecorator(element)) {
+      continue
+    }
+    if (element === document.body || element === document.documentElement) {
+      return null
+    }
+    return element
+  }
+  return null
+}
+
 type ChatTabDraftTarget = {
   tab: Tab
   worktreeId: string
@@ -120,21 +233,23 @@ export function resolveChatDropTargetAtPoint(
   y: number,
   options: { allowTabStrip?: boolean; excludeTabId?: string } = {}
 ): NativeChatDropTarget | null {
-  if (typeof document === 'undefined' || typeof document.elementsFromPoint !== 'function') {
+  const topElement = findTopInteractiveElementAtPoint(x, y)
+  if (!topElement) {
     return null
   }
+  const blockingOverlay = topElement.closest<HTMLElement>(CHAT_DROP_BLOCKING_OVERLAY_SELECTOR)
+  if (blockingOverlay) {
+    const chatRoot = topElement.closest<HTMLElement>('[data-native-chat-root]')
+    if (!chatRoot || !blockingOverlay.contains(chatRoot)) {
+      return null
+    }
+  }
+
   const state = useAppStore.getState()
-  const elements = document.elementsFromPoint(x, y)
 
   if (options.allowTabStrip) {
-    for (const element of elements) {
-      if (!(element instanceof HTMLElement)) {
-        continue
-      }
-      const tabElement = element.closest<HTMLElement>('[data-unified-tab-id]')
-      if (!tabElement) {
-        continue
-      }
+    const tabElement = topElement.closest<HTMLElement>('[data-unified-tab-id]')
+    if (tabElement) {
       const unifiedTabId = tabElement.dataset.unifiedTabId
       const worktreeId = tabElement.dataset.tabWorktreeId || state.activeWorktreeId
       if (!unifiedTabId || !worktreeId) {
@@ -156,28 +271,12 @@ export function resolveChatDropTargetAtPoint(
     }
   }
 
-  let composerScopeHit: HTMLElement | null = null
-  let chatRootHit: HTMLElement | null = null
-  for (const element of elements) {
-    if (!(element instanceof HTMLElement)) {
-      continue
-    }
-    if (!composerScopeHit) {
-      const scopeEl = element.closest<HTMLElement>('[data-native-chat-composer-scope]')
-      if (scopeEl && scopeEl.closest('[data-native-chat-root]')) {
-        composerScopeHit = scopeEl
-      }
-    }
-    if (!chatRootHit) {
-      chatRootHit = element.closest<HTMLElement>('[data-native-chat-root]')
-    }
-    if (chatRootHit) {
-      break
-    }
-  }
+  const chatRootHit = topElement.closest<HTMLElement>('[data-native-chat-root]')
   if (!chatRootHit) {
     return null
   }
+  const scopeEl = topElement.closest<HTMLElement>('[data-native-chat-composer-scope]')
+  const composerScopeHit = scopeEl && chatRootHit.contains(scopeEl) ? scopeEl : null
 
   const primary = nativeChatPrimaryComposer(chatRootHit)
   const fallbackComposerEl =

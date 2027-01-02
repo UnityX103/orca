@@ -1,10 +1,13 @@
 import { isBackAtDragStart } from './worktree-sidebar-drag-autoscroll'
 import type React from 'react'
 import type { WorkspaceStatus } from '#shared/worktree/types'
-import { clearWorkspaceKanbanSidebarDropTargetVisual } from '../../workspace-board/drag/workspace-kanban-sidebar-drop'
+import {
+  applyWorkspaceKanbanSidebarDropTargetVisual,
+  clearWorkspaceKanbanSidebarDropTargetVisual,
+  hasWorkspaceKanbanSidebarDropBoard
+} from '../../workspace-board/drag/workspace-kanban-sidebar-drop'
 import {
   clearNativeChatDropTargetHighlight,
-  resolveChatDropTargetAtPoint,
   setNativeChatDropTargetHighlight
 } from '../../../native-chat/drop/native-chat-external-drop'
 import { updateSidebarDragPreviewPosition } from '../../../../lib/dom/worktree-sidebar-pointer-drag-dom'
@@ -13,9 +16,10 @@ import {
   getPointerDragTarget,
   shouldPreferSidebarStatusDropTarget
 } from './status-target'
-import type {
-  ShouldShowWorkspaceBoardDropIndicator,
-  WorktreeDropCommitContext
+import {
+  NOOP_WORKSPACE_BOARD_DRAG_PREVIEW_CALLBACK,
+  type ShouldShowWorkspaceBoardDropIndicator,
+  type WorktreeDropCommitContext
 } from './drop-commit-context'
 import type { WorktreeLift } from './lifted-workspace-rows'
 import {
@@ -27,20 +31,52 @@ import {
   type WorktreeRowDragState,
   type WorktreeSidebarLineageDropTarget
 } from './row-state'
+import {
+  WORKSPACE_BOARD_DRAG_PREVIEW_DWELL_MS,
+  isPointerOutsideViewport,
+  resolveWorktreeDropTarget
+} from './worktree-drop-target'
 
 const REORDER_INTENT_DELAY_MS = 160
+const BOARD_FALLBACK_KEEP_DISTANCE_PX = 6
 
 export type WorktreePointerDragFrameArgs = {
   drag: WorktreePointerDrag
   ctx: WorktreeDropCommitContext
   workspaceBoardOpen: boolean
   onWorkspaceBoardDragPreviewStart: () => void
+  onWorkspaceBoardDragPreviewCancel?: () => void
   shouldShowWorkspaceBoardDropIndicator: ShouldShowWorkspaceBoardDropIndicator
   setWorktreeDragState: React.Dispatch<React.SetStateAction<WorktreeRowDragState>>
   setWorktreeLift: React.Dispatch<React.SetStateAction<WorktreeLift | null>>
   setDragOverStatus: (status: WorkspaceStatus | null) => void
   setPinDragOver: (pinDragOver: boolean) => void
   onPlaced?: () => void
+  now?: () => number
+}
+
+export function clearBoardPreviewTriggerDwell(drag: WorktreePointerDrag): void {
+  if (drag.boardPreviewTriggerTimerId != null) {
+    window.clearTimeout(drag.boardPreviewTriggerTimerId)
+    drag.boardPreviewTriggerTimerId = null
+  }
+  drag.boardPreviewTriggerHoverStartedAt = null
+}
+
+function clearBoardDropTracking(drag: WorktreePointerDrag): void {
+  drag.latestBoardDropTarget = null
+  drag.latestBoardElement = null
+  clearWorkspaceKanbanSidebarDropTargetVisual()
+}
+
+function cancelBoardDragPreviewIfRequested(args: WorktreePointerDragFrameArgs): void {
+  const { drag, workspaceBoardOpen, onWorkspaceBoardDragPreviewCancel } = args
+  clearBoardDropTracking(drag)
+  drag.enteredBoardPreview = false
+  if (!workspaceBoardOpen && drag.workspaceBoardDragPreviewRequested) {
+    drag.workspaceBoardDragPreviewRequested = false
+    onWorkspaceBoardDragPreviewCancel?.()
+  }
 }
 
 /** Take the cards this target moves out of the list. A single card only ever leaves its slot empty. */
@@ -110,7 +146,9 @@ function loseListPlace(args: WorktreePointerDragFrameArgs): void {
     return
   }
   drag.windowOnly = true
-  clearWorkspaceKanbanSidebarDropTargetVisual()
+  clearBoardPreviewTriggerDwell(drag)
+  cancelBoardDragPreviewIfRequested(args)
+  clearNativeChatDropTargetHighlight()
   clearInsertionLine(args)
 }
 
@@ -133,44 +171,162 @@ function placeWorktreePointerDrag(args: WorktreePointerDragFrameArgs): void {
     offsetX: drag.previewOffsetX,
     offsetY: drag.previewOffsetY
   })
-  if (drag.outside) {
+  if (drag.outside || isPointerOutsideViewport(drag.currentX, drag.currentY)) {
+    clearBoardPreviewTriggerDwell(drag)
     drag.reorderIntent = null
     drag.latestStatusDropTarget = null
-    drag.latestBoardDropTarget = null
-    clearWorkspaceKanbanSidebarDropTargetVisual()
+    cancelBoardDragPreviewIfRequested(args)
+    clearNativeChatDropTargetHighlight()
     clearInsertionLine(args)
     return
   }
   if (drag.windowOnly) {
+    clearBoardPreviewTriggerDwell(drag)
+    clearNativeChatDropTargetHighlight()
     return
   }
   if (!ctx.refreshWorktreeDragSession()) {
     loseListPlace(args)
     return
   }
-  const chatDropTarget = resolveChatDropTargetAtPoint(drag.currentX, drag.currentY, {
-    allowTabStrip: true
-  })
-  if (chatDropTarget) {
-    setNativeChatDropTargetHighlight(chatDropTarget.highlightElement)
-    drag.reorderIntent = null
-    drag.latestStatusDropTarget = null
-    clearInsertionLine(args)
-    liftMovingCards(args, 'all')
-    return
-  }
-  clearNativeChatDropTargetHighlight()
 
-  const sidebarContainer = ctx.scrollRef.current
-  if (sidebarContainer) {
-    const sidebarRect = sidebarContainer.getBoundingClientRect()
-    if (drag.currentX > sidebarRect.right || drag.currentX < sidebarRect.left) {
+  const dropTarget = resolveWorktreeDropTarget({
+    x: drag.currentX,
+    y: drag.currentY,
+    drag,
+    sidebarElement: ctx.scrollRef.current,
+    allowBoardFallback: false
+  })
+
+  switch (dropTarget.kind) {
+    case 'outside':
+      clearBoardPreviewTriggerDwell(drag)
+      drag.reorderIntent = null
+      drag.latestStatusDropTarget = null
+      cancelBoardDragPreviewIfRequested(args)
+      clearNativeChatDropTargetHighlight()
+      clearInsertionLine(args)
+      return
+    case 'window-only':
+      clearBoardPreviewTriggerDwell(drag)
+      clearNativeChatDropTargetHighlight()
+      return
+    case 'chat':
+      clearBoardPreviewTriggerDwell(drag)
+      cancelBoardDragPreviewIfRequested(args)
+      setNativeChatDropTargetHighlight(dropTarget.target.highlightElement)
+      drag.reorderIntent = null
+      drag.latestStatusDropTarget = null
+      clearInsertionLine(args)
+      liftMovingCards(args, 'all')
+      return
+    case 'board-pin':
+    case 'board-lane':
+      clearBoardPreviewTriggerDwell(drag)
+      clearNativeChatDropTargetHighlight()
+      drag.enteredBoardPreview = true
+      applyWorkspaceKanbanSidebarDropTargetVisual({
+        board: dropTarget.boardElement,
+        target: dropTarget.target,
+        shouldShowDropIndicator: (target) =>
+          Boolean(
+            target.status &&
+            args.shouldShowWorkspaceBoardDropIndicator(
+              drag.reorderDraggedIds,
+              target.status,
+              drag.draggedCopies
+            )
+          )
+      })
+      drag.latestBoardDropTarget = {
+        target: dropTarget.target,
+        x: drag.currentX,
+        y: drag.currentY
+      }
+      drag.latestBoardElement = dropTarget.boardElement
+      drag.reorderIntent = null
+      drag.latestStatusDropTarget = null
+      clearInsertionLine(args)
+      liftMovingCards(args, 'all')
+      return
+    case 'board-surface':
+      clearBoardPreviewTriggerDwell(drag)
+      clearNativeChatDropTargetHighlight()
+      drag.enteredBoardPreview = true
+      clearWorkspaceKanbanSidebarDropTargetVisual()
+      if (
+        drag.latestBoardDropTarget &&
+        (drag.latestBoardElement !== dropTarget.boardElement ||
+          Math.hypot(
+            drag.currentX - drag.latestBoardDropTarget.x,
+            drag.currentY - drag.latestBoardDropTarget.y
+          ) > BOARD_FALLBACK_KEEP_DISTANCE_PX)
+      ) {
+        drag.latestBoardDropTarget = null
+        drag.latestBoardElement = null
+      }
+      drag.reorderIntent = null
+      drag.latestStatusDropTarget = null
+      clearInsertionLine(args)
+      liftMovingCards(args, 'all')
+      return
+    case 'board-trigger':
+      clearNativeChatDropTargetHighlight()
+      clearBoardDropTracking(drag)
+      drag.reorderIntent = null
+      drag.latestStatusDropTarget = null
+      clearInsertionLine(args)
+      if (
+        !args.workspaceBoardOpen &&
+        !drag.workspaceBoardDragPreviewRequested &&
+        !hasWorkspaceKanbanSidebarDropBoard() &&
+        args.onWorkspaceBoardDragPreviewStart !== NOOP_WORKSPACE_BOARD_DRAG_PREVIEW_CALLBACK
+      ) {
+        const currentNow = args.now?.() ?? performance.now()
+        if (drag.boardPreviewTriggerHoverStartedAt == null) {
+          drag.boardPreviewTriggerHoverStartedAt = currentNow
+        }
+        const elapsed = currentNow - drag.boardPreviewTriggerHoverStartedAt
+        if (elapsed >= WORKSPACE_BOARD_DRAG_PREVIEW_DWELL_MS) {
+          clearBoardPreviewTriggerDwell(drag)
+          drag.workspaceBoardDragPreviewRequested = true
+          args.onWorkspaceBoardDragPreviewStart()
+        } else if (drag.boardPreviewTriggerTimerId == null) {
+          drag.boardPreviewTriggerTimerId = window.setTimeout(
+            () => {
+              drag.boardPreviewTriggerTimerId = null
+              if (drag.active) {
+                flushWorktreePointerDragFrame(args)
+              }
+            },
+            Math.max(0, WORKSPACE_BOARD_DRAG_PREVIEW_DWELL_MS - elapsed)
+          )
+        }
+      }
+      return
+    case 'none':
+      clearBoardPreviewTriggerDwell(drag)
+      clearNativeChatDropTargetHighlight()
+      if (drag.enteredBoardPreview) {
+        cancelBoardDragPreviewIfRequested(args)
+      } else {
+        clearBoardDropTracking(drag)
+      }
       drag.reorderIntent = null
       drag.latestStatusDropTarget = null
       clearInsertionLine(args)
       return
-    }
+    case 'sidebar':
+      clearBoardPreviewTriggerDwell(drag)
+      clearNativeChatDropTargetHighlight()
+      if (drag.enteredBoardPreview) {
+        cancelBoardDragPreviewIfRequested(args)
+      } else {
+        clearBoardDropTracking(drag)
+      }
+      break
   }
+
   if (isBackAtDragStart(drag.start, drag.currentY, ctx.scrollRef.current)) {
     drag.reorderIntent = null
     drag.latestStatusDropTarget = null

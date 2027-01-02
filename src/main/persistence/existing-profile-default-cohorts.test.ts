@@ -26,6 +26,8 @@ import {
   updateAgentHookSettingsInProfileState
 } from './profile-state/offline-access/profile-state-offline-settings'
 import { initializeNewOrcaProfileState } from '../orca-profiles/storage/new-profile-state'
+import { isWorkspaceBoardAvailable } from '#shared/settings/workspace-board-availability'
+import { getUnavailableKeybindingActionIds } from '#shared/keybindings/keybinding-feature-gates'
 import {
   getOrcaProfileDataFile,
   getOrcaProfileStateDatabaseFile
@@ -354,5 +356,43 @@ describe('existing-profile default cohorts', () => {
     } finally {
       await sourceStore.freezeWritesAsync()
     }
+  })
+
+  it('enables workspace board visibility for all profiles without rewriting raw rollout stamps on new profile creation', async () => {
+    expect(isWorkspaceBoardAvailable({ workspaceBoardAvailable: false })).toBe(true)
+    expect(isWorkspaceBoardAvailable({ workspaceBoardAvailable: true })).toBe(true)
+    expect(isWorkspaceBoardAvailable(undefined)).toBe(true)
+    expect(
+      getUnavailableKeybindingActionIds({
+        experimentalAgentDashboardPopout: true,
+        workspaceBoardAvailable: false
+      })
+    ).toEqual([])
+
+    await initializeNewOrcaProfileState('inherited-false', undefined, testState.dir, {
+      workspaceBoardAvailable: false,
+      skillsPageAvailable: false,
+      experimentalUnifiedSidebar: true,
+      unifiedSidebarView: { workspaces: true, threadGroupBy: 'none' },
+      groupBy: 'none'
+    })
+    expect(
+      readPersistedState(
+        getOrcaProfileDataFile('inherited-false', testState.dir),
+        'inherited-false'
+      ).settings.workspaceBoardAvailable
+    ).toBe(false)
+
+    await initializeNewOrcaProfileState('inherited-true', undefined, testState.dir, {
+      workspaceBoardAvailable: true,
+      skillsPageAvailable: false,
+      experimentalUnifiedSidebar: true,
+      unifiedSidebarView: { workspaces: true, threadGroupBy: 'none' },
+      groupBy: 'none'
+    })
+    expect(
+      readPersistedState(getOrcaProfileDataFile('inherited-true', testState.dir), 'inherited-true')
+        .settings.workspaceBoardAvailable
+    ).toBe(true)
   })
 })

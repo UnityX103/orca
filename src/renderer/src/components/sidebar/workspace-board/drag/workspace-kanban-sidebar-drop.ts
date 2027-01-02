@@ -28,6 +28,7 @@ import {
   type WorkspaceKanbanCardDropTarget
 } from './workspace-kanban-card-pointer-drag-dom'
 import { getWorkspaceKanbanVirtualLaneItemIds } from '../viewport/workspace-kanban-virtual-lane-layout'
+import { findTopInteractiveElementAtPoint } from '../../../native-chat/drop/native-chat-external-drop'
 
 const BOARD_SELECTOR = '[data-workspace-board-selection-surface]'
 const BOARD_SHEET_SELECTOR = '[data-workspace-board-sheet]'
@@ -37,22 +38,57 @@ const EXTERNAL_DRAG_TARGET_ATTR = 'data-workspace-board-external-drag-target'
 let externalDragTargetElement: HTMLElement | null = null
 let logicalDropGroupsRegistration: { groups: readonly WorktreeDragGroup[] } | null = null
 
-function getWorkspaceKanbanBoardElement(): HTMLElement | null {
-  return document.querySelector<HTMLElement>(BOARD_SELECTOR)
+function isWorkspaceBoardSheetUnavailable(sheet: HTMLElement | null): boolean {
+  if (!sheet) {
+    return false
+  }
+  if (sheet.dataset.state === 'closed') {
+    return true
+  }
+  if (
+    sheet.dataset.workspaceBoardDragPreview === 'true' &&
+    document.documentElement.hasAttribute('data-worktree-drag-left-window')
+  ) {
+    return true
+  }
+  return false
+}
+
+export function getVisibleWorkspaceKanbanBoardElement(): HTMLElement | null {
+  const board = document.querySelector<HTMLElement>(BOARD_SELECTOR)
+  if (!board) {
+    return null
+  }
+  const sheet = board.closest<HTMLElement>(BOARD_SHEET_SELECTOR)
+  if (isWorkspaceBoardSheetUnavailable(sheet)) {
+    return null
+  }
+  return board
 }
 
 export function hasWorkspaceKanbanSidebarDropBoard(): boolean {
-  return getWorkspaceKanbanBoardElement() !== null
+  return getVisibleWorkspaceKanbanBoardElement() !== null
 }
 
 export function isWorkspaceKanbanSidebarDropPointInBoard(x: number, y: number): boolean {
-  const board = getWorkspaceKanbanBoardElement()
+  const board = getVisibleWorkspaceKanbanBoardElement()
   if (!board) {
     return false
   }
   const hitSurface = board.closest<HTMLElement>(BOARD_SHEET_SELECTOR) ?? board
+  const topInteractive = findTopInteractiveElementAtPoint(x, y)
+  if (topInteractive) {
+    return hitSurface.contains(topInteractive)
+  }
   const rect = hitSurface.getBoundingClientRect()
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    x >= rect.left &&
+    x <= rect.right &&
+    y >= rect.top &&
+    y <= rect.bottom
+  )
 }
 
 function getLaneCardIds(lane: HTMLElement): HTMLElement[] {
@@ -127,7 +163,7 @@ export function getWorkspaceKanbanSidebarDropGroups(): WorktreeDragGroup[] {
     }))
   }
 
-  const board = getWorkspaceKanbanBoardElement()
+  const board = getVisibleWorkspaceKanbanBoardElement()
   if (!board) {
     return []
   }
@@ -145,7 +181,7 @@ export function getWorkspaceKanbanSidebarDropTarget(
   x: number,
   y: number
 ): WorkspaceKanbanCardDropTarget {
-  const board = getWorkspaceKanbanBoardElement()
+  const board = getVisibleWorkspaceKanbanBoardElement()
   if (!board) {
     return { status: null, isPinDrop: false, dropIndex: 0 }
   }
@@ -157,7 +193,7 @@ export function resolveWorkspaceKanbanSidebarFullLaneDropIndex(
   status: WorkspaceStatus,
   viewDropIndex: number
 ): number {
-  const board = getWorkspaceKanbanBoardElement()
+  const board = getVisibleWorkspaceKanbanBoardElement()
   const lane = board ? getStatusDropTargetElement(board, status) : null
   if (!lane) {
     return viewDropIndex
@@ -170,18 +206,12 @@ export function resolveWorkspaceKanbanSidebarFullLaneDropIndex(
   })
 }
 
-export function updateWorkspaceKanbanSidebarDropTargetVisual(args: {
-  x: number
-  y: number
+export function applyWorkspaceKanbanSidebarDropTargetVisual(args: {
+  board: HTMLElement
+  target: WorkspaceKanbanCardDropTarget
   shouldShowDropIndicator: (target: WorkspaceKanbanCardDropTarget) => boolean
-}): WorkspaceKanbanCardDropTarget {
-  const board = getWorkspaceKanbanBoardElement()
-  if (!board) {
-    clearWorkspaceKanbanSidebarDropTargetVisual()
-    return { status: null, isPinDrop: false, dropIndex: 0 }
-  }
-
-  const target = getCardDropTarget(board, args.x, args.y)
+}): void {
+  const { board, target } = args
   const targetElement = target.isPinDrop
     ? board.querySelector<HTMLElement>(PIN_DROP_TARGET)
     : target.status
@@ -194,6 +224,25 @@ export function updateWorkspaceKanbanSidebarDropTargetVisual(args: {
   } else {
     removeCardDropIndicator()
   }
+}
+
+export function updateWorkspaceKanbanSidebarDropTargetVisual(args: {
+  x: number
+  y: number
+  shouldShowDropIndicator: (target: WorkspaceKanbanCardDropTarget) => boolean
+}): WorkspaceKanbanCardDropTarget {
+  const board = getVisibleWorkspaceKanbanBoardElement()
+  if (!board) {
+    clearWorkspaceKanbanSidebarDropTargetVisual()
+    return { status: null, isPinDrop: false, dropIndex: 0 }
+  }
+
+  const target = getCardDropTarget(board, args.x, args.y)
+  applyWorkspaceKanbanSidebarDropTargetVisual({
+    board,
+    target,
+    shouldShowDropIndicator: args.shouldShowDropIndicator
+  })
 
   return target
 }

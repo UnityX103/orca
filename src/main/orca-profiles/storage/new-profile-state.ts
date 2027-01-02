@@ -4,7 +4,6 @@ import { homedir } from 'node:os'
 import { getDefaultPersistedState } from '#shared/orca-profiles/constants'
 import type { PersistedState } from '#shared/orca-profiles/persisted-state-types'
 import type { GlobalSettings } from '#shared/settings/global-settings-types'
-import { isWorkspaceBoardAvailable } from '#shared/settings/workspace-board-availability'
 import { createInitialHomeWorkspaceState } from '../../persistence/loading-store/profile-loading/initial-home-workspace-state'
 import {
   createInitialHomeProject,
@@ -123,7 +122,7 @@ function inheritCreatorViews<T extends { settings: GlobalSettings }>(
     ...state,
     settings: {
       ...state.settings,
-      workspaceBoardAvailable: isWorkspaceBoardAvailable(creator),
+      workspaceBoardAvailable: creator.workspaceBoardAvailable !== false,
       skillsPageAvailable: creator.skillsPageAvailable === true,
       experimentalUnifiedSidebar: creator.experimentalUnifiedSidebar,
       unifiedSidebarView: creator.unifiedSidebarView

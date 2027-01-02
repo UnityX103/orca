@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { isEditableTarget } from '@/lib/text-input/focus/editable-target'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { useAppStore } from '@/store'
-import { isWorkspaceBoardAvailable } from '../../../../../../shared/settings/workspace-board-availability'
 import { subscribeAppStoreKeys } from '@/store/use-app-store-keys'
 import { isPageNavigation } from '@/store/slices/ui/page-navigation-closes-agent-drawer'
 import { setWorkspaceBoardOpenState } from './workspace-board-open-state'
@@ -57,9 +56,6 @@ export function useWorkspaceBoardPanel(): WorkspaceBoardPanelState {
   workspaceBoardDragPreviewOpenRef.current = workspaceBoardDragPreviewOpen
 
   const openWorkspaceBoard = useCallback(() => {
-    if (!isWorkspaceBoardAvailable(useAppStore.getState().settings)) {
-      return
-    }
     if (workspaceBoardOpenRef.current) {
       if (workspaceBoardDragPreviewOpenRef.current) {
         workspaceBoardDragPreviewOpenRef.current = false
@@ -103,11 +99,7 @@ export function useWorkspaceBoardPanel(): WorkspaceBoardPanelState {
   }, [closeWorkspaceBoard, openWorkspaceBoard])
 
   const previewWorkspaceBoardFromDrag = useCallback(() => {
-    if (
-      !isWorkspaceBoardAvailable(useAppStore.getState().settings) ||
-      workspaceBoardOpenRef.current ||
-      workspaceBoardDragPreviewOpenRef.current
-    ) {
+    if (workspaceBoardOpenRef.current || workspaceBoardDragPreviewOpenRef.current) {
       return
     }
     workspaceBoardDragPreviewOpenRef.current = true
@@ -115,9 +107,6 @@ export function useWorkspaceBoardPanel(): WorkspaceBoardPanelState {
   }, [])
 
   const solidifyWorkspaceBoardFromDrag = useCallback(() => {
-    if (!isWorkspaceBoardAvailable(useAppStore.getState().settings)) {
-      return
-    }
     if (workspaceBoardOpenRef.current) {
       if (workspaceBoardDragPreviewOpenRef.current) {
         workspaceBoardDragPreviewOpenRef.current = false

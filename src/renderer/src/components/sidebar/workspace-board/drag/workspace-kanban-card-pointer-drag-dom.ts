@@ -1,4 +1,5 @@
 import type { WorkspaceStatus } from '#shared/worktree/types'
+import { findTopInteractiveElementAtPoint } from '../../../native-chat/drop/native-chat-external-drop'
 import {
   resolveWorkspaceKanbanVirtualLaneDropIndex,
   resolveWorkspaceKanbanVirtualLaneDropIndicatorY
@@ -173,7 +174,9 @@ function getDropTarget(
   x: number,
   y: number
 ): { status: WorkspaceStatus | null; isPinDrop: boolean } {
-  const target = document.elementFromPoint(x, y)
+  const target =
+    findTopInteractiveElementAtPoint(x, y) ??
+    (typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null)
   if (!(target instanceof Element) || !board.contains(target)) {
     return { status: null, isPinDrop: false }
   }
